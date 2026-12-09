@@ -22,6 +22,8 @@ export const VINTED_ORDERS = 'colisee:vinted-orders';
 export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
 /** Your own ads, by key (`leboncoin:<ad id>`). */
 export const ADS = 'colisee:ads';
+/** The ads you marked sold in person, by key, each with the time you marked it: kept apart, so a new read keeps it. */
+export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
 
 let client: Redis | null = null;
 
@@ -35,10 +37,50 @@ export function redis() {
   return client;
 }
 
+/**
+ * The ads you marked sold in person, as sales: one per mark (one tap marks an item's ad on each site at the same time,
+ * so ads marked together are one sale), dated by the ad's last message, else the day you marked it. None for an ad a
+ * sale on the site already accounts for.
+ */
+const salesInPerson = (ads: Record<string, Ad>, marks: Record<string, string>, orders: Order[]): Order[] => {
+  const onSite = new Set(
+    orders.flatMap(order => ('sale' === order.side && order.itemId ? [`${order.site}:${order.itemId}`] : [])),
+  );
+  const byMark = new Map<string, Ad[]>();
+  for (const [key, markedAt] of Object.entries(marks)) {
+    const ad = ads[key];
+    if (ad && !onSite.has(key)) byMark.set(markedAt, [...(byMark.get(markedAt) ?? []), ad]);
+  }
+
+  return [...byMark].map(([markedAt, marked]) => {
+    const ad = marked.find(one => undefined !== one.price) ?? marked[0];
+    const at =
+      marked
+        .flatMap(one => (one.messagedAt ? [one.messagedAt] : []))
+        .sort()
+        .at(-1) ?? markedAt;
+
+    return {
+      key: `${ad.site}:in-person-${ad.key.slice(ad.key.indexOf(':') + 1)}`,
+      site: ad.site,
+      side: 'sale',
+      title: ad.title,
+      photo: ad.photo,
+      price: ad.price,
+      createdAt: at,
+      updatedAt: at,
+      stage: 'done',
+      timeline: [{at, label: 'Sold in person'}],
+    };
+  });
+};
+
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations] = await Promise.all([
+  const [stored, conversations, ads, marks] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
+    redis().hgetall<Record<string, Ad>>(ADS),
+    redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
   ]);
   const orders = Object.values(stored ?? {}).map(order => {
     if ('leboncoin' !== order.site) return order;
@@ -49,7 +91,7 @@ export async function readOrders(): Promise<Order[]> {
     return conversation ? {...order, conversationUrl: `https://www.leboncoin.fr/messages/id/${conversation}`} : order;
   });
 
-  return listOrders(orders);
+  return listOrders([...orders, ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
 }
 
 /**
@@ -58,9 +100,10 @@ export async function readOrders(): Promise<Order[]> {
  * its order names the ad (`itemId`).
  */
 export async function readAdList(): Promise<Ad[]> {
-  const [stored, orders] = await Promise.all([
+  const [stored, orders, inPerson] = await Promise.all([
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, Order>>(ORDERS),
+    redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
   ]);
   const sales = new Map<string, Order>(
     Object.values(orders ?? {}).flatMap(order =>
@@ -73,7 +116,9 @@ export async function readAdList(): Promise<Ad[]> {
   const ads = Object.values(stored ?? {}).map(ad => {
     const sale = sales.get(ad.key);
 
-    return sale ? {...ad, open: false, sold: true, price: ad.price ?? sale.price} : ad;
+    if (sale) return {...ad, open: false, sold: true, price: ad.price ?? sale.price};
+
+    return inPerson?.[ad.key] ? {...ad, open: false, sold: true, soldInPerson: true} : ad;
   });
   const numberOf = (ad: Ad) => Number(ad.key.slice(ad.key.indexOf(':') + 1)) || 0;
 
@@ -84,24 +129,45 @@ export async function readAdList(): Promise<Ad[]> {
   );
 }
 
+/** Marks your ads (an item's ad on each site) sold in person, or takes the mark back. Gives the ads anew. */
+export async function markSoldInPerson(keys: string[], sold: boolean): Promise<Ad[]> {
+  const store = redis();
+  const known = await Promise.all(keys.map(key => store.hexists(ADS, key)));
+  if (0 === keys.length || known.some(found => !found)) throw new HttpError(404, 'No such ad');
+  if (sold) {
+    const at = new Date().toISOString();
+    await store.hset(SOLD_IN_PERSON, Object.fromEntries(keys.map(key => [key, at])));
+  } else {
+    await store.hdel(SOLD_IN_PERSON, ...keys);
+  }
+
+  return readAdList();
+}
+
 /**
  * Keeps the ads a page lists. A page that lists them all marks that site's ads it no longer shows as deleted (they stay,
- * under Closed); a page that only mentions ads (your conversations) adds to the stored ones without replacing them.
+ * under Closed); a page that only mentions ads (your conversations) adds to the stored ones without replacing them; a
+ * conversation's page only gives a stored ad the price it lacks.
  */
 export async function saveAds(page: AdsPage): Promise<number> {
   const store = redis();
   const stored = (await store.hgetall<Record<string, Ad>>(ADS)) ?? {};
-  const read = page.ads.map(ad => {
+  const read = page.ads.flatMap((ad): Ad[] => {
     const known = stored[ad.key];
+    if (page.fill)
+      return known && undefined === known.price && undefined !== ad.price ? [{...known, price: ad.price}] : [];
 
-    return page.merge && known
-      ? {
-          ...known,
-          open: known.open && ad.open,
-          deleted: ad.deleted ?? known.deleted,
-          messagedAt: [ad.messagedAt, known.messagedAt].sort().at(-1),
-        }
-      : ad;
+    return [
+      page.merge && known
+        ? {
+            ...known,
+            open: known.open && ad.open,
+            price: known.price ?? ad.price,
+            deleted: ad.deleted ?? known.deleted,
+            messagedAt: [ad.messagedAt, known.messagedAt].filter(Boolean).sort().at(-1),
+          }
+        : ad,
+    ];
   });
   const gone = page.complete
     ? Object.values(stored).filter(

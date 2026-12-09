@@ -18,6 +18,8 @@ export type Ad = {
   /** On sale, or not shown any more (paused, expired, sold). */
   open: boolean;
   sold?: boolean;
+  /** Sold face to face, as you marked it in the Ads tab (no order on the site says so). */
+  soldInPerson?: boolean;
   /** Taken down: Leboncoin's conversations say so, or it left a complete list of your ads. */
   deleted?: boolean;
   /** The last message about it, for an ad known only from your conversations (no listing date there). */
@@ -29,9 +31,10 @@ export type Ad = {
 
 /**
  * The ads one page lists, and whether it lists them all (then any other ad of that site is gone from it). A page that
- * only mentions ads (`merge`, your conversations) adds what the stored ads lack and leaves the rest as it is.
+ * only mentions ads (`merge`, your conversations) adds what the stored ads lack and leaves the rest as it is; one that
+ * may name anybody's ad (`fill`, a conversation's page) only fills in ads already stored.
  */
-export type AdsPage = {site: Site; ads: Ad[]; complete: boolean; merge?: boolean};
+export type AdsPage = {site: Site; ads: Ad[]; complete: boolean; merge?: boolean; fill?: boolean};
 
 type Json = Record<string, unknown>;
 
@@ -100,6 +103,24 @@ const readLeboncoinConversations = (body: Json): AdsPage | undefined => {
   }
 
   return {site: 'leboncoin', ads: [...ads.values()], complete: false, merge: true};
+};
+
+/**
+ * One Leboncoin conversation's page (api.leboncoin.fr/api/messaging-items-api/v3/conversations/<id>): its ad with its
+ * price, which the list leaves out. It does not say whose ad it is, so it only fills in a stored ad's price.
+ */
+const readLeboncoinConversation = (body: Json): AdsPage | undefined => {
+  const item = isObject(body.item) ? body.item : {};
+  const id = text(item.id);
+  const price = count(item.price_cents);
+  if ('ad' !== item.type || !id || undefined === price) return undefined;
+
+  return {
+    site: 'leboncoin',
+    ads: [{key: `leboncoin:${id}`, site: 'leboncoin', title: text(item.subject) ?? '', price, open: true}],
+    complete: false,
+    fill: true,
+  };
 };
 
 /** The JSON value that starts at `start` in `text`, read up to its closing brace or bracket. */
@@ -196,6 +217,9 @@ export function readAds({site, url, body}: {site: Site; url: string; body: unkno
   if ('leboncoin' === site && 'api.leboncoin.fr' === hostname) {
     if ('/api/messaging-items-api/v3/conversations' === pathname && isObject(body)) {
       return readLeboncoinConversations(body);
+    }
+    if (/^\/api\/messaging-items-api\/v3\/conversations\/[^/]+$/.test(pathname) && isObject(body)) {
+      return readLeboncoinConversation(body);
     }
   }
   if ('vinted' === site && 'www.vinted.fr' === hostname && 'string' === typeof body) return readVinted(address, body);

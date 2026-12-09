@@ -74,7 +74,8 @@ order in its stage's colour, with four dashes for where the parcel is.
   sold on one site and is still on sale on the other: on sale first, with its price, views, favourites and (Leboncoin)
   the day it was listed and messages. It opens onto each site's ad. Ads you deleted stay under Closed: those that leave
   a complete list, and older ones from your Leboncoin conversations (scroll your Leboncoin inbox to load more), which
-  name your own ads; a sold one takes its price from the sale.
+  name your own ads; a sold one takes its price from the sale, any other from its conversation once you open it. A closed ad no sale accounts for can be marked "Sold in
+  person" (kept in `colisee:ads-sold-in-person`): it then counts as a sale, dated by its last message.
 - Links open in a new tab, or in the site's app where it claims the address (Vinted's inbox, Leboncoin's messages).
 - eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. eBay
   never closes an order, so one is over once its return window has closed or 60 days after it was placed. Prices in

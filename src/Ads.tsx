@@ -8,12 +8,13 @@ import {Amount, day, outside, SITES} from './Orders.tsx';
 /** IndexedDB key of the last list of ads the server gave. */
 const KEPT = 'ads';
 
-type Problem = 'offline' | 'signed-out' | 'failed' | null;
+type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
 
 const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   offline: 'No connection. These are your ads from your last visit.',
   'signed-out': 'This browser is not signed in. Paste your Colisée key in Setup.',
   failed: "Couldn't load your ads. These are the ones from your last visit.",
+  unsaved: "Couldn't save that. Try again in a moment.",
 };
 
 const counted = (count: number | undefined, word: string) =>
@@ -91,14 +92,22 @@ const stateOf = (item: Item): {label: string; state: string} => {
   }
   if (0 < open.length) return {label: 'On sale', state: 'open'};
 
-  return {label: sold ? 'Sold' : item.ads.every(ad => ad.deleted) ? 'Deleted' : 'Not shown', state: 'closed'};
+  const label = sold?.soldInPerson
+    ? 'Sold in person'
+    : sold
+      ? 'Sold'
+      : item.ads.every(ad => ad.deleted)
+        ? 'Deleted'
+        : 'Not shown';
+
+  return {label, state: 'closed'};
 };
 
 /**
  * One item: its photo with each site's disc, its title and price, where it is listed, and its views and favourites on
  * all sites together. It opens onto each site's ad: its price, its numbers and a link to it.
  */
-const ItemRow = ({item}: {item: Item}) => {
+const ItemRow = ({item, onMark}: {item: Item; onMark: Mark}) => {
   const [first] = item.ads;
   const title = (item.ads.find(ad => ad.open) ?? first).title;
   const photo = item.ads.find(ad => ad.photo)?.photo;
@@ -110,6 +119,10 @@ const ItemRow = ({item}: {item: Item}) => {
     .sort()
     .at(-1);
   const {label, state} = stateOf(item);
+  // A closed item that no sale on a site accounts for: you can say you sold it face to face, or take that back.
+  const inPerson = item.ads.some(ad => ad.soldInPerson);
+  const markable = !isOpen(item) && (inPerson || !item.ads.some(ad => ad.sold));
+  const keys = item.ads.map(ad => ad.key);
   const numbers = numbersOf(sum(item, 'views'), sum(item, 'favourites'), sum(item, 'messages'));
 
   return (
@@ -165,7 +178,15 @@ const ItemRow = ({item}: {item: Item}) => {
                   , <Amount cents={ad.price} />
                 </>
               )}
-              {ad.open ? '' : ad.sold ? ', sold' : ad.deleted ? ', deleted' : ', not shown'}
+              {ad.open
+                ? ''
+                : ad.soldInPerson
+                  ? ', sold in person'
+                  : ad.sold
+                    ? ', sold'
+                    : ad.deleted
+                      ? ', deleted'
+                      : ', not shown'}
             </span>
             {numbersOf(ad.views, ad.favourites, ad.messages) && (
               <span className="detail">{numbersOf(ad.views, ad.favourites, ad.messages)}</span>
@@ -173,8 +194,13 @@ const ItemRow = ({item}: {item: Item}) => {
           </li>
         ))}
       </ol>
-      {item.ads.some(ad => ad.url) && (
+      {(item.ads.some(ad => ad.url) || markable) && (
         <p className="links">
+          {markable && (
+            <button type="button" onClick={() => onMark(keys, !inPerson)}>
+              {inPerson ? 'Not sold' : 'Sold in person'}
+            </button>
+          )}
           {item.ads.flatMap(ad =>
             ad.url
               ? [
@@ -190,7 +216,10 @@ const ItemRow = ({item}: {item: Item}) => {
   );
 };
 
-const Section = ({title, items}: {title: string; items: Item[]}) =>
+/** Marks an item's ads sold in person, or takes the mark back. */
+type Mark = (keys: string[], sold: boolean) => void;
+
+const Section = ({title, items, onMark}: {title: string; items: Item[]; onMark: Mark}) =>
   0 === items.length ? null : (
     <section className="section">
       <h2>
@@ -198,7 +227,7 @@ const Section = ({title, items}: {title: string; items: Item[]}) =>
       </h2>
       <div className="orders">
         {items.map(item => (
-          <ItemRow key={item.key} item={item} />
+          <ItemRow key={item.key} item={item} onMark={onMark} />
         ))}
       </div>
     </section>
@@ -264,6 +293,22 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
     };
   }, []);
 
+  const mark: Mark = async (keys, sold) => {
+    try {
+      const headers = new Headers(authHeaders());
+      headers.set('content-type', 'application/json');
+      const response = await fetch('/api/ads', {method: 'POST', headers, body: JSON.stringify({keys, sold})});
+      if (401 === response.status) return setProblem('signed-out');
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      const fresh: Ad[] = await response.json();
+      await keep(KEPT, fresh);
+      setAds(fresh);
+      setProblem(null);
+    } catch {
+      setProblem(navigator.onLine ? 'unsaved' : 'offline');
+    }
+  };
+
   if (null === ads) return null;
   const notice = problem && <p className={`notice ${problem}`}>{PROBLEMS[problem]}</p>;
   if (0 === ads.length) {
@@ -287,8 +332,8 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
     <>
       {totals && createPortal(<Totals items={items} />, totals)}
       {notice}
-      <Section title="On sale" items={items.filter(isOpen)} />
-      <Section title="Closed" items={items.filter(item => !isOpen(item))} />
+      <Section title="On sale" items={items.filter(isOpen)} onMark={mark} />
+      <Section title="Closed" items={items.filter(item => !isOpen(item))} onMark={mark} />
     </>
   );
 }
