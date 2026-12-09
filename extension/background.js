@@ -85,7 +85,12 @@ const remember = async entry => {
   const {log = [], found = {}} = await chrome.storage.local.get(['log', 'found']);
   const category = 'saved' === entry.state || 'unsaved' === entry.state ? categoryOf(entry.url) : null;
   if (category) found[`${entry.site}:${category.id}`] = true;
-  await chrome.storage.local.set({log: [{...entry, at: Date.now()}, ...log].slice(0, LOG_SIZE), found});
+  try {
+    await chrome.storage.local.set({log: [{...entry, at: Date.now()}, ...log].slice(0, LOG_SIZE), found});
+  } catch (error) {
+    // Storage full: the read went through all the same.
+    console.warn('Colisée could not log a read', error);
+  }
 };
 
 /**
@@ -100,9 +105,9 @@ const WANTED = [
   ['shop', /./],
 ];
 const HELD = 'held';
-/** At most this many pages, and about this much in all (Chrome gives an extension 10 MB). */
+/** At most this many pages, and about this much in all (Chrome gives an extension 10 MB, Safari less). */
 const HELD_COUNT = 20;
-const HELD_SIZE = 6 * 1024 * 1024;
+const HELD_SIZE = 3 * 1024 * 1024;
 
 /** Tested on the address without its scheme: `www.chronopost.fr/tracking-no-cms/...`. */
 const isWanted = capture => {
@@ -116,7 +121,12 @@ const hold = async capture => {
   const {[HELD]: held = []} = await chrome.storage.local.get(HELD);
   const next = [...held.filter(entry => entry.url !== capture.url), {...capture, heldAt: Date.now()}];
   while (next.length > HELD_COUNT || (1 < next.length && JSON.stringify(next).length > HELD_SIZE)) next.shift();
-  await chrome.storage.local.set({[HELD]: next});
+  try {
+    await chrome.storage.local.set({[HELD]: next});
+  } catch (error) {
+    // No room left (Safari's storage is small): the page is not kept.
+    console.warn('Colisée could not keep a page', error);
+  }
 };
 
 const post = async (url, capture, key) => {
@@ -144,7 +154,10 @@ const handOver = async () => {
   if (0 === held.length) return;
   const left = [];
   for (const capture of held) if (!(await post(LOCAL_URL, capture))) left.push(capture);
-  await chrome.storage.local.set({[HELD]: left});
+  // Removing, not writing an empty list: a full storage refuses any write, and the same pages would go again after
+  // every read (a Safari page sent 70 times over).
+  if (0 === left.length) await chrome.storage.local.remove(HELD);
+  else await chrome.storage.local.set({[HELD]: left}).catch(() => chrome.storage.local.remove(HELD));
 };
 
 /**
@@ -272,13 +285,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if ('save-shop-page' !== message?.type || sender.tab) return false;
   const capture = {site: 'shop', kind: 'page', url: message.url, status: 200, body: message.body};
   void queue(async () => {
-    const answer = await send(capture);
+    const answer = await send(capture).catch(() => null);
     const state = answer?.held ? 'held' : answer ? 'saved' : 'unsaved';
     const outcome = {url: capture.url, state, read: answer?.read ?? 0, at: Date.now()};
-    // Also in storage, where the popup looks too: Safari may not hand a late reply back to it.
-    await chrome.storage.local.set({shopSaved: outcome});
-    await remember({site: 'shop', url: capture.url, label: 'Order page', state});
     reply(outcome);
+    // Also in storage, where the popup looks too: Safari may not hand a late reply back to it.
+    await chrome.storage.local.set({shopSaved: outcome}).catch(() => {});
+    await remember({site: 'shop', url: capture.url, label: 'Order page', state});
   });
 
   return true;
