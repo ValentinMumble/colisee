@@ -91,7 +91,7 @@ const stateOf = (item: Item): {label: string; state: string} => {
   }
   if (0 < open.length) return {label: 'On sale', state: 'open'};
 
-  return {label: sold ? 'Sold' : 'Not shown', state: 'closed'};
+  return {label: sold ? 'Sold' : item.ads.every(ad => ad.deleted) ? 'Deleted' : 'Not shown', state: 'closed'};
 };
 
 /**
@@ -105,6 +105,10 @@ const ItemRow = ({item}: {item: Item}) => {
   const price = priceOf(item);
   const prices = new Set(item.ads.filter(ad => ad.open).map(ad => ad.price));
   const listed = item.ads.flatMap(ad => (ad.listedAt ? [ad.listedAt] : [])).sort()[0];
+  const messaged = item.ads
+    .flatMap(ad => (ad.messagedAt ? [ad.messagedAt] : []))
+    .sort()
+    .at(-1);
   const {label, state} = stateOf(item);
   const numbers = numbersOf(sum(item, 'views'), sum(item, 'favourites'), sum(item, 'messages'));
 
@@ -143,7 +147,7 @@ const ItemRow = ({item}: {item: Item}) => {
                 {SITES[ad.site].name}
               </span>
             ))}
-            {listed && `Listed ${day(listed, true)}`}
+            {listed ? `Listed ${day(listed, true)}` : messaged && `Last message ${day(messaged, true)}`}
           </span>
           <span className="state">
             <span className="stage">{label}</span>
@@ -161,7 +165,7 @@ const ItemRow = ({item}: {item: Item}) => {
                   , <Amount cents={ad.price} />
                 </>
               )}
-              {ad.open ? '' : ad.sold ? ', sold' : ', not shown'}
+              {ad.open ? '' : ad.sold ? ', sold' : ad.deleted ? ', deleted' : ', not shown'}
             </span>
             {numbersOf(ad.views, ad.favourites, ad.messages) && (
               <span className="detail">{numbersOf(ad.views, ad.favourites, ad.messages)}</span>
@@ -169,13 +173,19 @@ const ItemRow = ({item}: {item: Item}) => {
           </li>
         ))}
       </ol>
-      <p className="links">
-        {item.ads.map(ad => (
-          <a key={ad.key} href={ad.url} {...outside}>
-            Open on {SITES[ad.site].name}
-          </a>
-        ))}
-      </p>
+      {item.ads.some(ad => ad.url) && (
+        <p className="links">
+          {item.ads.flatMap(ad =>
+            ad.url
+              ? [
+                  <a key={ad.key} href={ad.url} {...outside}>
+                    Open on {SITES[ad.site].name}
+                  </a>,
+                ]
+              : [],
+          )}
+        </p>
+      )}
     </details>
   );
 };

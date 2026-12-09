@@ -2,7 +2,8 @@ import type {Site} from './orders.js';
 
 /**
  * One of your own ads, as your ads page shows it. Only pages that list your own ads are read (Leboncoin's "Mes
- * annonces", your Vinted profile while you are signed in), so nobody else's ad is kept.
+ * annonces", your Vinted profile while you are signed in), and from your Leboncoin conversations only the ads Leboncoin
+ * says are yours, so nobody else's ad is kept.
  */
 export type Ad = {
   /** `leboncoin:<ad id>`. */
@@ -17,13 +18,20 @@ export type Ad = {
   /** On sale, or not shown any more (paused, expired, sold). */
   open: boolean;
   sold?: boolean;
+  /** Taken down: Leboncoin's conversations say so, or it left a complete list of your ads. */
+  deleted?: boolean;
+  /** The last message about it, for an ad known only from your conversations (no listing date there). */
+  messagedAt?: string;
   views?: number;
   favourites?: number;
   messages?: number;
 };
 
-/** The ads one page lists, and whether it lists them all (then any other ad of that site is gone from it). */
-export type AdsPage = {site: Site; ads: Ad[]; complete: boolean};
+/**
+ * The ads one page lists, and whether it lists them all (then any other ad of that site is gone from it). A page that
+ * only mentions ads (`merge`, your conversations) adds what the stored ads lack and leaves the rest as it is.
+ */
+export type AdsPage = {site: Site; ads: Ad[]; complete: boolean; merge?: boolean};
 
 type Json = Record<string, unknown>;
 
@@ -61,6 +69,37 @@ const readLeboncoin = (body: Json): AdsPage | undefined => {
   });
 
   return {site: 'leboncoin', ads, complete: ads.length >= Number(body.total ?? Infinity)};
+};
+
+/**
+ * Your Leboncoin conversations (api.leboncoin.fr/api/messaging-items-api/v3/conversations, 50 a page): each names its
+ * ad, and gives its title and photo when it is yours (`owner_id` is you). Your ads deleted since, gone from "Mes
+ * annonces", are found here.
+ */
+const readLeboncoinConversations = (body: Json): AdsPage | undefined => {
+  const me = isObject(body.metadata) ? text(body.metadata.current_user) : undefined;
+  if (!me || !Array.isArray(body.conversations)) return undefined;
+  const ads = new Map<string, Ad>();
+  for (const conversation of body.conversations.filter(isObject)) {
+    const item = isObject(conversation.item) ? conversation.item : {};
+    const id = text(item.id);
+    const title = text(item.subject);
+    if ('ad' !== item.type || 'deleted' !== item.status || me !== item.owner_id || !id || !title) continue;
+    const messagedAt = text(conversation.last_message_sent_at);
+    const known = ads.get(id);
+    if (known && (known.messagedAt ?? '') >= (messagedAt ?? '')) continue;
+    ads.set(id, {
+      key: `leboncoin:${id}`,
+      site: 'leboncoin',
+      title,
+      photo: text(item.image),
+      open: false,
+      deleted: true,
+      messagedAt,
+    });
+  }
+
+  return {site: 'leboncoin', ads: [...ads.values()], complete: false, merge: true};
 };
 
 /** The JSON value that starts at `start` in `text`, read up to its closing brace or bracket. */
@@ -153,6 +192,11 @@ export function readAds({site, url, body}: {site: Site; url: string; body: unkno
   const {hostname, pathname} = address;
   if ('leboncoin' === site && 'api.leboncoin.fr' === hostname && '/api/dashboard/v1/search' === pathname) {
     return isObject(body) ? readLeboncoin(body) : undefined;
+  }
+  if ('leboncoin' === site && 'api.leboncoin.fr' === hostname) {
+    if ('/api/messaging-items-api/v3/conversations' === pathname && isObject(body)) {
+      return readLeboncoinConversations(body);
+    }
   }
   if ('vinted' === site && 'www.vinted.fr' === hostname && 'string' === typeof body) return readVinted(address, body);
 

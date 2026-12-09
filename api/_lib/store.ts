@@ -62,31 +62,54 @@ export async function readAdList(): Promise<Ad[]> {
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, Order>>(ORDERS),
   ]);
-  const sold = new Set(
+  const sales = new Map<string, Order>(
     Object.values(orders ?? {}).flatMap(order =>
-      'sale' === order.side && 'cancelled' !== order.stage && order.itemId ? [`${order.site}:${order.itemId}`] : [],
+      'sale' === order.side && 'cancelled' !== order.stage && order.itemId
+        ? [[`${order.site}:${order.itemId}`, order] as const]
+        : [],
     ),
   );
-  const ads = Object.values(stored ?? {}).map(ad => (sold.has(ad.key) ? {...ad, open: false, sold: true} : ad));
+  // A sold ad known only from your conversations has no price: its sale has one.
+  const ads = Object.values(stored ?? {}).map(ad => {
+    const sale = sales.get(ad.key);
+
+    return sale ? {...ad, open: false, sold: true, price: ad.price ?? sale.price} : ad;
+  });
   const numberOf = (ad: Ad) => Number(ad.key.slice(ad.key.indexOf(':') + 1)) || 0;
 
   return ads.sort(
-    (one, other) => (other.listedAt ?? '').localeCompare(one.listedAt ?? '') || numberOf(other) - numberOf(one),
+    (one, other) =>
+      (other.listedAt ?? other.messagedAt ?? '').localeCompare(one.listedAt ?? one.messagedAt ?? '') ||
+      numberOf(other) - numberOf(one),
   );
 }
 
-/** Keeps the ads a page lists; a page that lists them all also drops that site's ads it no longer shows. */
+/**
+ * Keeps the ads a page lists. A page that lists them all marks that site's ads it no longer shows as deleted (they stay,
+ * under Closed); a page that only mentions ads (your conversations) adds to the stored ones without replacing them.
+ */
 export async function saveAds(page: AdsPage): Promise<number> {
   const store = redis();
+  const stored = (await store.hgetall<Record<string, Ad>>(ADS)) ?? {};
+  const read = page.ads.map(ad => {
+    const known = stored[ad.key];
+
+    return page.merge && known
+      ? {
+          ...known,
+          open: known.open && ad.open,
+          deleted: ad.deleted ?? known.deleted,
+          messagedAt: [ad.messagedAt, known.messagedAt].sort().at(-1),
+        }
+      : ad;
+  });
   const gone = page.complete
-    ? Object.keys((await store.hgetall<Record<string, Ad>>(ADS)) ?? {}).filter(
-        key => key.startsWith(`${page.site}:`) && !page.ads.some(ad => ad.key === key),
+    ? Object.values(stored).filter(
+        ad => ad.site === page.site && !ad.deleted && !page.ads.some(listed => listed.key === ad.key),
       )
     : [];
-  const pipeline = store.pipeline();
-  if (0 < page.ads.length) pipeline.hset(ADS, Object.fromEntries(page.ads.map(ad => [ad.key, ad])));
-  if (0 < gone.length) pipeline.hdel(ADS, ...gone);
-  if (0 < page.ads.length || 0 < gone.length) await pipeline.exec();
+  const changed = [...read, ...gone.map(ad => ({...ad, open: false, deleted: true}))];
+  if (0 < changed.length) await store.hset(ADS, Object.fromEntries(changed.map(ad => [ad.key, ad])));
 
   return page.ads.length;
 }

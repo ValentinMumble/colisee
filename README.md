@@ -72,7 +72,9 @@ order in its stage's colour, with four dashes for where the parcel is.
 - Ads: your own ads from Leboncoin's "Mes annonces" and your Vinted profile (only while you are the one signed in),
   kept in `colisee:ads`. The same item on both sites (titles with nearly the same words) is one row, in orange when it
   sold on one site and is still on sale on the other: on sale first, with its price, views, favourites and (Leboncoin)
-  the day it was listed and messages. It opens onto each site's ad.
+  the day it was listed and messages. It opens onto each site's ad. Ads you deleted stay under Closed: those that leave
+  a complete list, and older ones from your Leboncoin conversations (scroll your Leboncoin inbox to load more), which
+  name your own ads; a sold one takes its price from the sale.
 - Links open in a new tab, or in the site's app where it claims the address (Vinted's inbox, Leboncoin's messages).
 - eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. eBay
   never closes an order, so one is over once its return window has closed or 60 days after it was placed. Prices in

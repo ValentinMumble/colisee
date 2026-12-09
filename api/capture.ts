@@ -35,11 +35,13 @@ export function POST(request: Request) {
 
       return json({read: scans.length, ...(await saveScans(scans))});
     }
-    // Your ads dashboard: the Ads tab's list.
+    // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
+    // order's buyer or seller is.
     const ads = readAds({site: site as Site, url, body: parsed});
-    if (ads) return json({read: await saveAds(ads), orders: 0, added: 0});
+    const savedAds = ads ? await saveAds(ads) : 0;
+    if (ads && !ads.merge) return json({read: savedAds, orders: 0, added: 0});
     const facts = readCapture({site: site as Site, url, body: parsed});
 
-    return json({read: facts.length, ...(await saveFacts(facts))});
+    return json({read: savedAds + facts.length, ...(await saveFacts(facts))});
   });
 }

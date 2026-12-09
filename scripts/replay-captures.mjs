@@ -3,15 +3,18 @@
 //
 //   node scripts/replay-captures.mjs          every site
 //   node scripts/replay-captures.mjs ebay     one site
+//   node scripts/replay-captures.mjs leboncoin messaging-items    one site's pages whose file name has that text
 import {readdir, readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..', 'captures');
 const files = [];
-const only = process.argv[2];
+const [only, named] = process.argv.slice(2);
 for (const site of await readdir(ROOT)) {
   if (only && site !== only) continue;
-  for (const name of await readdir(join(ROOT, site))) if (name.endsWith('.json')) files.push({site, name});
+  for (const name of await readdir(join(ROOT, site))) {
+    if (name.endsWith('.json') && (!named || name.includes(named))) files.push({site, name});
+  }
 }
 // File names start with the time they were saved.
 files.sort((one, other) => one.name.localeCompare(other.name));
