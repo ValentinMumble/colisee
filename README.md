@@ -44,7 +44,7 @@ Vinted and Leboncoin.
   says which year it reads: keep the tab open until it says it read them all.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
-  number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go). Where the site and the carrier tell the same moment, the
+  number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go, Orange Connex). Where the site and the carrier tell the same moment, the
   carrier's scan, with its place, is the one shown.
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.

@@ -79,12 +79,17 @@ const withWhom = (order: Order): string => {
   return order.person;
 };
 
-export const day = (iso: string | undefined): string => {
+/** A day as "17 Nov", with its year when it is not this one or `withYear` asks for it ("17 Nov 2025"). */
+export const day = (iso: string | undefined, withYear = false): string => {
   if (!iso) return '';
   const date = new Date(iso);
   const sameYear = date.getFullYear() === new Date().getFullYear();
 
-  return date.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric'});
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: sameYear && !withYear ? undefined : 'numeric',
+  });
 };
 
 /**

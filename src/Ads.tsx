@@ -143,7 +143,7 @@ const ItemRow = ({item}: {item: Item}) => {
                 {SITES[ad.site].name}
               </span>
             ))}
-            {listed && `Listed ${day(listed)}`}
+            {listed && `Listed ${day(listed, true)}`}
           </span>
           <span className="state">
             <span className="stage">{label}</span>

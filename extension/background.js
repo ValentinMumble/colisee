@@ -94,7 +94,9 @@ const remember = async entry => {
  * Mac, and go to `npm run dev` the next time it answers: it keeps them in captures/ to write their readers from. Drop a
  * line once its reader is written.
  */
-const WANTED = [['carrier', /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com)\/)/]];
+const WANTED = [
+  ['carrier', /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com)\/)/],
+];
 const HELD = 'held';
 /** At most this many pages, and about this much in all (Chrome gives an extension 10 MB). */
 const HELD_COUNT = 20;

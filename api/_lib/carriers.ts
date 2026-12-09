@@ -203,6 +203,54 @@ const readVintedGo = (url: URL, body: unknown): Scans[] => {
   return latest ? [{trackingNumber, steps, stage: stageOfScan(latest.label)}] : [];
 };
 
+/** Orange Connex writes its scans in English, in title case ("Package Received"): Colisée's names, or sentence case. */
+const ORANGE_CONNEX_SCANS: [RegExp, string][] = [
+  [/shipment data received/i, 'Label created'],
+  [/package received/i, 'Picked up by the carrier'],
+  [/out for delivery/i, 'Out for delivery'],
+  [/(available|ready) for (pick.?up|collection)/i, 'Ready to collect'],
+  [/^delivered\b/i, 'Delivered'],
+];
+
+/**
+ * Orange Connex (eBay SpeedPAK): its Track page (`/tracking?trackingnumber=<n>`, up to 20 numbers) is copied as drawn;
+ * each number's block lists its scans as "2026/12/09 11:35", "Package Received", "ShenZhen, CN". The page gives no time
+ * zone: the times are read as Paris time, the zone the page is drawn in.
+ */
+const readOrangeConnex = (url: URL, body: unknown): Scans[] => {
+  if (!url.pathname.startsWith('/tracking') || 'string' !== typeof body) return [];
+
+  return body
+    .split(/class="[^"]*\btrackingNumber"[^>]*>/)
+    .slice(1)
+    .flatMap((block): Scans[] => {
+      const trackingNumber = textOf(block.slice(0, block.indexOf('<')));
+      const rows = block.matchAll(
+        /<p[^>]*class="col-md-3">\s*(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})\s*<\/p>\s*<p[^>]*class="col-md-6">([\s\S]*?)<\/p>\s*<p[^>]*class="col-md-3">([\s\S]*?)<\/p>/g,
+      );
+      const steps = [...rows].flatMap(([, year, month, day, hour, minute, activity, location]): Step[] => {
+        const scan = textOf(activity);
+        const place = textOf(location.replace(/<!---->/g, '')).replace(/^,\s*|,\s*$/g, '');
+
+        return scan
+          ? [
+              {
+                at: fromParis(Number(year), Number(month), Number(day), Number(hour), Number(minute)),
+                label:
+                  ORANGE_CONNEX_SCANS.find(([pattern]) => pattern.test(scan))?.[1] ??
+                  scan.charAt(0) + scan.slice(1).toLowerCase(),
+                ...(place ? {detail: place} : {}),
+              },
+            ]
+          : [];
+      });
+      steps.sort((one, other) => one.at.localeCompare(other.at));
+      const latest = steps.at(-1);
+
+      return trackingNumber && latest ? [{trackingNumber, steps, stage: stageOfScan(latest.label)}] : [];
+    });
+};
+
 /** The scans one copied Track page holds (each carrier's reader comes from its saved pages, in captures/carrier/). */
 export function readCarrier(url: string, body: unknown): Scans[] {
   const address = new URL(url);
@@ -210,6 +258,7 @@ export function readCarrier(url: string, body: unknown): Scans[] {
   if (/(^|\.)chronopost\.fr$/.test(address.hostname)) return readChronopost(address, body);
   if (/(^|\.)mondialrelay\.(com|fr)$/.test(address.hostname)) return readMondialRelay(address, body);
   if (/(^|\.)vintedgo\.com$/.test(address.hostname)) return readVintedGo(address, body);
+  if (/(^|\.)orangeconnex\.com$/.test(address.hostname)) return readOrangeConnex(address, body);
 
   return [];
 }
