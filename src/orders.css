@@ -166,6 +166,34 @@
   }
 }
 
+.refresh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.refresh button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.refresh button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.refreshed {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .sort select {
   font: inherit;
   font-size: 14px;

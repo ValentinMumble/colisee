@@ -5,8 +5,11 @@ Cdiscount, AliExpress, Banggood, Decathlon, Darty and IKEA (their readers are in
 
 None of the sites has an API for private sellers, so a Chrome extension reads what their pages show you while you browse
 (your orders, parcels and ads). It never clicks, posts or buys anything there. Parcel tracking is the timeline each
-order shows on its site, plus the scans of the carrier's Track page when you open it from the order, so it updates when
-you open the sites.
+order shows on its site, plus the carrier's scans: from the carrier's Track page when you open it from the order with
+the extension, and for a purchase on its way you choose to "Follow on 17TRACK", from
+[17TRACK](https://api.17track.net) (Mondial Relay, Vinted Go, Chronopost, Orange Connex and most others), read when
+the app opens or on "Refresh tracking", on the phone too. Following one registers its number with 17TRACK (the
+account's 200 free numbers are a one-off).
 
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
@@ -27,7 +30,7 @@ npm run dev   # http://127.0.0.1:5195, with the shared Redis from .env.local
 
 Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one person's orders: the API answers only to
 `OWNER_KEY`, pasted once in Setup (or opened as `/#owner=<key>`). Settings: `KV_REST_API_URL`, `KV_REST_API_TOKEN`
-(the shared Upstash store) and `OWNER_KEY`.
+(the shared Upstash store), `OWNER_KEY` and `TRACK17_KEY` (the 17TRACK API account's Security Key).
 
 ## The extension
 

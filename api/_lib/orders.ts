@@ -74,6 +74,8 @@ export type Order = {
   /** The carrier's own scans, from its Track page (carriers.ts): shown in the timeline (src/Orders.tsx, stepsOf). */
   scans?: Step[];
   url?: string;
+  /** A purchase whose tracking you follow on 17TRACK (served, not stored). */
+  followed?: boolean;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
   adKeys?: string[];
 };

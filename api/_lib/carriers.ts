@@ -30,7 +30,7 @@ const textOf = (html: string): string =>
     .trim();
 
 /** Chronopost's scan names in English; one not listed stays in French. */
-const CHRONOPOST_SCANS: [RegExp, string][] = [
+export const CHRONOPOST_SCANS: [RegExp, string][] = [
   [/déposé par l'expéditeur/i, 'Dropped off by the sender'],
   [/remis par le relais .* au chauffeur/i, 'Collected from the drop-off point'],
   [/pris en charge/i, 'Picked up by the carrier'],
@@ -103,7 +103,7 @@ const readChronopost = (url: URL, body: unknown): Scans[] => {
 };
 
 /** Mondial Relay's scan names in English; the depot's name, when it gives one, goes under it. */
-const MONDIAL_RELAY_SCANS: [RegExp, string][] = [
+export const MONDIAL_RELAY_SCANS: [RegExp, string][] = [
   [/en préparation chez l'expéditeur/i, 'Label created'],
   [/pris en charge en (locker|point relais|relais)|déposé/i, 'Dropped off by the sender'],
   [/expédié depuis le site logistique$/i, 'Collected from the drop-off point'],
@@ -204,7 +204,7 @@ const readVintedGo = (url: URL, body: unknown): Scans[] => {
 };
 
 /** Orange Connex writes its scans in English, in title case ("Package Received"): Colisée's names, or sentence case. */
-const ORANGE_CONNEX_SCANS: [RegExp, string][] = [
+export const ORANGE_CONNEX_SCANS: [RegExp, string][] = [
   [/shipment data received/i, 'Label created'],
   [/package received/i, 'Picked up by the carrier'],
   [/out for delivery/i, 'Out for delivery'],

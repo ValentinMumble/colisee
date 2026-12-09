@@ -228,6 +228,8 @@ type Selection = {
   onSelect: (order: string | null) => void;
   /** Takes back a sale you marked in person (its ads go back under the Ads tab's Closed). */
   onUnmark?: (keys: string[]) => void;
+  /** Starts or stops following a purchase on 17TRACK. */
+  onFollow?: (key: string, follow: boolean) => void;
 };
 
 /** Where the totals go: the title bar's slot, which App gives (null until it is drawn). */
@@ -236,7 +238,7 @@ type OrdersProps = Selection & {totals: HTMLElement | null; side: Filter};
 const rowId = (key: string) => `order-${key}`;
 
 /** An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. */
-const Row = ({order, selected, onSelect, onUnmark}: {order: Order} & Selection) => {
+const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & Selection) => {
   const isSelected = order.key === selected;
   const note = noteOf(order);
 
@@ -305,6 +307,11 @@ const Row = ({order, selected, onSelect, onUnmark}: {order: Order} & Selection) 
           </a>
         )}
         {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
+        {onFollow && isFollowable(order) && (
+          <button type="button" onClick={() => onFollow(order.key, !order.followed)}>
+            {order.followed ? 'Stop following' : 'Follow on 17TRACK'}
+          </button>
+        )}
         {order.adKeys && onUnmark && (
           <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
             Not sold
@@ -561,6 +568,53 @@ const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   unsaved: "Couldn't save that. Try again in a moment.",
 };
 
+type Loaded = {orders: Order[]} | {problem: Exclude<Problem, null>};
+
+/** The server's orders (kept for the next visit), or why it could not give them. */
+const fetchOrders = async (): Promise<Loaded> => {
+  try {
+    const response = await fetch('/api/orders', {cache: 'no-store', headers: authHeaders()});
+    if (401 === response.status) return {problem: 'signed-out'};
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    const fresh: Order[] = await response.json();
+    await keep(KEPT, fresh);
+
+    return {orders: fresh};
+  } catch {
+    return {problem: navigator.onLine ? 'failed' : 'offline'};
+  }
+};
+
+/** A purchase still on its way, with a tracking number: one you can follow on 17TRACK. */
+const isFollowable = (order: Order) =>
+  'purchase' === order.side &&
+  Boolean(order.trackingNumber) &&
+  Boolean(order.stage) &&
+  !['delivered', 'done', 'cancelled'].includes(order.stage ?? '');
+
+/**
+ * Has the server read the purchases you follow from 17TRACK, after starting or stopping to follow one if asked; says
+ * how it went, in a few words.
+ */
+const refreshTracking = async (follow?: {key: string; follow: boolean}): Promise<string> => {
+  try {
+    const headers = new Headers(authHeaders());
+    headers.set('content-type', 'application/json');
+    const response = await fetch('/api/tracking', {method: 'POST', headers, body: JSON.stringify(follow ?? {})});
+    const answer: {parcels?: number; updated?: number; error?: string} = await response.json();
+    if (!response.ok) return answer.error ?? `Couldn't refresh the tracking (${response.status})`;
+
+    return 0 === answer.parcels
+      ? 'No purchase followed on its way'
+      : `Read ${answer.updated} of ${answer.parcels} purchases followed`;
+  } catch {
+    return navigator.onLine ? "Couldn't refresh the tracking" : 'No connection';
+  }
+};
+
+/** The tracking refreshes once when the app opens, not on every tab it shows. */
+let refreshedOnLoad = false;
+
 /** IndexedDB key of the last list the server gave. */
 const KEPT = 'orders';
 
@@ -577,6 +631,16 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     row.scrollIntoView({block: 'center', inline: 'center'});
   }, [orders]);
   const [problem, setProblem] = useState<Problem>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshed, setRefreshed] = useState<string>();
+  const refresh = async (follow?: {key: string; follow: boolean}) => {
+    setRefreshing(true);
+    const said = await refreshTracking(follow);
+    const loaded = await fetchOrders();
+    if ('orders' in loaded) setOrders(loaded.orders);
+    setRefreshed(said);
+    setRefreshing(false);
+  };
   const [sort, setSort] = useState<Sort>(savedSort);
   const [sites, setSites] = useState<Site[]>([]);
 
@@ -585,27 +649,18 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     const load = async () => {
       const kept = await cached<Order[]>(KEPT);
       if (current && kept) setOrders(kept);
-      try {
-        const response = await fetch('/api/orders', {cache: 'no-store', headers: authHeaders()});
-        if (401 === response.status) {
-          if (current) {
-            setProblem('signed-out');
-            setOrders(kept ?? []);
-          }
-          return;
-        }
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        const fresh: Order[] = await response.json();
-        await keep(KEPT, fresh);
-        if (current) {
-          setOrders(fresh);
-          setProblem(null);
-        }
-      } catch {
-        if (current) {
-          setProblem(navigator.onLine ? 'failed' : 'offline');
-          setOrders(kept ?? []);
-        }
+      const loaded = await fetchOrders();
+      if (!current) return;
+      if ('problem' in loaded) {
+        setProblem(loaded.problem);
+        setOrders(kept ?? []);
+        return;
+      }
+      setOrders(loaded.orders);
+      setProblem(null);
+      if (!refreshedOnLoad && loaded.orders.some(order => order.followed && isFollowable(order))) {
+        refreshedOnLoad = true;
+        void refresh();
       }
     };
     void load();
@@ -690,6 +745,14 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
             </select>
           </label>
         </div>
+        {'signed-out' !== problem && (refreshed || orders.some(order => order.followed && isFollowable(order))) && (
+          <div className="refresh">
+            {refreshed && !refreshing && <span className="refreshed">{refreshed}</span>}
+            <button type="button" onClick={() => void refresh()} disabled={refreshing}>
+              {refreshing ? 'Refreshing…' : 'Refresh tracking'}
+            </button>
+          </div>
+        )}
       </div>
       <Section
         title="Open"
@@ -697,6 +760,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         orders={shown.filter(order => order.stage && OPEN.includes(order.stage))}
         {...selection}
         onUnmark={unmark}
+        onFollow={(key, follow) => void refresh({key, follow})}
       />
       <Section
         title="Not opened yet"
@@ -705,6 +769,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         orders={shown.filter(order => !order.stage)}
         {...selection}
         onUnmark={unmark}
+        onFollow={(key, follow) => void refresh({key, follow})}
       />
       <Section
         title="Finished"
@@ -714,6 +779,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         orders={shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage)}
         {...selection}
         onUnmark={unmark}
+        onFollow={(key, follow) => void refresh({key, follow})}
       />
     </>
   );

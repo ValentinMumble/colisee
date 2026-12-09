@@ -2,16 +2,7 @@ import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
 import {sameNumber, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
-import {
-  applyFact,
-  conversationKeys,
-  keyOf,
-  listOrders,
-  mergeTimelines,
-  STAGES,
-  type Fact,
-  type Order,
-} from './orders.js';
+import {applyFact, conversationKeys, keyOf, listOrders, STAGES, type Fact, type Order} from './orders.js';
 import {withEuros} from './rates.js';
 
 /** Every order, by key (`vinted:<conversation>`, `leboncoin:<purchase>`). */
@@ -22,6 +13,8 @@ export const VINTED_ORDERS = 'colisee:vinted-orders';
 export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
 /** Your own ads, by key (`leboncoin:<ad id>`). */
 export const ADS = 'colisee:ads';
+/** The purchases' tracking numbers you follow on 17TRACK, each with when you chose to (track17.ts). */
+export const FOLLOWED = 'colisee:track17';
 /** The ads you marked sold in person, by key, each with the time you marked it: kept apart, so a new read keeps it. */
 export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
 
@@ -77,13 +70,16 @@ const salesInPerson = (ads: Record<string, Ad>, marks: Record<string, string>, o
 };
 
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations, ads, marks] = await Promise.all([
+  const [stored, conversations, ads, marks, followed] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
+    redis().hgetall<Record<string, string>>(FOLLOWED),
   ]);
-  const orders = Object.values(stored ?? {}).map(order => {
+  const orders = Object.values(stored ?? {}).map(kept => {
+    const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
+    const order = 'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept;
     if ('leboncoin' !== order.site) return order;
     const conversation = conversationKeys(order)
       .map(key => conversations?.[key])
@@ -197,7 +193,8 @@ export async function saveScans(scans: Scans[]): Promise<{orders: number; added:
         Boolean(order.trackingUrl?.toUpperCase().includes(scan.trackingNumber.toUpperCase())),
     );
     if (!scan) continue;
-    const next = {...order, scans: mergeTimelines(order.scans ?? [], scan.steps)};
+    // Each read gives the parcel's whole history (a Track page, or 17TRACK): the newest one replaces the scans kept.
+    const next = {...order, scans: 0 < scan.steps.length ? scan.steps : (order.scans ?? [])};
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
     if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
       next.stage = scan.stage;
