@@ -49,6 +49,9 @@ export const SITES: Record<Site, {name: string; initial: string}> = {
 /** The name an order's site goes by: its own shop's, for one from another shop. */
 const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
 
+/** After a follow, how long to wait before each new read while 17TRACK has nothing yet (about 40 s in all). */
+const FOLLOW_RETRIES = [3000, 6000, 10000, 20000];
+
 /** The stages of a parcel still travelling. */
 const OPEN: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered'];
 /** The steps the status bar shows. An order only known as "ongoing" has none. */
@@ -662,9 +665,20 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
   const [refreshed, setRefreshed] = useState<string>();
   const refresh = async (follow?: {key: string; follow: boolean}) => {
     setRefreshing(true);
-    const said = await refreshTracking(follow);
-    const loaded = await fetchOrders();
+    let said = await refreshTracking(follow);
+    let loaded = await fetchOrders();
     if ('orders' in loaded) setOrders(loaded.orders);
+    // 17TRACK takes a few seconds to fetch a number it was just given: a parcel just followed, with no scans yet, is
+    // read again a few times (reads cost nothing) until they come.
+    for (const wait of follow?.follow ? FOLLOW_RETRIES : []) {
+      const followed = 'orders' in loaded ? loaded.orders.find(order => order.key === follow?.key) : undefined;
+      if (!followed?.followed || 0 < (followed.scans?.length ?? 0)) break;
+      setRefreshed('Waiting for 17TRACK…');
+      await new Promise(resolve => setTimeout(resolve, wait));
+      said = await refreshTracking();
+      loaded = await fetchOrders();
+      if ('orders' in loaded) setOrders(loaded.orders);
+    }
     setRefreshed(said);
     setRefreshing(false);
   };

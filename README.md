@@ -56,7 +56,8 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
   carrier's scan, with its place, is the one shown.
 - On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under
   "Other shops", with the shop's own name. Read so far: shops on PrestaShop (`readAnyShop`); other pages wait in
-  `captures/shop/` for a reader.
+  `captures/shop/` for a reader. Their order pages show no pictures, so it also asks the shop's search for the first
+  item, from the page, and keeps the first result's picture.
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and

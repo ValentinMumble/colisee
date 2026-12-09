@@ -473,6 +473,8 @@ const readPrestaShop = (url: URL, html: string): Fact[] => {
       id: `${host}/${orderId}`,
       shop: name,
       title: titleOf(names),
+      // The first item's picture, which the extension looks up on the shop when it saves the page (none on it).
+      photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
       ...moneyOf(textOf(total)),
       createdAt: slashDate(textOf(html.slice(html.indexOf('id="order-infos"')).slice(0, 2000))) ?? timeline[0]?.at,
       updatedAt: latest?.at,
