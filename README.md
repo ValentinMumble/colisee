@@ -43,8 +43,9 @@ Vinted and Leboncoin.
   page): every year once, the current and last year again on a later day, one page every 2 s. The page's notice
   says which year it reads: keep the tab open until it says it read them all.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
-  Relais Colis) it copies the page, and its scans join the timeline of the order with that tracking number
-  (`api/_lib/carriers.ts`).
+  Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
+  number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go). Where the site and the carrier tell the same moment, the
+  carrier's scan, with its place, is the one shown.
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and
@@ -57,7 +58,8 @@ Vinted and Leboncoin.
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold, bought and the balance in euros (in the title bar, beside the name), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its site, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in red
-for a purchase); it opens onto its timeline, and the address names the open order (`/ebay/12-34567-89012`). The look is a
+for a purchase); it opens onto its timeline, its carrier's Track link and a button that copies the tracking number
+(Parcel offers to add a number just copied), and the address names the open order (`/ebay/12-34567-89012`). The look is a
 Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a bar down each
 order in its stage's colour, with four dashes for where the parcel is.
 

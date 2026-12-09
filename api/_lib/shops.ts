@@ -322,7 +322,7 @@ const dayOf = (text: string | undefined, after?: string): string | undefined => 
 
 /**
  * Amazon: a year of orders, ten a page, one card each. A card has a status line per parcel ("Delivered 5 December",
- * "Cancelled", "Return complete"); none on an order long over.
+ * "Cancelled", "Return complete", "Return received" for a parcel sent back and refunded); none on an order long over.
  */
 const readAmazon = (host: string, html: string): Fact[] =>
   html
@@ -352,7 +352,9 @@ const readAmazon = (host: string, html: string): Fact[] =>
       let deliveredAt: string | undefined;
       if (
         0 < statuses.length &&
-        statuses.every(status => /cancel|annul|return complete|retour termin|refund|rembours/i.test(status))
+        statuses.every(status =>
+          /cancel|annul|return (complete|received)|retour (termin|reçu)|refund|rembours/i.test(status),
+        )
       ) {
         stage = 'cancelled';
       } else if (

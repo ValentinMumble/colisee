@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Colisée",
   "description": "Reads your orders and parcels on Vinted, Leboncoin, eBay and the shops you buy from, for Colisée, and copies your ads between Vinted and Leboncoin.",
-  "version": "0.9.1",
+  "version": "0.9.3",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -51,7 +51,8 @@
         "https://www.chronopost.fr/*",
         "https://www.chronoshop2shop.fr/*",
         "https://tracking.dpd.de/*",
-        "https://service.relaiscolis.com/*"
+        "https://service.relaiscolis.com/*",
+        "https://www.orangeconnex.com/*"
       ],
       "js": ["page-hook.js"],
       "run_at": "document_start",
@@ -82,7 +83,8 @@
         "https://www.chronopost.fr/*",
         "https://www.chronoshop2shop.fr/*",
         "https://tracking.dpd.de/*",
-        "https://service.relaiscolis.com/*"
+        "https://service.relaiscolis.com/*",
+        "https://www.orangeconnex.com/*"
       ],
       "js": ["relay.js"],
       "run_at": "document_start",

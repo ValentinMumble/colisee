@@ -36,7 +36,7 @@ const SITE_HOSTS = [
   ['ikea', /(^|\.)ikea\.com$/],
   [
     'carrier',
-    /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com)$/,
+    /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn))$/,
   ],
 ];
 
@@ -94,14 +94,18 @@ const remember = async entry => {
  * Mac, and go to `npm run dev` the next time it answers: it keeps them in captures/ to write their readers from. Drop a
  * line once its reader is written.
  */
-const WANTED = [['carrier', /./]];
+const WANTED = [['carrier', /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com)\/)/]];
 const HELD = 'held';
 /** At most this many pages, and about this much in all (Chrome gives an extension 10 MB). */
 const HELD_COUNT = 20;
 const HELD_SIZE = 6 * 1024 * 1024;
 
-const isWanted = capture =>
-  WANTED.some(([site, pattern]) => site === capture.site && pattern.test(new URL(capture.url).pathname));
+/** Tested on the address without its scheme: `www.chronopost.fr/tracking-no-cms/...`. */
+const isWanted = capture => {
+  const {hostname, pathname} = new URL(capture.url);
+
+  return WANTED.some(([site, pattern]) => site === capture.site && pattern.test(hostname + pathname));
+};
 
 /** Keeps a page for `npm run dev`, the newest replacing an older copy of the same address; the oldest go first. */
 const hold = async capture => {

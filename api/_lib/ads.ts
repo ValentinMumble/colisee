@@ -64,7 +64,7 @@ const readLeboncoin = (body: Json): AdsPage | undefined => {
 };
 
 /** The JSON value that starts at `start` in `text`, read up to its closing brace or bracket. */
-const jsonAt = (text: string, start: number): unknown => {
+export const jsonAt = (text: string, start: number): unknown => {
   let depth = 0;
   let inString = false;
   for (let index = start; index < text.length; index++) {
@@ -84,7 +84,7 @@ const jsonAt = (text: string, start: number): unknown => {
 };
 
 /** The data a Next.js page streams into its HTML (`self.__next_f.push([1, "..."])`), joined into one text. */
-const nextStream = (html: string): string =>
+export const nextStream = (html: string): string =>
   [...html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)]
     .map(match => {
       try {

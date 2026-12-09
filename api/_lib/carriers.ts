@@ -1,24 +1,215 @@
+import {jsonAt, nextStream} from './ads.js';
 import type {Stage, Step} from './orders.js';
 
 /**
  * What a carrier's Track page says about one parcel: its scans, and how far it got. The extension copies the Track page
- * you open from an order (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD, Relais Colis);
+ * you open from an order (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD, Relais Colis,
+ * Orange Connex);
  * the scans join the timeline of the order with that tracking number (store.ts, saveScans).
  */
 export type Scans = {trackingNumber: string; steps: Step[]; stage?: Extract<Stage, 'shipped' | 'pickup' | 'delivered'>};
 
 /** The carriers whose Track pages the extension copies, by address. */
 export const CARRIER_HOSTS =
-  /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com)$/;
+  /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn))$/;
 
 /** A tracking number as carriers write it in links and pages: no spaces, capitals. */
 export const sameNumber = (one: string | undefined, other: string | undefined): boolean =>
   Boolean(one && other && one.replace(/\s+/g, '').toUpperCase() === other.replace(/\s+/g, '').toUpperCase());
 
+const ENTITIES: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' '};
+
+/** Text out of a bit of HTML: tags gone, entities read, spaces collapsed. */
+const textOf = (html: string): string =>
+  html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&([a-z]+);/gi, (entity, name: string) => ENTITIES[name.toLowerCase()] ?? entity)
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Chronopost's scan names in English; one not listed stays in French. */
+const CHRONOPOST_SCANS: [RegExp, string][] = [
+  [/déposé par l'expéditeur/i, 'Dropped off by the sender'],
+  [/remis par le relais .* au chauffeur/i, 'Collected from the drop-off point'],
+  [/pris en charge/i, 'Picked up by the carrier'],
+  [/en cours d'acheminement/i, 'On its way'],
+  [/entrée dans l'agence|arrivé(e)? (sur|dans) (le site|l'agence)/i, 'Arrived at a depot'],
+  [/non connecté/i, 'Missed its connection'],
+  [/en cours de livraison/i, 'Out for delivery'],
+  [/disponible|mis à disposition|attente de retrait/i, 'Ready to collect'],
+  [/livré|remis au destinataire/i, 'Delivered'],
+];
+
+/**
+ * A time French carriers write in Paris time with no zone ("09/12/2026 01:04"), as UTC: Paris is one hour ahead in
+ * winter, two in summer.
+ */
+const fromParis = (year: number, month: number, day: number, hour: number, minute: number, second = 0): string => {
+  const guess = Date.UTC(year, month - 1, day, hour, minute, second);
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Paris',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    })
+      .formatToParts(new Date(guess))
+      .map(part => [part.type, Number(part.value)]),
+  );
+  const shown = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, second);
+
+  return new Date(guess - (shown - guess)).toISOString();
+};
+
+/** Where a parcel stands, from the latest scan's English name. */
+const stageOfScan = (label: string): Scans['stage'] =>
+  'Delivered' === label ? 'delivered' : 'Ready to collect' === label ? 'pickup' : 'shipped';
+
+/**
+ * Chronopost (and Shop2Shop by Chronopost): its Track page loads `/tracking-no-cms/suivi-colis?listeNumerosLT=<n>`,
+ * whose `tab` is the table of scans: "mercredi 09/12/2026<br>01:04", "CHRONOPOST NETWORKS<br>Colis non connecté",
+ * "Lieu : Mörsdorf - DE (depot 0010)".
+ */
+const readChronopost = (url: URL, body: unknown): Scans[] => {
+  const trackingNumber = url.searchParams.get('listeNumerosLT');
+  if (!url.pathname.endsWith('/suivi-colis') || !trackingNumber) return [];
+  const table = 'object' === typeof body && null !== body ? (body as {tab?: unknown}).tab : undefined;
+  if ('string' !== typeof table) return [];
+  const steps: Step[] = [];
+  for (const [, row] of table.matchAll(/<tr class="toggleElmt">([\s\S]*?)<\/tr>/g)) {
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(cell => cell[1]);
+    const when = textOf(cells[0] ?? '').match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/);
+    const scan = textOf((cells[1] ?? '').split(/<br\s*\/?>/i).at(-1) ?? '');
+    if (!when || !scan) continue;
+    const place = textOf(cells[2] ?? '')
+      .match(/Lieu : (.+?)(?= Commentaire :| Point de |$)/)?.[1]
+      ?.replace(/\s*\((depot|agence)[^)]*\)/i, '')
+      .replace(/ - ([A-Z]{2})$/, ', $1');
+    steps.push({
+      at: fromParis(Number(when[3]), Number(when[2]), Number(when[1]), Number(when[4]), Number(when[5])),
+      label: CHRONOPOST_SCANS.find(([pattern]) => pattern.test(scan))?.[1] ?? scan,
+      ...(place ? {detail: place} : {}),
+    });
+  }
+  steps.sort((one, other) => one.at.localeCompare(other.at));
+  const latest = steps.at(-1);
+
+  return latest ? [{trackingNumber, steps, stage: stageOfScan(latest.label)}] : [];
+};
+
+/** Mondial Relay's scan names in English; the depot's name, when it gives one, goes under it. */
+const MONDIAL_RELAY_SCANS: [RegExp, string][] = [
+  [/en préparation chez l'expéditeur/i, 'Label created'],
+  [/pris en charge en (locker|point relais|relais)|déposé/i, 'Dropped off by the sender'],
+  [/expédié depuis le site logistique$/i, 'Collected from the drop-off point'],
+  [/prise en charge .* site logistique/i, 'Arrived at a depot'],
+  [/expédié depuis le site/i, 'Left a depot'],
+  [/en cours de livraison|en cours d'acheminement/i, 'On its way'],
+  [/disponible|mis à disposition/i, 'Ready to collect'],
+  [/livré|récupéré|remis au destinataire/i, 'Delivered'],
+  [/retour/i, 'Sent back'],
+];
+
+type MondialRelayEvent = {Date?: unknown; Libelle?: unknown};
+
+/**
+ * Mondial Relay: its Track page loads `/api/tracking?shipment=<n>`, whose `Expedition.Evenements` are the scans
+ * ("Colis en cours de traitement sur le site HUB LEMANS"), timed in Paris time with no zone.
+ */
+const readMondialRelay = (url: URL, body: unknown): Scans[] => {
+  const shipment = (body as {Expedition?: {Numero?: unknown; Evenements?: unknown}} | null)?.Expedition;
+  const trackingNumber = String(shipment?.Numero ?? url.searchParams.get('shipment') ?? '');
+  if (!url.pathname.endsWith('/api/tracking') || !trackingNumber || !Array.isArray(shipment?.Evenements)) return [];
+  const steps = (shipment.Evenements as MondialRelayEvent[]).flatMap((event): Step[] => {
+    const when =
+      'string' === typeof event.Date ? event.Date.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/) : null;
+    const scan = 'string' === typeof event.Libelle ? event.Libelle.trim().replace(/\.$/, '') : '';
+    // "Colis en cours de traitement sur le site X" comes seconds after its arrival there: the arrival tells it.
+    if (!when || !scan || /en cours de traitement/i.test(scan)) return [];
+    const [year, month, day, hour, minute, second] = when.slice(1).map(Number);
+    const place = scan.match(/(?:sur|depuis) (?:notre site logistique de|le site) (?!logistique$)(.+)$/i)?.[1];
+
+    return [
+      {
+        at: fromParis(year, month, day, hour, minute, second),
+        label: MONDIAL_RELAY_SCANS.find(([pattern]) => pattern.test(scan))?.[1] ?? scan,
+        ...(place ? {detail: place.toLowerCase().replace(/(^|[\s-])\p{L}/gu, letter => letter.toUpperCase())} : {}),
+      },
+    ];
+  });
+  steps.sort((one, other) => one.at.localeCompare(other.at));
+  // A depot scans a parcel in more than once ("Prise en charge ... CARHAIX" twice): the first tells it.
+  const told = steps.filter(
+    (step, index) =>
+      !steps.slice(0, index).some(earlier => earlier.label === step.label && earlier.detail === step.detail),
+  );
+  const latest = told.at(-1);
+
+  return latest ? [{trackingNumber, steps: told, stage: stageOfScan(latest.label)}] : [];
+};
+
+/** Vinted Go's scan groups in English. */
+const VINTED_GO_SCANS: Record<string, string> = {
+  created: 'Label created',
+  trackingCodeCreated: 'Label created',
+  shipped: 'Dropped off by the sender',
+  handOver: 'Picked up by the carrier',
+  inTransit: 'On its way',
+  inDepot: 'Arrived at a depot',
+  leftDepot: 'Left a depot',
+  inDelivery: 'Out for delivery',
+  readyForPickup: 'Ready to collect',
+  availableForPickup: 'Ready to collect',
+  readyForCollectionAtMerchant: 'Ready to collect',
+  delivered: 'Delivered',
+  concluded: 'Delivered',
+  pickupFailed: 'Pick-up failed',
+  lost: 'Lost',
+  disposed: "Couldn't be delivered",
+  return: 'Sent back',
+  returnInTransit: 'Sent back',
+  returnToSender: 'Sent back',
+};
+
+type VintedGoEvent = {message?: unknown; timestamp?: unknown; group?: unknown};
+
+/**
+ * Vinted Go: its Track page (`/<lang>/tracking/<n>`) streams its scans as `"trackingEvents":[{message, timestamp:
+ * "$D2026-12-08T17:35:03.116Z", group: "shipped"}]` in the Next.js data.
+ */
+const readVintedGo = (url: URL, body: unknown): Scans[] => {
+  const trackingNumber = url.pathname.match(/\/tracking\/([^/]+)$/)?.[1];
+  if (!trackingNumber || 'string' !== typeof body) return [];
+  const stream = nextStream(body);
+  const start = stream.indexOf('"trackingEvents":[');
+  if (start < 0) return [];
+  const events = jsonAt(stream, start + '"trackingEvents":'.length);
+  if (!Array.isArray(events)) return [];
+  const steps = (events as VintedGoEvent[]).flatMap((event): Step[] => {
+    const at = 'string' === typeof event.timestamp ? event.timestamp.replace(/^\$D/, '') : '';
+    const group = 'string' === typeof event.group ? event.group : '';
+    const label = VINTED_GO_SCANS[group] ?? ('string' === typeof event.message ? event.message : '');
+
+    return Number.isNaN(Date.parse(at)) || !label ? [] : [{at, label}];
+  });
+  steps.sort((one, other) => one.at.localeCompare(other.at));
+  const latest = steps.at(-1);
+
+  return latest ? [{trackingNumber, steps, stage: stageOfScan(latest.label)}] : [];
+};
+
 /** The scans one copied Track page holds (each carrier's reader comes from its saved pages, in captures/carrier/). */
 export function readCarrier(url: string, body: unknown): Scans[] {
-  const {hostname} = new URL(url);
-  if (!CARRIER_HOSTS.test(hostname) || undefined === body) return [];
+  const address = new URL(url);
+  if (!CARRIER_HOSTS.test(address.hostname) || undefined === body) return [];
+  if (/(^|\.)chronopost\.fr$/.test(address.hostname)) return readChronopost(address, body);
+  if (/(^|\.)mondialrelay\.(com|fr)$/.test(address.hostname)) return readMondialRelay(address, body);
+  if (/(^|\.)vintedgo\.com$/.test(address.hostname)) return readVintedGo(address, body);
 
   return [];
 }

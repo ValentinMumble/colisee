@@ -1,6 +1,6 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {type Order, type Side, type Site, type Stage} from '../api/_lib/orders.ts';
+import {type Order, type Side, type Site, type Stage, type Step} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
 import {authHeaders} from './owner.ts';
 import './orders.css';
@@ -135,9 +135,34 @@ type AmountProps = {cents: number; currency?: string; sign?: string; whole?: boo
 const signOf = (order: Order): string =>
   !order.price ? '' : 'sale' === order.side ? '+' : 'purchase' === order.side ? '−' : '';
 
-/** What to say next to the stage: while the parcel travels, its latest note (send by, expected); after, the day. */
+/** Chronopost gives its scans to the minute: a site step this close to the first or last scan is in their span. */
+const SAME_MOMENT = 60 * 1000;
+
+/**
+ * An order's timeline: the site's own steps and the carrier's scans (from its Track page) by time. While the carrier's
+ * scans run, a plain site step ("In depot") only relays them in fewer words, so the carrier's, with its place, are kept;
+ * a site step with a note of its own ("Expected 11 Dec to 16 Dec"), or before or after the scans (paid, done), stays.
+ */
+const stepsOf = (order: Order): Step[] => {
+  const scans = order.scans ?? [];
+  if (0 === scans.length) return order.timeline;
+  const first = Date.parse(scans[0].at) - SAME_MOMENT;
+  const last = Date.parse(scans[scans.length - 1].at) + SAME_MOMENT;
+  const own = order.timeline.filter(step => {
+    const time = Date.parse(step.at);
+
+    return step.detail || time < first || last < time;
+  });
+
+  return [...own, ...scans].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+};
+
+/**
+ * What to say next to the stage: while the parcel travels, the site's latest note (send by, expected; a carrier's depot
+ * stays in the timeline); after, the day.
+ */
 const noteOf = (order: Order): string => {
-  const latest = order.timeline.at(-1);
+  const latest = stepsOf(order).at(-1);
   if (order.stage && OPEN.includes(order.stage)) {
     const note = [...order.timeline].reverse().find(step => step.detail)?.detail;
     if (note) return note;
@@ -164,6 +189,26 @@ const Progress = ({stage}: {stage: Stage}) => {
 
 /** A link to a site opens in a new tab (or the site's app, where it claims the address), so Colisée stays open. */
 export const outside = {target: '_blank', rel: 'noreferrer'};
+
+/** Copies the tracking number: Parcel, for one, offers to add a delivery for a number just copied when it opens. */
+const CopyNumber = ({number}: {number: string}) => {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // The browser refused the clipboard: the number stays on the Track button.
+    }
+  };
+
+  return (
+    <button type="button" onClick={copy}>
+      {copied ? 'Copied' : 'Copy number'}
+    </button>
+  );
+};
 
 /** Opening a row puts its order in the address (`/ebay/12-34567-89012`); one row is open at a time. */
 type Selection = {selected?: string; onSelect: (order: string | null) => void};
@@ -223,9 +268,9 @@ const Row = ({order, selected, onSelect}: {order: Order} & Selection) => {
           {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
         </span>
       </summary>
-      {0 < order.timeline.length && (
+      {0 < stepsOf(order).length && (
         <ol className="timeline">
-          {order.timeline.map(step => (
+          {stepsOf(order).map(step => (
             <li key={`${step.at} ${step.label}`}>
               <span>{step.label}</span>
               {step.detail && <span className="detail">{step.detail}</span>}
@@ -241,6 +286,7 @@ const Row = ({order, selected, onSelect}: {order: Order} & Selection) => {
             Track {order.trackingNumber ?? 'parcel'}
           </a>
         )}
+        {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
         {(order.conversationUrl ?? order.url) && (
           <a href={order.conversationUrl ?? order.url} {...outside}>
             Open on {SITES[order.site].name}

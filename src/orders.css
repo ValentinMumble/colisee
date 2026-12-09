@@ -682,12 +682,17 @@
   color: var(--muted);
 }
 
-.order .links a {
+.order .links a,
+.order .links button {
   padding: 6px 11px;
+  font: inherit;
   font-weight: 700;
   color: var(--ink);
   text-decoration: none;
+  background: none;
   border: 1px solid var(--ink);
+  border-radius: 0;
+  cursor: pointer;
 }
 
 .order .links a:last-child {

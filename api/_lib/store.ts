@@ -108,12 +108,12 @@ export async function saveScans(scans: Scans[]): Promise<{orders: number; added:
         Boolean(order.trackingUrl?.toUpperCase().includes(scan.trackingNumber.toUpperCase())),
     );
     if (!scan) continue;
-    const next = {...order, timeline: mergeTimelines(order.timeline, scan.steps)};
+    const next = {...order, scans: mergeTimelines(order.scans ?? [], scan.steps)};
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
     if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
       next.stage = scan.stage;
     }
-    const latest = next.timeline.at(-1)?.at;
+    const latest = next.scans.at(-1)?.at;
     if (latest && latest > (next.updatedAt ?? '')) next.updatedAt = latest;
     changed.push(next);
   }

@@ -73,6 +73,7 @@
     {host: /^www\.chronoshop2shop\.fr$/, pages: /^\/tracking/, data: /(^|\.)chronoshop2shop\.fr$/},
     {host: /^tracking\.dpd\.de$/, pages: /^\/status\//, data: /(^|\.)dpd\.de$/},
     {host: /^service\.relaiscolis\.com$/, pages: /^\/wssuivicoliscritere\//i, data: /(^|\.)relaiscolis\.com$/},
+    {host: /^www\.orangeconnex\.com$/, pages: /^\/tracking/, data: /(^|\.)orangeconnex\.(com|cn)$/},
   ];
   const SHOP = [...SHOPS, ...CARRIERS].find(shop => shop.host.test(location.hostname));
   const onShopPage = () => Boolean(SHOP?.pages.test(location.pathname + location.search));

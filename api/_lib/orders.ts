@@ -71,6 +71,8 @@ export type Order = {
   /** The carrier's own tracking page for this parcel. */
   trackingUrl?: string;
   timeline: Step[];
+  /** The carrier's own scans, from its Track page (carriers.ts): shown in the timeline (src/Orders.tsx, stepsOf). */
+  scans?: Step[];
   url?: string;
 };
 
