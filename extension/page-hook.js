@@ -1,0 +1,382 @@
+// Runs inside Vinted's, Leboncoin's, eBay's, the shops' and the carriers' Track pages (Chrome's "MAIN" world), before their scripts, in
+// every frame. It copies the data those pages already receive while you browse (your orders, parcels, listings) and hands
+// the copy to relay.js. It changes nothing the page does, and makes requests of its own in two places only: when a
+// Vinted order's parcel has been sent, the tracking that the order's "informations de suivi" link would load, once per
+// order and tab; and on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory).
+//
+// It also notes every data call the page makes (from the browser's own timing list), so relay.js can tell when a call
+// went past the copy: the notice then says "couldn't read".
+(() => {
+  const SOURCE = 'colisee-capture';
+  const MAX_LENGTH = 5 * 1024 * 1024;
+  // window.origin, not location.origin: a blank frame the page makes inherits the page's origin.
+  const ORIGIN = window.origin;
+
+  /** The sites' own API servers. Vinted's pages call api.vinted.fr and core.vinted.fr, Leboncoin's api.leboncoin.fr. */
+  const DATA_HOSTS = ['api.vinted.fr', 'core.vinted.fr', 'api.leboncoin.fr'];
+  /** Their calls that hold nothing of yours: usage tracking, metrics, ad slots, safety tips, settings. */
+  const NOISE =
+    /tracking-events|\/metrics|\/slots\/|content-detection|\/j3r4zw\/|\/discovery\/|reco-integrator|autopromo/;
+
+  /** eBay builds its purchase pages on its servers, and fetches the rest from its own site, under no /api/ path. */
+  const EBAY = /(^|\.)ebay\.(fr|co\.uk|com)$/.test(location.hostname);
+  /** eBay's pages that hold your purchases: the list, and each order's details. */
+  const EBAY_ORDER_PAGES = /^\/(mye\/myebay\/(v2\/)?purchase|ord\/|vod\/)/;
+
+  /**
+   * The shops you buy from: their order pages (path and query), and the servers that answer those pages with your
+   * orders. On an order page Colisée copies the page once it has drawn (some shops build it in the browser) and every
+   * JSON answer from those servers; AliExpress answers through script tags (JSONP), copied as they arrive.
+   */
+  const SHOPS = [
+    {
+      host: /(^|\.)amazon\.fr$/,
+      pages:
+        /^\/(-\/[a-z]{2}\/)?(gp\/css\/order-history|gp\/your-account\/(order-details|ship-track|order-history)|your-orders\/|progress-tracker\/)/,
+      data: /(^|\.)amazon\.fr$/,
+    },
+    {host: /^clients\.cdiscount\.com$/, pages: /^\/(order\/|displayordertracking)/i, data: /^clients\.cdiscount\.com$/},
+    {host: /^secure\.fnac\.com$/, pages: /^\/account\/order/i, data: /^secure\.fnac\.com$/},
+    {
+      host: /(^|\.)aliexpress\.(com|fr)$/,
+      pages: /^\/p\/(order|tracking)\//,
+      data: /^acs\.aliexpress\.(com|fr)$/,
+      calls: /order|logistic|tracking/i,
+      jsonp: true,
+    },
+    {host: /^www\.banggood\.com$/, pages: /com=account.*t=order/i, data: /^www\.banggood\.com$/},
+    {
+      host: /^www\.decathlon\.fr$/,
+      pages: /^\/account\/(mypurchase|ordertracking|order)/i,
+      data: /(^|\.)decathlon\.fr$/,
+    },
+    {host: /^www\.darty\.com$/, pages: /^\/espace_client\/(mes-commandes|commande|suivi)/i, data: /(^|\.)darty\.com$/},
+    {
+      host: /^www\.ikea\.com$/,
+      pages: /^\/[a-z]{2}\/[a-z]{2}\/(purchases|profile\/(purchases|orders))/,
+      data: /(^|\.)ikea\.com$/,
+    },
+  ];
+  /**
+   * The carriers' Track pages, opened from an order's "Track" link: copied the same way, so their scans join the order's
+   * timeline in Colisée.
+   */
+  const CARRIERS = [
+    {
+      host: /^www\.mondialrelay\.(com|fr)$/,
+      pages: /^\/(public\/permanent\/tracking\.aspx|suivi-de-colis)/i,
+      data: /(^|\.)mondialrelay\.(com|fr)$/,
+    },
+    {host: /^vintedgo\.com$/, pages: /^\/[a-z]{2}\/tracking\//, data: /(^|\.)vintedgo\.com$/},
+    {host: /^www\.laposte\.fr$/, pages: /^\/outils\/suivre-vos-envois/, data: /(^|\.)laposte\.fr$/},
+    {host: /^www\.chronopost\.fr$/, pages: /^\/(tracking-no-cms|fr\/chrono_suivi)/, data: /(^|\.)chronopost\.fr$/},
+    {host: /^www\.chronoshop2shop\.fr$/, pages: /^\/tracking/, data: /(^|\.)chronoshop2shop\.fr$/},
+    {host: /^tracking\.dpd\.de$/, pages: /^\/status\//, data: /(^|\.)dpd\.de$/},
+    {host: /^service\.relaiscolis\.com$/, pages: /^\/wssuivicoliscritere\//i, data: /(^|\.)relaiscolis\.com$/},
+  ];
+  const SHOP = [...SHOPS, ...CARRIERS].find(shop => shop.host.test(location.hostname));
+  const onShopPage = () => Boolean(SHOP?.pages.test(location.pathname + location.search));
+  /** A shop's answer worth copying: from its servers, on one of its order pages. */
+  const isShopData = address =>
+    onShopPage() &&
+    SHOP.data.test(address.hostname) &&
+    !NOISE.test(address.pathname) &&
+    (!SHOP.calls || SHOP.calls.test(address.pathname));
+
+  const addressOf = url => new URL(url, document.baseURI);
+
+  /** One of the sites' data calls: their API servers, their own /api/, Next.js page data, or anything eBay's own. */
+  const isData = url => {
+    const address = addressOf(url);
+    if (SHOP) return isShopData(address);
+    if (NOISE.test(address.pathname)) return false;
+    if (DATA_HOSTS.includes(address.hostname)) return true;
+    if (address.origin !== ORIGIN) return false;
+
+    return EBAY || /^\/(api|_next\/data)\//.test(address.pathname);
+  };
+
+  /** "api" for data calls, "page" for a page's data, null for what is not worth copying (not JSON). */
+  const kindOf = (url, contentType) => {
+    const address = addressOf(url);
+    if (address.origin === ORIGIN && contentType.includes('text/x-component')) return 'page';
+    if (!isData(url) || !contentType.includes('json')) return null;
+
+    return address.pathname.startsWith('/_next/data/') ? 'page' : 'api';
+  };
+
+  const post = message => window.postMessage({source: SOURCE, ...message}, ORIGIN);
+
+  const send = (kind, url, status, body) => {
+    const href = addressOf(url).href;
+    if ('string' !== typeof body || body.length > MAX_LENGTH) return post({kind: 'skip', url: href});
+    post({kind, url: href, status, body});
+  };
+
+  /** A data call answered with nothing to copy (no content, not JSON): told, so it is not taken for a missed one. */
+  const skip = url => {
+    if (isData(url)) post({kind: 'skip', url: addressOf(url).href});
+  };
+
+  const nativeFetch = window.fetch;
+
+  /** Vinted's shipment of an order, which the page loads when you open the order's conversation. */
+  const VINTED_SHIPMENT = /^\/api\/v2\/escrow_orders\/(\d+)\/shipment$/;
+  /** Shipment statuses of a parcel that was sent: 300 shipped, 310 at the pick-up point, 400 done (230 is paid, 500 cancelled). */
+  const wasSent = status => 300 <= status && status < 500;
+  const JOURNEYS = 'colisee.journeys';
+
+  /**
+   * A Vinted parcel that was sent: its tracking (number, carrier link, scans), loaded as the "informations de suivi" link
+   * does, with the shipment call's own headers. Once per order and tab.
+   */
+  const loadJourney = async (url, body, headers) => {
+    try {
+      const address = addressOf(url);
+      const order = 'core.vinted.fr' === address.hostname && address.pathname.match(VINTED_SHIPMENT)?.[1];
+      if (!order || !wasSent(JSON.parse(body)?.status)) return;
+      const loaded = JSON.parse(sessionStorage.getItem(JOURNEYS) ?? '[]');
+      if (loaded.includes(order)) return;
+      sessionStorage.setItem(JOURNEYS, JSON.stringify([...loaded, order]));
+      const journey = `${address.origin}/api/v2/transactions/${order}/shipment/journey_summary`;
+      const response = await nativeFetch(journey, {credentials: 'include', headers});
+      if ((response.headers.get('content-type') ?? '').includes('json'))
+        send('api', journey, response.status, await response.text());
+    } catch {
+      // No tracking this time: the link on the page still loads it.
+    }
+  };
+
+  /** Amazon's list of orders: a year at a time, ten a page (`/-/en/` in front when you pick English). */
+  const AMAZON_ORDERS = /^\/(-\/[a-z]{2}\/)?(your-orders\/orders|gp\/css\/order-history)/;
+  /** The years read, each with the day it was read: { "2019": "2026-12-09" }. (The first key, colisee.amazonYears, marked
+   *  years whose pages came encrypted, so it is left behind.) */
+  const AMAZON_READ = 'colisee.amazonYearsRead';
+  /** When the reading tab last moved on, so two Amazon tabs do not read at once (a mark 15 s old is from one that left). */
+  const AMAZON_LOCK = 'colisee.amazonReading';
+  const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+  /**
+   * Amazon only shows a year of orders at a time, ten a page. On an orders page, this reads the rest of your history as
+   * its year menu and "Next" links would show it, newest year first, one page every 2 s, and hands each page to
+   * relay.js like one you opened. Each year is read once; the current and last year again on a later day (returns and
+   * deliveries change them). It stops at a sign-in page or a robot check, and when you leave the page; the next orders
+   * page you open goes on from the first year not read. The page's notice says where it is.
+   */
+  const loadAmazonHistory = async () => {
+    if (!/(^|\.)amazon\.fr$/.test(location.hostname) || !AMAZON_ORDERS.test(location.pathname)) return;
+    if (Date.now() - Number(localStorage.getItem(AMAZON_LOCK) ?? 0) < 15000) return;
+    const stamp = () => localStorage.setItem(AMAZON_LOCK, String(Date.now()));
+    const release = () => localStorage.removeItem(AMAZON_LOCK);
+    const progress = (text, ongoing) => post({kind: 'progress', url: location.href, text, ongoing});
+    stamp();
+    window.addEventListener('pagehide', release, {once: true});
+    let pages = 0;
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const thisYear = new Date().getFullYear();
+      const offered = [...document.querySelectorAll('#time-filter option')]
+        .map(option => Number(option.value.match(/^year-(\d{4})$/)?.[1]))
+        .filter(Boolean);
+      const years =
+        0 < offered.length ? offered : Array.from({length: thisYear - 2009}, (_, index) => thisYear - index);
+      const read = JSON.parse(localStorage.getItem(AMAZON_READ) ?? '{}');
+      for (const year of years.sort((one, other) => other - one)) {
+        if (read[year] && (year < thisYear - 1 || read[year] === today)) continue;
+        for (let page = 0; page < 40; page++) {
+          progress(`Reading your Amazon orders: ${year}${page ? `, page ${page + 1}` : ''}. Keep this tab open.`, true);
+          stamp();
+          await pause(2000);
+          stamp();
+          const url = `${location.origin}/your-orders/orders?timeFilter=year-${year}&page=${page}`;
+          // Fetched as is, a page's orders come encrypted for the page's own script to show; disableCsd=no-js is the
+          // plain page Amazon sends browsers without JavaScript (its own <noscript> points there).
+          const response = await nativeFetch(`${url}&disableCsd=no-js`, {credentials: 'include'});
+          const html = await response.text();
+          if (!response.ok || /\/ap\//.test(new URL(response.url).pathname))
+            return progress('Amazon wants you to sign in again: sign in, then open your orders.', false);
+          if (/\/errors\//.test(new URL(response.url).pathname) || /captcha/i.test(html))
+            return progress(
+              'Amazon asked to check you are not a robot: answer it, then open your orders again.',
+              false,
+            );
+          if (!html.includes('order-card')) break;
+          if (!html.includes('yohtmlc-order-id'))
+            return progress(
+              `Amazon hid the orders of ${year} from this read: pick each year in the menu on this page to save it.`,
+              false,
+            );
+          send('page', url, response.status, html);
+          pages++;
+          if (!/<li class="a-last">\s*<a href/.test(html)) break;
+        }
+        read[year] = today;
+        localStorage.setItem(AMAZON_READ, JSON.stringify(read));
+      }
+      if (0 < pages) progress(`Read all your Amazon orders (${pages} pages).`, false);
+    } catch {
+      // Stopped (no connection): the next orders page you open goes on from the first year not read.
+      if (0 < pages) progress('Stopped reading your Amazon orders: open your orders again to go on.', false);
+    } finally {
+      release();
+      window.removeEventListener('pagehide', release);
+    }
+  };
+
+  const headersOf = (input, init) => new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
+
+  const copyResponse = async (url, response, headers) => {
+    try {
+      const kind = kindOf(url, response.headers.get('content-type') ?? '');
+      if (!kind) return skip(url);
+      const body = await response.clone().text();
+      send(kind, url, response.status, body);
+      void loadJourney(url, body, headers);
+    } catch {
+      skip(url);
+    }
+  };
+  window.fetch = async function (...args) {
+    const response = await nativeFetch.apply(this, args);
+    const [input, init] = args;
+    void copyResponse(input instanceof Request ? input.url : String(input), response, headersOf(input, init));
+
+    return response;
+  };
+
+  const nativeOpen = XMLHttpRequest.prototype.open;
+  const nativeSend = XMLHttpRequest.prototype.send;
+  const nativeSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+  const addresses = new WeakMap();
+  const requestHeaders = new WeakMap();
+  XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+    if (!requestHeaders.has(this)) requestHeaders.set(this, new Headers());
+    try {
+      requestHeaders.get(this).append(name, value);
+    } catch {
+      // A header the browser sets itself: the call still goes out with it.
+    }
+
+    return nativeSetHeader.call(this, name, value);
+  };
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    addresses.set(this, String(url));
+
+    return nativeOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (...args) {
+    const url = addresses.get(this);
+    if (url) {
+      this.addEventListener('loadend', () => {
+        try {
+          const kind = kindOf(url, this.getResponseHeader('content-type') ?? '');
+          if (!kind) return skip(url);
+          const body =
+            '' === this.responseType || 'text' === this.responseType
+              ? this.responseText
+              : 'json' === this.responseType
+                ? JSON.stringify(this.response)
+                : null;
+          if (null === body) return skip(url);
+          send(kind, url, this.status, body);
+          void loadJourney(url, body, requestHeaders.get(this) ?? new Headers());
+        } catch {
+          skip(url);
+        }
+      });
+    }
+
+    return nativeSend.apply(this, args);
+  };
+
+  // Every data call the page made, copied or not.
+  try {
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        if (!['fetch', 'xmlhttprequest'].includes(entry.initiatorType) || !isData(entry.name)) continue;
+        post({kind: 'seen', url: addressOf(entry.name).href});
+      }
+    }).observe({type: 'resource', buffered: true});
+  } catch {
+    // No timing list in this frame: nothing to compare with.
+  }
+
+  // AliExpress loads orders as scripts that call a function the page names (?callback=): wrap that function as each such
+  // script goes in, to copy what it is given.
+  const wrapJsonp = node => {
+    try {
+      if (!(node instanceof HTMLScriptElement) || !node.src) return;
+      const address = new URL(node.src);
+      const name = address.searchParams.get('callback');
+      const original = name && window[name];
+      if (!isShopData(address) || 'function' !== typeof original) return;
+      window[name] = function (...results) {
+        try {
+          send('api', node.src, 200, JSON.stringify(results[0]));
+        } catch {
+          // Not copyable: the page still gets it.
+        }
+
+        return original.apply(this, results);
+      };
+    } catch {
+      // Left as it was.
+    }
+  };
+  if (SHOP?.jsonp) {
+    for (const method of ['appendChild', 'insertBefore']) {
+      const native = Node.prototype[method];
+      Node.prototype[method] = function (node, ...rest) {
+        wrapJsonp(node);
+
+        return native.call(this, node, ...rest);
+      };
+    }
+  }
+
+  /** Vinted's profile pages (yours lists your ads): the ads are written into the page itself, not fetched. */
+  const VINTED_MEMBER = /^\/member\/\d+/;
+
+  /**
+   * A page as drawn: copied 4 s after it opens, and again whenever the page moves to another address that passes the
+   * test (a shop's order pages, Vinted's profile pages).
+   */
+  const copyDrawnPages = isWanted => {
+    let copied = '';
+    const check = () => {
+      if (location.href === copied || !isWanted()) return;
+      copied = location.href;
+      const href = location.href;
+      setTimeout(() => {
+        if (location.href === href) send('page', href, 200, document.documentElement.outerHTML);
+      }, 4000);
+    };
+    check();
+    setInterval(check, 2000);
+  };
+
+  // The data a page arrives with: Next.js puts it in __NEXT_DATA__, or streams it in self.__next_f (app router). eBay's
+  // order pages are the page itself, and so are the shops'.
+  const copyPage = () => {
+    if (window !== window.top) return;
+    if (SHOP) {
+      loadAmazonHistory();
+      return copyDrawnPages(onShopPage);
+    }
+    if (/(^|\.)vinted\.fr$/.test(location.hostname)) copyDrawnPages(() => VINTED_MEMBER.test(location.pathname));
+    if (EBAY) {
+      if (EBAY_ORDER_PAGES.test(location.pathname))
+        send('page', location.href, 200, document.documentElement.outerHTML);
+      return;
+    }
+    const nextData = document.getElementById('__NEXT_DATA__');
+    if (nextData?.textContent) return send('page', location.href, 200, nextData.textContent);
+    const chunks = window.__next_f;
+    if (Array.isArray(chunks) && chunks.length > 0) {
+      const parts = chunks.map(chunk => chunk?.[1]).filter(part => 'string' === typeof part);
+      send('page', location.href, 200, JSON.stringify(parts));
+    }
+  };
+  if ('complete' === document.readyState) copyPage();
+  else window.addEventListener('load', copyPage, {once: true});
+})();

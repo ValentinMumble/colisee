@@ -1,0 +1,345 @@
+/* Colisée: a Swiss poster, at night. Black page, white type in a tight grotesk (Inter Tight, shipped with the app,
+   src/main.tsx), big bold numbers, square corners, heavy white rules, and colour only where it means something: each
+   order's stage, as a bar down its left edge. Always dark. Glass follows ~/dev/papyrus/design/liquid-glass.md, its
+   labels in the system font. */
+:root {
+  --page: #0b0b0b;
+  --surface: #151515;
+  --ink: #f4f4f2;
+  --muted: #8c8c88;
+  --line: rgba(255, 255, 255, 0.16);
+  --rule: #f4f4f2;
+  --accent: #ff5a1f;
+  --system: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --text: 'Inter Tight Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --dock-height: 62px;
+  color-scheme: dark;
+}
+
+/* Text only screen readers get. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--text);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2 {
+  margin: 0;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+}
+
+/* The top bar: dark glass, the page scrolls under it, a heavy rule below. */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: calc(12px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 12px
+    max(20px, env(safe-area-inset-left));
+  background-color: color-mix(in srgb, var(--page) 82%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 3px solid var(--rule);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar {
+    background-color: var(--page);
+  }
+}
+
+/* The logo and title take you back to Orders, at the top. */
+.topbar .home {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.topbar h1 {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* The totals: the balance in big type, what you sold and bought under it. */
+.topbar .totals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.topbar .totals:empty {
+  display: none;
+}
+
+/* On a phone the name stays next to the logo, with smaller totals on the right. */
+@media (max-width: 560px) {
+  .topbar {
+    gap: 12px;
+  }
+
+  .topbar .home {
+    gap: 10px;
+  }
+
+  .topbar h1 {
+    font-size: 26px;
+  }
+}
+
+.page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px max(20px, env(safe-area-inset-right))
+    calc(var(--dock-height) + 8px + env(safe-area-inset-bottom) + 24px) max(20px, env(safe-area-inset-left));
+}
+
+.empty {
+  margin-top: 18vh;
+}
+
+.empty h2 {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.empty p {
+  max-width: 420px;
+  margin: 14px 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.setup {
+  max-width: 760px;
+  margin: 0 auto;
+  border-top: 3px solid var(--rule);
+  padding: 16px 0 0;
+  line-height: 1.55;
+}
+
+.setup ol {
+  padding-left: 20px;
+}
+
+.setup li + li {
+  margin-top: 8px;
+}
+
+.setup .key {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.setup .key span {
+  display: flex;
+  gap: 8px;
+}
+
+.setup .key input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 8px 10px;
+}
+
+.setup .key button {
+  font: inherit;
+  font-weight: 700;
+  color: var(--page);
+  background: var(--ink);
+  border: 0;
+  border-radius: 0;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.setup p.key {
+  display: block;
+}
+
+.setup p.key button {
+  margin-left: 6px;
+  padding: 4px 10px;
+}
+
+.setup .note {
+  margin-bottom: 0;
+  color: var(--muted);
+}
+
+/* The dock: clear glass (dark), All, Sales, Purchases and Setup. Wide screens get it as a switcher in the top bar. */
+.dock {
+  position: fixed;
+  z-index: 20;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  max-width: 448px;
+  height: var(--dock-height);
+  margin: 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 999px;
+  background-color: rgba(28, 28, 32, 0.3);
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 55%);
+  -webkit-backdrop-filter: blur(14px) saturate(190%);
+  backdrop-filter: blur(14px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.dock-lens {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 10px - (var(--count) - 1) * 2px) / var(--count));
+  border-radius: 999px;
+  background: rgba(118, 118, 128, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transform: translateX(calc(var(--index) * (100% + 2px)));
+  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dock-tab {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font-family: var(--system);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms ease;
+}
+
+.dock-tab:active {
+  transform: scale(0.95);
+}
+
+.dock-tab[aria-current='page'] {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .dock {
+    background: var(--surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-lens {
+    transition: none;
+  }
+}
+
+/* Wide screens: the tabs sit in the top bar, on the right, as poster type: bold words in a row, no glass or icons,
+   the chosen one reversed out of white (from 1000px: four tabs, the name and the totals need the room). */
+@media (min-width: 1000px) {
+  .topbar {
+    padding-right: calc(420px + 2 * max(20px, env(safe-area-inset-right)));
+  }
+
+  .dock {
+    position: fixed;
+    top: calc(26px + env(safe-area-inset-top));
+    bottom: auto;
+    left: auto;
+    right: max(20px, env(safe-area-inset-right));
+    width: auto;
+    max-width: none;
+    height: 34px;
+    gap: 2px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .dock-lens,
+  .dock-tab svg {
+    display: none;
+  }
+
+  .dock-tab {
+    flex: none;
+    padding: 0 14px;
+    border-radius: 0;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--muted);
+    transition: none;
+  }
+
+  .dock-tab:hover {
+    color: var(--ink);
+  }
+
+  .dock-tab:active {
+    transform: none;
+  }
+
+  .dock-tab[aria-current='page'] {
+    color: var(--page);
+    background: var(--ink);
+  }
+
+  .page {
+    padding-bottom: 40px;
+  }
+}

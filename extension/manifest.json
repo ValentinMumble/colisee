@@ -1,0 +1,98 @@
+{
+  "manifest_version": 3,
+  "name": "Colisée",
+  "description": "Reads your orders and parcels on Vinted, Leboncoin, eBay and the shops you buy from, for Colisée, and copies your ads between Vinted and Leboncoin.",
+  "version": "0.9.1",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://127.0.0.1:5195/*",
+    "https://colisee.vumble.dev/*",
+    "https://*.vinted.net/*",
+    "https://img.leboncoin.fr/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Colisée",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.vinted.fr/*",
+        "https://www.leboncoin.fr/*",
+        "https://*.ebay.fr/*",
+        "https://*.ebay.co.uk/*",
+        "https://*.ebay.com/*",
+        "https://www.amazon.fr/*",
+        "https://clients.cdiscount.com/*",
+        "https://secure.fnac.com/*",
+        "https://www.aliexpress.com/*",
+        "https://fr.aliexpress.com/*",
+        "https://www.banggood.com/*",
+        "https://www.decathlon.fr/*",
+        "https://www.darty.com/*",
+        "https://www.ikea.com/*",
+        "https://www.mondialrelay.com/*",
+        "https://www.mondialrelay.fr/*",
+        "https://vintedgo.com/*",
+        "https://www.laposte.fr/*",
+        "https://www.chronopost.fr/*",
+        "https://www.chronoshop2shop.fr/*",
+        "https://tracking.dpd.de/*",
+        "https://service.relaiscolis.com/*"
+      ],
+      "js": ["page-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true,
+      "match_about_blank": true
+    },
+    {
+      "matches": [
+        "https://www.vinted.fr/*",
+        "https://www.leboncoin.fr/*",
+        "https://*.ebay.fr/*",
+        "https://*.ebay.co.uk/*",
+        "https://*.ebay.com/*",
+        "https://www.amazon.fr/*",
+        "https://clients.cdiscount.com/*",
+        "https://secure.fnac.com/*",
+        "https://www.aliexpress.com/*",
+        "https://fr.aliexpress.com/*",
+        "https://www.banggood.com/*",
+        "https://www.decathlon.fr/*",
+        "https://www.darty.com/*",
+        "https://www.ikea.com/*",
+        "https://www.mondialrelay.com/*",
+        "https://www.mondialrelay.fr/*",
+        "https://vintedgo.com/*",
+        "https://www.laposte.fr/*",
+        "https://www.chronopost.fr/*",
+        "https://www.chronoshop2shop.fr/*",
+        "https://tracking.dpd.de/*",
+        "https://service.relaiscolis.com/*"
+      ],
+      "js": ["relay.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    },
+    {
+      "matches": ["https://www.vinted.fr/*", "https://www.leboncoin.fr/*"],
+      "js": ["copy.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+# Colisée
+
+Your Vinted, Leboncoin and eBay sales, purchases and parcels in one place, plus your orders from Amazon,
+Cdiscount, AliExpress, Banggood, Decathlon, Darty and IKEA (their readers are in `api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
+
+None of the sites has an API for private sellers, so a Chrome extension reads what their pages show you while you browse
+(your orders, parcels and ads). It never clicks, posts or buys anything there. Parcel tracking is the timeline each
+order shows on its site, plus the scans of the carrier's Track page when you open it from the order, so it updates when
+you open the sites.
+
+![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
+
+<p>
+  <img src="docs/phone.png" alt="Colisée on a phone: open orders with their stage and status bar" width="300">
+  <img src="docs/phone-order.png" alt="An open order on a phone: its timeline, carrier and tracking link" width="300">
+</p>
+
+The screenshots show made-up orders: `node scripts/screenshots.mjs` takes them again (it starts Vite on port 5199
+and answers the app's API with sample orders).
+
+## Run it
+
+```sh
+npm install
+npm run dev   # http://127.0.0.1:5195, with the shared Redis from .env.local
+```
+
+Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one person's orders: the API answers only to
+`OWNER_KEY`, pasted once in Setup (or opened as `/#owner=<key>`). Settings: `KV_REST_API_URL`, `KV_REST_API_TOKEN`
+(the shared Upstash store) and `OWNER_KEY`.
+
+## The extension
+
+`chrome://extensions`, Developer mode, "Load unpacked", pick `extension/`. Then open your orders and ads on
+Vinted and Leboncoin.
+
+- While you browse, a small notice on the page says what it read, and how many of the page's data calls it could
+  not read.
+- Its popup: pause and resume, whether Colisée is running, a checklist of the pages still to open on each site, and
+  the last reads. Badge: "+n" for a few seconds when it read n orders Colisée did not have, "off" while paused, "!"
+  when Colisée did not answer.
+- On an Amazon orders page it reads the rest of your order history itself (Amazon shows one year at a time, ten a
+  page): every year once, the current and last year again on a later day, one page every 2 s. The page's notice
+  says which year it reads: keep the tab open until it says it read them all.
+- On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
+  Relais Colis) it copies the page, and its scans join the timeline of the order with that tracking number
+  (`api/_lib/carriers.ts`).
+- On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
+  fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
+- It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and
+  .vercelignored: it holds your orders, messages and buyers' names); otherwise to the live site, with your key pasted
+  in its popup. A page with no reader yet (a carrier's Track page) waits in the extension until
+  `npm run dev` next runs, so its reader can be written from it. `node scripts/replay-captures.mjs` reads all kept copies into Redis again after a reader changes.
+
+## Orders
+
+`api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
+(IndexedDB) for offline use: totals sold, bought and the balance in euros (in the title bar, beside the name), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its site, where it
+stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in red
+for a purchase); it opens onto its timeline, and the address names the open order (`/ebay/12-34567-89012`). The look is a
+Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a bar down each
+order in its stage's colour, with four dashes for where the parcel is.
+
+- Vinted: the inbox lists the orders; opening one adds its side, price, carrier and timeline. For a parcel on its way, the
+  extension loads its tracking (number, carrier link, scans) as the "informations de suivi" link would, once per
+  order and tab.
+- Leboncoin: "Mes transactions" lists purchases and sales (each tab once) with their state ("ongoing" shows as In
+  progress: the list says no more). Opening a transaction adds its carrier, tracking link and parcel step; the
+  messages list ties each order to its conversation (by ad and person), which "Open on Leboncoin" opens.
+- Ads: your own ads from Leboncoin's "Mes annonces" and your Vinted profile (only while you are the one signed in),
+  kept in `colisee:ads`. The same item on both sites (titles with nearly the same words) is one row, in orange when it
+  sold on one site and is still on sale on the other: on sale first, with its price, views, favourites and (Leboncoin)
+  the day it was listed and messages. It opens onto each site's ad.
+- Links open in a new tab, or in the site's app where it claims the address (Vinted's inbox, Leboncoin's messages).
+- eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. eBay
+  never closes an order, so one is over once its return window has closed or 60 days after it was placed. Prices in
+  pounds or dollars are converted to euros at the European Central Bank's rate of the order's day (Frankfurter).

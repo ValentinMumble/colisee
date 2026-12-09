@@ -1,0 +1,218 @@
+:root {
+  --page: #f5f3ee;
+  --surface: #ffffff;
+  --ink: #161b2c;
+  --muted: #6a6f80;
+  --line: rgba(22, 27, 44, 0.1);
+  --accent: #24387a;
+  --good: #2e7d4f;
+  --bad: #c0392b;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0d1220;
+    --surface: #161d31;
+    --ink: #efe9dc;
+    --muted: #a4a2a0;
+    --line: rgba(239, 233, 220, 0.1);
+    --accent: #e2b45a;
+    --good: #5cc48a;
+    --bad: #ef6f61;
+  }
+}
+
+body {
+  width: 360px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    12px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  color: var(--accent);
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+
+button {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.resume {
+  background: var(--accent);
+  color: var(--page);
+}
+
+button.link {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+section {
+  margin-top: 12px;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.server {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.server.ok {
+  color: var(--good);
+}
+
+.server.bad {
+  color: var(--bad);
+}
+
+.key {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.key input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.key button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--page);
+  background: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.key-saved {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.checklist {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.site {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.step {
+  color: var(--muted);
+}
+
+.step.done {
+  color: var(--good);
+}
+
+.log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.entry .time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry .state {
+  color: var(--good);
+}
+
+.entry.unsaved .state,
+.entry.missed .state {
+  color: var(--bad);
+}
+
+.entry.paused .state {
+  color: var(--muted);
+}
+
+.entry .path {
+  grid-column: 2 / 4;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  padding: 10px;
+  color: var(--muted);
+}
+
+/* The key form and its "saved" line take turns: the hidden one stays hidden whatever its display. */
+[hidden] {
+  display: none !important;
+}

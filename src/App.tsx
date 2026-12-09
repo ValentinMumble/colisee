@@ -1,0 +1,263 @@
+import {useEffect, useState, type FormEvent, type ReactNode} from 'react';
+import {Ads} from './Ads.tsx';
+import {forget} from './cache.ts';
+import {Orders} from './Orders.tsx';
+import {captureOwnerKey, ownerKey, setOwnerKey} from './owner.ts';
+import {pathOf, routeOf, type Route, type Tab} from './route.ts';
+
+captureOwnerKey();
+
+const icon = (paths: ReactNode): ReactNode => (
+  <svg
+    viewBox="0 0 24 24"
+    width="22"
+    height="22"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {paths}
+  </svg>
+);
+
+const TABS: {id: Tab; label: string; icon: ReactNode}[] = [
+  {
+    id: 'all',
+    label: 'All',
+    icon: icon(
+      <>
+        <path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z" />
+        <path d="M3.5 7.5 12 12l8.5-4.5M12 12v9" />
+      </>,
+    ),
+  },
+  {
+    id: 'sales',
+    label: 'Sales',
+    icon: icon(
+      <>
+        <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" />
+        <circle cx="7.5" cy="7.5" r="1.5" />
+      </>,
+    ),
+  },
+  {
+    id: 'purchases',
+    label: 'Purchases',
+    icon: icon(
+      <>
+        <path d="M5.5 7.5h13l-1 13.5h-11z" />
+        <path d="M9 7.5V6a3 3 0 0 1 6 0v1.5" />
+      </>,
+    ),
+  },
+  {
+    id: 'ads',
+    label: 'Ads',
+    icon: icon(
+      <>
+        <path d="M4 9.5 5.5 4h13L20 9.5" />
+        <path d="M4 9.5h16a2.7 2.7 0 0 1-5.3.6 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 9.5z" />
+        <path d="M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20" />
+      </>,
+    ),
+  },
+  {
+    id: 'setup',
+    label: 'Setup',
+    icon: icon(
+      <>
+        <path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z" />
+        <path d="M12 17v4" />
+      </>,
+    ),
+  },
+];
+
+/** The last of All, Sales, Purchases and Ads you picked, opened again when Colisée opens at `/`. */
+const TAB_KEY = 'colisee.tab';
+
+const savedTab = (): Tab | null => {
+  try {
+    const value = localStorage.getItem(TAB_KEY);
+    return 'sales' === value || 'purchases' === value || 'ads' === value ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+const firstRoute = (): Route => {
+  const saved = '/' === window.location.pathname ? savedTab() : null;
+  if (!saved) return routeOf(window.location.pathname);
+  window.history.replaceState(null, '', `/${saved}`);
+
+  return {tab: saved};
+};
+
+/** Signs this browser in with the owner's key (OWNER_KEY in .env.local), or out. */
+const OwnerKey = () => {
+  const [signedIn, setSignedIn] = useState(Boolean(ownerKey()));
+  const [value, setValue] = useState('');
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (!value.trim()) return;
+    setOwnerKey(value.trim());
+    setValue('');
+    setSignedIn(true);
+  };
+  const signOut = async () => {
+    setOwnerKey(null);
+    await forget('orders');
+    await forget('ads');
+    setSignedIn(false);
+  };
+
+  return signedIn ? (
+    <p className="key">
+      This browser is signed in.{' '}
+      <button type="button" onClick={signOut}>
+        Sign out
+      </button>
+    </p>
+  ) : (
+    <form className="key" onSubmit={save}>
+      <label htmlFor="owner-key">Your Colisée key, to see your orders in this browser</label>
+      <span>
+        <input
+          id="owner-key"
+          type="password"
+          autoComplete="off"
+          value={value}
+          onChange={event => setValue(event.target.value)}
+        />
+        <button type="submit">Sign in</button>
+      </span>
+    </form>
+  );
+};
+
+const Setup = () => (
+  <div className="setup">
+    <h2>Set up Colisée</h2>
+    <OwnerKey />
+    <ol>
+      <li>
+        In Chrome, open <code>chrome://extensions</code>, switch on Developer mode, click "Load unpacked" and pick the{' '}
+        <code>extension</code> folder of Colisée.
+      </li>
+      <li>
+        Open your sales and purchases on Vinted, Leboncoin and eBay, your orders on Amazon and the other shops, and "Mes
+        annonces" on Leboncoin for the Ads tab. A parcel's "Track" link opens its carrier's page, which adds its scans
+        to the order.
+      </li>
+      <li>
+        The extension reads what those pages show and sends it to Colisée: to <code>npm run dev</code> when it runs,
+        otherwise to colisee.vumble.dev with your key (paste it in the extension's popup). Its badge says "off" while
+        paused and "!" when Colisée did not answer.
+      </li>
+      <li>
+        Parcel tracking is the timeline each order shows on its site: open your orders now and then to bring it up to
+        date.
+      </li>
+    </ol>
+    <p className="note">
+      Colisée only reads pages you open yourself. It never clicks, posts or buys anything on the sites.
+    </p>
+  </div>
+);
+
+export function App() {
+  const [route, setRoute] = useState<Route>(firstRoute);
+  // The title bar's slot for the totals, which the Orders page fills.
+  const [totals, setTotals] = useState<HTMLDivElement | null>(null);
+  const {tab} = route;
+  const index = TABS.findIndex(entry => entry.id === tab);
+
+  useEffect(() => {
+    const back = () => setRoute(routeOf(window.location.pathname));
+    window.addEventListener('popstate', back);
+
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+
+  /** Shows a route and writes it in the address: a new history entry for a tab, in place for an order opened. */
+  const go = (next: Route, inPlace = false) => {
+    const path = pathOf(next);
+    if (path !== window.location.pathname) {
+      if (inPlace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    setRoute(next);
+  };
+
+  const choose = (next: Tab) => {
+    if ('setup' !== next) {
+      try {
+        localStorage.setItem(TAB_KEY, next);
+      } catch {
+        // Not kept: the next visit opens on All.
+      }
+    }
+    if (next === tab) {
+      if (route.order) go({tab}, true);
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    } else {
+      go({tab: next});
+      window.scrollTo({top: 0});
+    }
+  };
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <a
+          className="home"
+          href="/"
+          onClick={event => {
+            event.preventDefault();
+            choose('all');
+          }}
+        >
+          <img className="logo" src="/favicon.svg" width="28" height="28" alt="" />
+          <h1>colisée</h1>
+        </a>
+        <div className="totals" ref={setTotals} />
+      </header>
+      <main className="page">
+        {'ads' === tab && <Ads totals={totals} />}
+        {'setup' !== tab && 'ads' !== tab && (
+          <Orders
+            totals={totals}
+            side={'sales' === tab ? 'sale' : 'purchases' === tab ? 'purchase' : 'all'}
+            selected={route.order}
+            onSelect={order => go({tab, order: order ?? undefined}, true)}
+          />
+        )}
+        {'setup' === tab && <Setup />}
+      </main>
+      <nav
+        className="dock"
+        aria-label="Views"
+        style={{['--count' as string]: TABS.length, ['--index' as string]: index}}
+      >
+        <span className="dock-lens" aria-hidden="true" />
+        {TABS.map(entry => (
+          <button
+            key={entry.id}
+            type="button"
+            className="dock-tab"
+            aria-current={entry.id === tab ? 'page' : undefined}
+            onClick={() => choose(entry.id)}
+          >
+            {entry.icon}
+            <span>{entry.label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

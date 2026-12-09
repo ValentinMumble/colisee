@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Colisée</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" width="20" height="20" alt="" />
+      <h1>Colisée</h1>
+      <button id="toggle" type="button"></button>
+    </header>
+    <p id="server" class="server"></p>
+    <p id="held" class="server" hidden></p>
+    <form id="key" class="key">
+      <input id="key-input" type="password" autocomplete="off" placeholder="Your Colisée key" />
+      <button type="submit">Save</button>
+    </form>
+    <p id="key-saved" class="key-saved" hidden>
+      Key saved for colisee.vumble.dev. <button id="key-forget" type="button" class="link">Forget</button>
+    </p>
+    <section>
+      <h2>Opened so far</h2>
+      <div id="checklist" class="checklist"></div>
+    </section>
+    <section>
+      <div class="row">
+        <h2>Last reads</h2>
+        <button id="clear" type="button" class="link">Clear</button>
+      </div>
+      <ol id="log" class="log"></ol>
+    </section>
+    <script src="popup.js"></script>
+  </body>
+</html>

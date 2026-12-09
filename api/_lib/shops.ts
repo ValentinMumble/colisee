@@ -1,0 +1,421 @@
+// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty and IKEA. Each one's saved order
+// pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's order
+// number. Fnac has no reader yet (no page saved). Pure: no DOM, no Node.
+
+import type {Capture, Fact, Site, Stage, Step} from './orders.js';
+
+type Json = Record<string, any>;
+
+const ONE_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Shops leave orders open long after they are over (a 2022 parcel still "shipped"): a delivered order counts as done a
+ * week on, anything else not cancelled two months on.
+ */
+const settle = (stage: Stage, at: string | undefined): Stage => {
+  const age = at ? Date.now() - Date.parse(at) : 0;
+  if ('delivered' === stage && age > 7 * ONE_DAY) return 'done';
+  if ('done' !== stage && 'cancelled' !== stage && age > 60 * ONE_DAY) return 'done';
+
+  return stage;
+};
+
+const cents = (amount: unknown): number | undefined => {
+  const value = 'string' === typeof amount ? Number(amount) : amount;
+
+  return 'number' === typeof value && Number.isFinite(value) ? Math.round(value * 100) : undefined;
+};
+
+/** A price as a shop prints it, "40,70€", "€16.24", "US$1.79" or "1 234,56 €": in cents, with its currency. */
+const moneyOf = (text: string | undefined): {price?: number; currency?: string} => {
+  const number = text?.replace(/[\s\u00a0\u202f]/g, '').match(/\d[\d.,]*/)?.[0];
+  if (!text || !number) return {};
+  const decimals = number.match(/[.,](\d{1,2})$/);
+  const whole = (decimals ? number.slice(0, -decimals[0].length) : number).replace(/\D/g, '');
+  const currency = text.includes('$') ? 'USD' : text.includes('£') ? 'GBP' : 'EUR';
+
+  return {price: Number(whole) * 100 + Number((decimals?.[1] ?? '0').padEnd(2, '0')), currency};
+};
+
+/** "18/11/2026" as "2026-11-18". */
+const slashDate = (text: string | undefined): string | undefined => {
+  const match = text?.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : undefined;
+};
+
+const FRENCH_MONTHS = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+
+/** "2 mars 2026" or "12 déc. 2025" as "2026-03-02". */
+const frenchDate = (text: string | undefined): string | undefined => {
+  const match = text?.toLowerCase().match(/(\d{1,2})\s+([a-zéû]+)\.?\s+(\d{4})/);
+  const month = match ? FRENCH_MONTHS.findIndex(name => match[2].startsWith(name)) : -1;
+
+  return match && 0 <= month
+    ? `${match[3]}-${String(month + 1).padStart(2, '0')}-${match[1].padStart(2, '0')}`
+    : undefined;
+};
+
+/** "18 Nov", for a step's note. */
+const shortDay = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Europe/Paris'});
+
+/** The first item's name, and how many more the order holds. */
+const titleOf = (names: string[], count = names.length): string | undefined =>
+  names[0] && (1 < count ? `${names[0]} + ${count - 1} more` : names[0]);
+
+const decode = (text: string): string =>
+  text
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+
+const textOf = (html: string | undefined): string =>
+  decode((html ?? '').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** An order's stage from a shop's own words (French or English). */
+const stageOf = (status: string): Stage => {
+  if (/annul|cancel|refund|rembours|suspend/i.test(status)) return 'cancelled';
+  if (/termin|complet|finish|clos/i.test(status)) return 'done';
+  if (/r[ée]cup[ée]r|re[çc]u|livr[ée]e|deliver|receiv/i.test(status)) return 'delivered';
+  if (/retrait|pick.?up|disponible/i.test(status)) return 'pickup';
+  if (/exp[ée]di[ée]e|shipped|transit|en route|attente de r[ée]ception/i.test(status)) return 'shipped';
+
+  return 'paid';
+};
+
+const purchase = (site: Site, fact: Omit<Fact, 'site' | 'side'> & {stage: Stage}): Fact => ({
+  site,
+  side: 'purchase',
+  currency: 'EUR',
+  ...fact,
+  stage: settle(fact.stage, fact.updatedAt ?? fact.createdAt),
+});
+
+/** Cdiscount: a year of orders, as its history page's year filter loads them. */
+const readCdiscount = (body: Json): Fact[] =>
+  (body.SaleFolders ?? []).map((folder: Json) => {
+    const createdAt: string = folder.CreationDate;
+    const stage =
+      'DLV' === folder.Status
+        ? 'delivered'
+        : 'SHI' === folder.Status
+          ? 'shipped'
+          : stageOf(folder.OrderStatusDisplay ?? '');
+    const timeline: Step[] = [{at: createdAt, label: 'Paid'}];
+    if (('shipped' === stage || 'delivered' === stage) && folder.ShippingDate) {
+      const expected = folder.DeliveryDateBegin && folder.DeliveryDateEnd;
+      timeline.push({
+        at: folder.ShippingDate,
+        label: 'Shipped',
+        ...(expected && 'shipped' === stage
+          ? {detail: `Expected ${shortDay(folder.DeliveryDateBegin)} to ${shortDay(folder.DeliveryDateEnd)}`}
+          : {}),
+      });
+    }
+    const deliveredAt = 'delivered' === stage ? (folder.LastDeliveryDate ?? folder.DeliveryDateEnd) : undefined;
+    if (deliveredAt) timeline.push({at: deliveredAt, label: 'Delivered'});
+
+    return purchase('cdiscount', {
+      id: folder.OrderNumber,
+      title: titleOf([folder.ProductName], 1 + (folder.OtherProductsCount ?? 0)),
+      photo: folder.ProductImageUrl,
+      price: cents(folder.ProductAmount),
+      createdAt,
+      updatedAt: deliveredAt,
+      stage,
+      timeline,
+      url: `https://clients.cdiscount.com/DisplayOrderTrackingByScopusId/${folder.OrderNumber}.html`,
+    });
+  });
+
+/** AliExpress: ten orders per load of its orders page (`pc_om_list_order_<id>` blocks). */
+const readAliexpress = (body: Json): Fact[] =>
+  Object.entries((body.data?.data ?? {}) as Json)
+    .filter(([key]) => key.startsWith('pc_om_list_order_'))
+    .map(([, block]) => {
+      const order: Json = block.fields ?? {};
+      const lines: Json[] = order.orderLines ?? [];
+      // "42,14€|42|14": the order's total. Orders before 2019 give none, only each line's price, in US dollars.
+      const amountOf = (info: unknown): number | undefined => {
+        const [, whole, fraction] = String(info ?? '').split('|');
+
+        return whole ? Number(whole.replace(/\D/g, '')) * 100 + Number(fraction || 0) : undefined;
+      };
+      const linesTotal = lines.reduce(
+        (sum, line) => sum + (amountOf(line.formatPriceInfo) ?? 0) * (line.quantity ?? 1),
+        0,
+      );
+      const createdAt = frenchDate(order.orderDateText);
+      const stage = stageOf(order.statusText ?? '');
+
+      return purchase('aliexpress', {
+        id: order.orderId,
+        title: titleOf(
+          lines.map(line => line.itemTitle),
+          order.orderLineSize ?? lines.length,
+        ),
+        photo: lines[0]?.itemImgUrl,
+        price: amountOf(order.formatPriceInfo) ?? (linesTotal || undefined),
+        currency: order.currencyCode ?? lines[0]?.currencyCode ?? 'EUR',
+        person: order.storeName,
+        createdAt,
+        stage,
+        timeline: createdAt ? [{at: createdAt, label: 'Paid'}] : [],
+        url: order.orderDetailUrl,
+      });
+    })
+    .filter(fact => fact.id);
+
+/** Decathlon: nine purchases a page, online orders and receipts from its stores alike. */
+const DECATHLON_STAGES: Record<string, Stage> = {
+  Finished: 'done',
+  Delivered: 'delivered',
+  Shipped: 'shipped',
+  Canceled: 'cancelled',
+  Cancelled: 'cancelled',
+  Suspended: 'cancelled',
+};
+
+const readDecathlon = (body: Json): Fact[] =>
+  (body.items ?? []).map((item: Json) => {
+    const products: Json[] = item.orderProducts ?? [];
+    const createdAt = String(item.orderDate ?? '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2') || undefined;
+
+    return purchase('decathlon', {
+      id: item.orderNumber,
+      // A store receipt can list a returned item with no name.
+      title: titleOf(products.map(product => product.productName).filter(Boolean), products.length),
+      photo: products[0]?.productMedia,
+      price: cents(item.orderTotalPrice),
+      currency: item.orderCurrencyCode ?? 'EUR',
+      person: item.isStoreOrder ? 'a Decathlon store' : undefined,
+      createdAt,
+      stage: DECATHLON_STAGES[item.orderStatus] ?? stageOf(item.orderStatus ?? ''),
+      timeline: createdAt ? [{at: createdAt, label: 'Paid'}] : [],
+      url: 'https://www.decathlon.fr/account/myPurchase',
+    });
+  });
+
+/** Darty: its orders, each in groups by seller (Darty itself, or marketplace sellers). */
+const readDarty = (body: Json): Fact[] =>
+  (body.orders ?? []).map((order: Json) => {
+    const groups: Json[] = order.orderLinesGrouped ?? [];
+    const lines = groups.flatMap(group => group.orderLines ?? []);
+    const names = lines.map(line => [line.product?.brand, line.product?.productRef].filter(Boolean).join(' '));
+    const state = groups[0]?.groupState?.label ?? lines[0]?.orderState?.label ?? '';
+    const createdAt = slashDate(order.date);
+    const shippedAt = slashDate(lines[0]?.shippedDate);
+    const timeline: Step[] = createdAt ? [{at: createdAt, label: 'Paid'}] : [];
+    if (shippedAt) timeline.push({at: shippedAt, label: 'Shipped'});
+    const deliveredAt = slashDate(groups[0]?.groupState?.additionalLabel ?? lines[0]?.orderState?.additionalLabel);
+    if (deliveredAt) timeline.push({at: deliveredAt, label: 'Delivered'});
+    const sellers = [...new Set(groups.map(group => group.sellerName).filter(Boolean))];
+
+    return purchase('darty', {
+      id: order.orderNumber,
+      title: titleOf(names),
+      photo: lines.find(line => line.product?.pictures?.length)?.product.pictures.at(-1)?.imagePath,
+      price: cents((order.totalProductsPrice ?? 0) + (order.totalShippingCosts ?? 0)),
+      person: order.marketPlace ? sellers.join(', ') : 'Darty',
+      createdAt,
+      updatedAt: deliveredAt,
+      stage: order.cancelled ? 'cancelled' : stageOf(state),
+      timeline,
+      url: 'https://www.darty.com/espace_client/mes-commandes',
+    });
+  });
+
+/**
+ * IKEA: its purchases page lists each one as a link whose label says it all: "Date d’achat- 18/11/2026 mercredi,
+ * Commande récupérée, 94,93 €, Cliquez & emportez, HELMER, caisson… . IKEA 365+, poêle…".
+ */
+const readIkea = (html: string): Fact[] =>
+  html
+    .split('<li id="purchase-')
+    .slice(1)
+    .map(chunk => {
+      const id = chunk.match(/^(\d+)/)?.[1];
+      const label = decode(chunk.match(/aria-label="([^"]*)"/)?.[1] ?? '');
+      const status = textOf(chunk.match(/historyitem-description-0"[^>]*>([\s\S]*?)<\/p>/)?.[1]);
+      const priceText = textOf(chunk.match(/historyitem-description-1"[^>]*>([\s\S]*?)<\/p>/)?.[1]);
+      const kind = textOf(chunk.match(/badge__label">([\s\S]*?)<\/span>/)?.[1]);
+      const items =
+        kind && label.includes(`${kind}, `) ? label.slice(label.indexOf(`${kind}, `) + kind.length + 2) : '';
+      const names = items
+        .split(/\.\s+/)
+        .map(item => item.replace(/\.$/, '').trim())
+        .filter(Boolean);
+      const createdAt = slashDate(label);
+
+      return purchase('ikea', {
+        id,
+        title: titleOf(names),
+        photo: chunk.match(/<img[^>]+src="([^"]+)"/)?.[1],
+        price: moneyOf(priceText).price,
+        createdAt,
+        stage: stageOf(status),
+        timeline: createdAt ? [{at: createdAt, label: 'Paid'}] : [],
+        url: `https://www.ikea.com/fr/fr/purchases/${id}/`,
+      });
+    })
+    .filter(fact => fact.id && fact.title);
+
+/** Banggood: its orders page, one block per order; the payment column says where it stands ("Refunded"). */
+const readBanggood = (html: string): Fact[] =>
+  html
+    .split('<li id="order-list')
+    .slice(1)
+    // An order Banggood split in two is listed too, holding both halves' items: skip it, its halves are counted.
+    .filter(chunk => !chunk.includes('has been split'))
+    .map(chunk => {
+      const id = chunk.match(/^(\d+)/)?.[1];
+      const createdAt = chunk
+        .match(/class="date">[\s\S]*?<em>\s*([\d-]+)\s+([\d:]+)/)
+        ?.slice(1)
+        .join('T');
+      const names = [...chunk.matchAll(/<span class="img"[\s\S]*?<a[^>]+title="([^"]+)"/g)].map(match =>
+        decode(match[1]),
+      );
+      const image = chunk.match(/<img[^>]+(?:data-src|src)="([^"]+)"/)?.[1];
+      const status = textOf(chunk.match(/class="payment-text[^"]*">\s*<em>([\s\S]*?)<\/em>/)?.[1]);
+
+      return purchase('banggood', {
+        id,
+        title: titleOf(names),
+        photo: image,
+        ...moneyOf(textOf(chunk.match(/<li class="amount">([\s\S]*?)<\/li>/)?.[1])),
+        createdAt,
+        stage: stageOf(status),
+        timeline: createdAt ? [{at: createdAt, label: 'Paid'}] : [],
+        url: `https://www.banggood.com/index.php?com=account&t=ordersDetail&ordersId=${id}`,
+      });
+    })
+    .filter(fact => fact.id && fact.title);
+
+const ENGLISH_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * "22 December 2025" or "22 décembre 2025" as "2025-12-22". A day with no year ("Delivered 5 December") takes `year`,
+ * or the next one when it would come before `after`.
+ */
+const dayOf = (text: string | undefined, after?: string): string | undefined => {
+  const match = text?.toLowerCase().match(/(\d{1,2})\s+([a-zéû]+)\.?(?:\s+(\d{4}))?/);
+  if (!match) return undefined;
+  let month = ENGLISH_MONTHS.findIndex(name => match[2].startsWith(name));
+  if (month < 0) month = FRENCH_MONTHS.findIndex(name => match[2].startsWith(name));
+  if (month < 0) return undefined;
+  const pad = (value: number | string) => String(value).padStart(2, '0');
+  let year = Number(match[3] ?? after?.slice(0, 4));
+  if (!year) return undefined;
+  let day = `${year}-${pad(month + 1)}-${pad(match[1])}`;
+  if (!match[3] && after && day < after.slice(0, 10)) day = `${++year}-${pad(month + 1)}-${pad(match[1])}`;
+
+  return day;
+};
+
+/**
+ * Amazon: a year of orders, ten a page, one card each. A card has a status line per parcel ("Delivered 5 December",
+ * "Cancelled", "Return complete"); none on an order long over.
+ */
+const readAmazon = (host: string, html: string): Fact[] =>
+  html
+    .split('class="order-card js-order-card"')
+    .slice(1)
+    .map(chunk => {
+      const card = chunk.replace(/<script[\s\S]*?<\/script>/g, '');
+      const header = (label: string) =>
+        textOf(
+          card.match(
+            new RegExp(
+              `a-text-caps">\\s*(?:${label})\\s*</span>\\s*</div>\\s*<div class="a-row">\\s*<span[^>]*>([^<]+)<`,
+            ),
+          )?.[1],
+        );
+      const id = textOf(card.match(/yohtmlc-order-id">[\s\S]*?<span[^>]*dir="ltr"[^>]*>([^<]+)</)?.[1]);
+      const createdAt = dayOf(header('Order placed|Commande effectuée'));
+      const statuses = [...card.matchAll(/delivery-box__primary-text[^"]*">([\s\S]*?)<\/span>/g)]
+        .map(match => textOf(match[1]))
+        .filter(Boolean);
+      const names = [...card.matchAll(/yohtmlc-product-title">\s*<a[^>]*>([\s\S]*?)<\/a>/g)].map(match =>
+        textOf(match[1]),
+      );
+      const tracking = card.match(/href="([^"]*(?:ship-track|progress-tracker)[^"]*)"/)?.[1];
+
+      let stage: Stage = 'done';
+      let deliveredAt: string | undefined;
+      if (
+        0 < statuses.length &&
+        statuses.every(status => /cancel|annul|return complete|retour termin|refund|rembours/i.test(status))
+      ) {
+        stage = 'cancelled';
+      } else if (
+        statuses.some(status =>
+          /arriving|dispatched|shipped|on the way|out for delivery|expédi|en cours|arrivée/i.test(status),
+        )
+      ) {
+        stage = 'shipped';
+      } else if (statuses.some(status => /delivered|livré/i.test(status))) {
+        stage = 'delivered';
+        deliveredAt = dayOf(
+          statuses.find(status => /delivered|livré/i.test(status)),
+          createdAt,
+        );
+      } else if (statuses.some(status => /ordered|preparing|not yet|préparation|commandé/i.test(status))) {
+        stage = 'paid';
+      }
+      const timeline: Step[] = createdAt ? [{at: createdAt, label: 'Paid'}] : [];
+      if (deliveredAt) timeline.push({at: deliveredAt, label: 'Delivered'});
+      else if ('cancelled' === stage && createdAt) timeline.push({at: createdAt, label: statuses[0]});
+
+      return purchase('amazon', {
+        id,
+        title: titleOf(names),
+        photo: card.match(/class="product-image">[\s\S]*?<img[^>]+src="([^"]+)"/)?.[1],
+        ...moneyOf(header('Total')),
+        createdAt,
+        updatedAt: deliveredAt,
+        stage,
+        trackingUrl: tracking ? new URL(decode(tracking), `https://${host}`).href : undefined,
+        timeline,
+        url: `https://${host}/your-orders/order-details?orderID=${id}`,
+      });
+    })
+    .filter(fact => fact.id && fact.title);
+
+const isObject = (value: unknown): value is Json => 'object' === typeof value && null !== value;
+
+/** What one saved shop page says about orders; undefined for a page that is not a shop's. */
+export function readShop(capture: Capture): Fact[] | undefined {
+  const url = new URL(capture.url);
+  const path = url.pathname;
+  const {body} = capture;
+  switch (capture.site) {
+    case 'cdiscount':
+      return isObject(body) && path.startsWith('/order/history/filter/') ? readCdiscount(body) : [];
+    case 'aliexpress':
+      return isObject(body) && path.includes('mtop.aliexpress.trade.buyer.order.list') ? readAliexpress(body) : [];
+    case 'decathlon':
+      return isObject(body) && path.endsWith('/web-engage/ajax/myPurchase') ? readDecathlon(body) : [];
+    case 'darty':
+      return isObject(body) && path.endsWith('/care/api/orders/v1/orders') ? readDarty(body) : [];
+    case 'ikea':
+      return 'string' === typeof body && /\/purchases\/?$/.test(path) ? readIkea(body) : [];
+    case 'banggood':
+      return 'string' === typeof body && 'ordersList' === url.searchParams.get('t') ? readBanggood(body) : [];
+    case 'amazon':
+      return 'string' === typeof body && /your-orders\/orders|order-history/.test(path)
+        ? readAmazon(url.hostname, body)
+        : [];
+    case 'fnac':
+      return [];
+    default:
+      return undefined;
+  }
+}

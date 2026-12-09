@@ -1,0 +1,200 @@
+import {Redis} from '@upstash/redis';
+import type {Ad, AdsPage} from './ads.js';
+import {sameNumber, type Scans} from './carriers.js';
+import {HttpError} from './http.js';
+import {
+  applyFact,
+  conversationKeys,
+  keyOf,
+  listOrders,
+  mergeTimelines,
+  STAGES,
+  type Fact,
+  type Order,
+} from './orders.js';
+import {withEuros} from './rates.js';
+
+/** Every order, by key (`vinted:<conversation>`, `leboncoin:<purchase>`). */
+export const ORDERS = 'colisee:orders';
+/** Vinted order numbers, each to its conversation: ties an order's shipment page to the order. */
+export const VINTED_ORDERS = 'colisee:vinted-orders';
+/** Leboncoin conversations, by ad and person (`conversationKeys`): ties each order to its conversation. */
+export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
+/** Your own ads, by key (`leboncoin:<ad id>`). */
+export const ADS = 'colisee:ads';
+
+let client: Redis | null = null;
+
+/** The shared Upstash Redis, from the variables Vercel adds when the store is connected. */
+export function redis() {
+  const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) throw new HttpError(503, 'The order store is not connected yet');
+  client ??= new Redis({url, token});
+
+  return client;
+}
+
+export async function readOrders(): Promise<Order[]> {
+  const [stored, conversations] = await Promise.all([
+    redis().hgetall<Record<string, Order>>(ORDERS),
+    redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
+  ]);
+  const orders = Object.values(stored ?? {}).map(order => {
+    if ('leboncoin' !== order.site) return order;
+    const conversation = conversationKeys(order)
+      .map(key => conversations?.[key])
+      .find(Boolean);
+
+    return conversation ? {...order, conversationUrl: `https://www.leboncoin.fr/messages/id/${conversation}`} : order;
+  });
+
+  return listOrders(orders);
+}
+
+/**
+ * Your ads, newest first: by the day they were listed, then (Vinted gives no day) by their number, newer ones higher.
+ * An ad with a sale under way counts as sold: Leboncoin keeps it on sale in its dashboard until the sale is over, but
+ * its order names the ad (`itemId`).
+ */
+export async function readAdList(): Promise<Ad[]> {
+  const [stored, orders] = await Promise.all([
+    redis().hgetall<Record<string, Ad>>(ADS),
+    redis().hgetall<Record<string, Order>>(ORDERS),
+  ]);
+  const sold = new Set(
+    Object.values(orders ?? {}).flatMap(order =>
+      'sale' === order.side && 'cancelled' !== order.stage && order.itemId ? [`${order.site}:${order.itemId}`] : [],
+    ),
+  );
+  const ads = Object.values(stored ?? {}).map(ad => (sold.has(ad.key) ? {...ad, open: false, sold: true} : ad));
+  const numberOf = (ad: Ad) => Number(ad.key.slice(ad.key.indexOf(':') + 1)) || 0;
+
+  return ads.sort(
+    (one, other) => (other.listedAt ?? '').localeCompare(one.listedAt ?? '') || numberOf(other) - numberOf(one),
+  );
+}
+
+/** Keeps the ads a page lists; a page that lists them all also drops that site's ads it no longer shows. */
+export async function saveAds(page: AdsPage): Promise<number> {
+  const store = redis();
+  const gone = page.complete
+    ? Object.keys((await store.hgetall<Record<string, Ad>>(ADS)) ?? {}).filter(
+        key => key.startsWith(`${page.site}:`) && !page.ads.some(ad => ad.key === key),
+      )
+    : [];
+  const pipeline = store.pipeline();
+  if (0 < page.ads.length) pipeline.hset(ADS, Object.fromEntries(page.ads.map(ad => [ad.key, ad])));
+  if (0 < gone.length) pipeline.hdel(ADS, ...gone);
+  if (0 < page.ads.length || 0 < gone.length) await pipeline.exec();
+
+  return page.ads.length;
+}
+
+/**
+ * Lays a carrier's scans over the orders with that tracking number (the number of the order's Track link): they join
+ * its timeline, and the stage moves forward (on its way, at the pick-up point, delivered), never back and never past
+ * done or cancelled. Gives how many orders it changed.
+ */
+export async function saveScans(scans: Scans[]): Promise<{orders: number; added: number}> {
+  const read = scans.filter(scan => 0 < scan.steps.length || scan.stage);
+  if (0 === read.length) return {orders: 0, added: 0};
+  const stored = Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {});
+  const changed: Order[] = [];
+  for (const order of stored) {
+    const scan = read.find(
+      scan =>
+        sameNumber(order.trackingNumber, scan.trackingNumber) ||
+        Boolean(order.trackingUrl?.toUpperCase().includes(scan.trackingNumber.toUpperCase())),
+    );
+    if (!scan) continue;
+    const next = {...order, timeline: mergeTimelines(order.timeline, scan.steps)};
+    const settled = 'done' === order.stage || 'cancelled' === order.stage;
+    if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
+      next.stage = scan.stage;
+    }
+    const latest = next.timeline.at(-1)?.at;
+    if (latest && latest > (next.updatedAt ?? '')) next.updatedAt = latest;
+    changed.push(next);
+  }
+  if (0 < changed.length) await redis().hset(ORDERS, Object.fromEntries(changed.map(order => [order.key, order])));
+
+  return {orders: changed.length, added: 0};
+}
+
+/** Lays what one page said over the stored orders. Gives how many orders it changed. */
+export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: number}> {
+  if (0 === facts.length) return {orders: 0, added: 0};
+  const store = redis();
+
+  const conversations = facts.flatMap(fact => (fact.conversation ? [fact.conversation] : []));
+  if (0 < conversations.length) {
+    const index = Object.fromEntries(
+      conversations.flatMap(conversation => conversationKeys(conversation).map(key => [key, conversation.id])),
+    );
+    if (0 < Object.keys(index).length) await store.hset(LEBONCOIN_CONVERSATIONS, index);
+  }
+
+  // Vinted order numbers tied to their conversation by this page, then the ones known from earlier pages.
+  const tied = new Map<string, string>();
+  for (const fact of facts) if (fact.id && fact.orderId) tied.set(fact.orderId, fact.id);
+  const conversationOf = new Map(tied);
+  const untied = [
+    ...new Set(facts.flatMap(fact => (!fact.id && fact.orderId && !tied.has(fact.orderId) ? [fact.orderId] : []))),
+  ];
+  if (0 < untied.length) {
+    const known = (await store.hmget<Record<string, string | null>>(VINTED_ORDERS, ...untied)) ?? {};
+    for (const [orderId, conversation] of Object.entries(known))
+      if (conversation) conversationOf.set(orderId, conversation);
+  }
+
+  const keyed = facts.flatMap(fact => {
+    const key = keyOf(fact, conversationOf);
+
+    return key ? [{fact, key}] : [];
+  });
+  // An order saved under its number before its conversation was known moves to the conversation now.
+  const moves = [...tied].map(([orderId, conversation]) => ({
+    from: `vinted:order-${orderId}`,
+    to: `vinted:${conversation}`,
+  }));
+  const keys = [...new Set([...keyed.map(entry => entry.key), ...moves.map(move => move.from)])];
+  // A page with no orders on it (a conversation list) stops here: Redis refuses a read or write of no fields.
+  if (0 === keys.length) return {orders: 0, added: 0};
+  const stored = (await store.hmget<Record<string, Order | null>>(ORDERS, ...keys)) ?? {};
+  const orders = new Map<string, Order>();
+  for (const [key, order] of Object.entries(stored)) if (order) orders.set(key, order);
+
+  const moved: string[] = [];
+  for (const {from, to} of moves) {
+    const early = orders.get(from);
+    if (!early) continue;
+    const later = orders.get(to);
+    orders.set(to, later ? applyFact(early, to, {...later}) : {...early, key: to});
+    orders.delete(from);
+    moved.push(from);
+  }
+  // The orders Colisée already had: any other one this page brings is new (the extension's badge counts them).
+  const existed = new Set(orders.keys());
+  const changed = new Set<string>();
+  for (const {fact, key} of keyed) {
+    orders.set(key, applyFact(orders.get(key), key, fact));
+    changed.add(key);
+  }
+  for (const {to} of moves) if (orders.has(to)) changed.add(to);
+  // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day.
+  await Promise.all(
+    [...changed].map(async key => {
+      const order = orders.get(key);
+      if (order) orders.set(key, await withEuros(order));
+    }),
+  );
+
+  const pipeline = store.pipeline();
+  if (0 < changed.size) pipeline.hset(ORDERS, Object.fromEntries([...changed].map(key => [key, orders.get(key)])));
+  if (0 < moved.length) pipeline.hdel(ORDERS, ...moved);
+  if (0 < tied.size) pipeline.hset(VINTED_ORDERS, Object.fromEntries(tied));
+  await pipeline.exec();
+
+  return {orders: changed.size, added: [...changed].filter(key => !existed.has(key)).length};
+}

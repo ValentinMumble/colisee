@@ -1,0 +1,183 @@
+// In Chrome's isolated world, beside each Vinted or Leboncoin page, in every frame. Hands what page-hook.js copied to
+// the background worker (background.js), which sends it to Colisée. Page scripts cannot reach the extension
+// themselves; this script can.
+//
+// In the page's top frame it also shows a small notice of what Colisée read, and of the data calls it could not read.
+(() => {
+  /**
+   * False once the extension was reloaded or removed: a page opened before keeps running this old copy, cut off from
+   * the extension, and any call to it throws "Extension context invalidated". It then stays quiet until reloaded.
+   */
+  const connected = () => {
+    try {
+      return Boolean(chrome.runtime?.id);
+    } catch {
+      return false;
+    }
+  };
+  if (!connected()) return;
+  const TOP = window === window.top;
+  /** How long a data call may take to reach the copy before it counts as missed. */
+  const MISSED_AFTER_MS = 5000;
+  const HIDE_AFTER_MS = 7000;
+
+  const tell = async message => {
+    if (!connected()) return;
+    try {
+      await chrome.runtime.sendMessage(message);
+    } catch {
+      // The extension was reloaded: this page keeps the old script until it is reloaded too.
+    }
+  };
+
+  const notice = (() => {
+    const reads = new Map();
+    const handled = new Set();
+    const missed = new Set();
+    let state = 'saved';
+    let host = null;
+    let box = null;
+    let hideTimer = 0;
+    let dismissed = false;
+    /** What page-hook.js is reading by itself (Amazon's other years), and whether it still is. */
+    let progressText = null;
+    let reading = false;
+
+    const STYLE = `
+      .box { font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #161b2c;
+        background: rgba(255, 255, 255, 0.92); -webkit-backdrop-filter: blur(20px) saturate(180%);
+        backdrop-filter: blur(20px) saturate(180%); border-radius: 14px; padding: 9px 12px; max-width: 320px;
+        box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.16); cursor: pointer;
+        transition: opacity 300ms, transform 300ms; }
+      .box.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
+      .title { font-weight: 700; color: #24387a; }
+      .state { font-weight: 500; color: #6a6f80; margin-left: 6px; }
+      .state.bad { color: #c0392b; }
+      .line { margin-top: 3px; }
+      .warn { margin-top: 3px; color: #c0392b; }
+      @media (prefers-color-scheme: dark) {
+        .box { color: #efe9dc; background: rgba(22, 29, 49, 0.92); }
+        .title { color: #e2b45a; }
+        .state { color: #a4a2a0; }
+      }`;
+
+    const STATES = {
+      saved: 'saved',
+      unsaved: 'not saved: is npm run dev running?',
+      held: 'kept for npm run dev',
+      paused: 'paused',
+    };
+
+    const ensure = () => {
+      if (host) return;
+      host = document.createElement('div');
+      host.style.cssText = 'position: fixed; left: 16px; bottom: 16px; z-index: 2147483647;';
+      const shadow = host.attachShadow({mode: 'closed'});
+      const style = document.createElement('style');
+      style.textContent = STYLE;
+      box = document.createElement('div');
+      box.className = 'box hidden';
+      box.setAttribute('role', 'status');
+      box.title = 'Colisée. Click to hide on this page.';
+      box.addEventListener('click', () => {
+        dismissed = true;
+        host.remove();
+      });
+      shadow.append(style, box);
+      (document.body ?? document.documentElement).append(host);
+    };
+
+    const line = (className, text) => {
+      const element = document.createElement('div');
+      element.className = className;
+      element.textContent = text;
+
+      return element;
+    };
+
+    const render = () => {
+      if (dismissed) return;
+      ensure();
+      const title = line('title', 'Colisée');
+      const stateText = document.createElement('span');
+      stateText.className = 'unsaved' === state ? 'state bad' : 'state';
+      stateText.textContent = STATES[state];
+      title.append(stateText);
+      const parts = [title];
+      if (reads.size > 0) {
+        const labels = [...reads].slice(-5).map(([label, count]) => (count > 1 ? `${label} ×${count}` : label));
+        parts.push(line('line', `Read: ${labels.join(', ')}`));
+      }
+      if (missed.size > 0) {
+        const calls = 1 === missed.size ? 'data call' : 'data calls';
+        parts.push(line('warn', `Couldn't read ${missed.size} ${calls} on this page`));
+      }
+      if (progressText) parts.push(line('line', progressText));
+      box.replaceChildren(...parts);
+      box.classList.remove('hidden');
+      clearTimeout(hideTimer);
+      // Stays up while reading by itself, so you know to keep the tab open.
+      if (!reading) hideTimer = setTimeout(() => box.classList.add('hidden'), HIDE_AFTER_MS);
+    };
+
+    return {
+      progress(text, ongoing) {
+        progressText = text;
+        reading = ongoing;
+        render();
+      },
+      handled(url) {
+        handled.add(url);
+        if (missed.delete(url)) render();
+      },
+      seen(url) {
+        setTimeout(() => {
+          if (handled.has(url) || missed.has(url)) return;
+          missed.add(url);
+          void tell({type: 'missed', url});
+          render();
+        }, MISSED_AFTER_MS);
+      },
+      read({url, label, state: newState}) {
+        notice.handled(url);
+        const count = (reads.get(label) ?? 0) + 1;
+        reads.delete(label);
+        reads.set(label, count);
+        state = newState;
+        render();
+      },
+    };
+  })();
+
+  window.addEventListener('message', event => {
+    if (event.source !== window || 'colisee-capture' !== event.data?.source) return;
+    const {kind, url, status, body} = event.data;
+    if ('string' !== typeof url) return;
+    if ('seen' === kind) {
+      if (TOP) notice.seen(url);
+      return;
+    }
+    if ('skip' === kind) {
+      if (TOP) notice.handled(url);
+      return;
+    }
+    if ('progress' === kind) {
+      if (TOP && 'string' === typeof event.data.text) notice.progress(event.data.text, Boolean(event.data.ongoing));
+      return;
+    }
+    if (!['api', 'page'].includes(kind) || 'string' !== typeof body) return;
+    if (TOP) notice.handled(url);
+    void tell({type: 'capture', kind, url, status: Number(status) || 0, body});
+  });
+
+  // What background.js made of each copy, from any frame of this tab.
+  if (TOP) {
+    try {
+      chrome.runtime.onMessage.addListener(message => {
+        if ('read' === message?.type) notice.read(message);
+      });
+    } catch {
+      // Cut off from the extension already: no notices.
+    }
+  }
+})();

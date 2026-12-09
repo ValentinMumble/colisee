@@ -1,0 +1,284 @@
+import {useEffect, useState} from 'react';
+import {createPortal} from 'react-dom';
+import type {Ad} from '../api/_lib/ads.ts';
+import {cached, keep} from './cache.ts';
+import {authHeaders} from './owner.ts';
+import {Amount, day, outside, SITES} from './Orders.tsx';
+
+/** IndexedDB key of the last list of ads the server gave. */
+const KEPT = 'ads';
+
+type Problem = 'offline' | 'signed-out' | 'failed' | null;
+
+const PROBLEMS: Record<Exclude<Problem, null>, string> = {
+  offline: 'No connection. These are your ads from your last visit.',
+  'signed-out': 'This browser is not signed in. Paste your Colisée key in Setup.',
+  failed: "Couldn't load your ads. These are the ones from your last visit.",
+};
+
+const counted = (count: number | undefined, word: string) =>
+  undefined === count ? null : `${count} ${word}${1 === count ? '' : 's'}`;
+
+/** The same item, as one ad on each site that lists it. */
+type Item = {key: string; ads: Ad[]};
+
+const wordsOf = (title: string) =>
+  new Set(
+    title
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
+  );
+
+/**
+ * Two ads name the same item when nearly all the words of the shorter title are in the longer one, and they share most
+ * of their words ("verre miroir" and "verre Clarity miroir"). Accents and case do not count.
+ */
+const sameItem = (one: Ad, other: Ad) => {
+  const first = wordsOf(one.title);
+  const second = wordsOf(other.title);
+  const shared = [...first].filter(word => second.has(word)).length;
+
+  return (
+    0 < shared && shared >= 0.9 * Math.min(first.size, second.size) && shared >= 0.6 * Math.max(first.size, second.size)
+  );
+};
+
+/** Ads by item: an ad joins the first item that names the same thing and has no ad on its site yet. */
+const itemsOf = (ads: Ad[]): Item[] => {
+  const items: Item[] = [];
+  for (const ad of ads) {
+    const item = items.find(
+      entry => entry.ads.every(other => other.site !== ad.site) && entry.ads.some(other => sameItem(other, ad)),
+    );
+    if (item) item.ads.push(ad);
+    else items.push({key: ad.key, ads: [ad]});
+  }
+
+  return items;
+};
+
+const isOpen = (item: Item) => item.ads.some(ad => ad.open);
+
+/** What it asks: the lowest price among the ads on sale (or among all, once none is). */
+const priceOf = (item: Item): number | undefined => {
+  const listed = item.ads.filter(ad => ad.open);
+  const prices = (0 < listed.length ? listed : item.ads).flatMap(ad => (undefined === ad.price ? [] : [ad.price]));
+
+  return 0 < prices.length ? Math.min(...prices) : undefined;
+};
+
+const sum = (item: Item, field: 'views' | 'favourites' | 'messages') => {
+  const values = item.ads.flatMap(ad => (undefined === ad[field] ? [] : [ad[field]]));
+
+  return 0 < values.length ? values.reduce((total, value) => total + value, 0) : undefined;
+};
+
+const numbersOf = (views?: number, favourites?: number, messages?: number) =>
+  [counted(views, 'view'), counted(favourites, 'favourite'), counted(messages, 'message')].filter(Boolean).join(' · ');
+
+/** Where the item stands: on sale, sold (and, in orange, still on sale on the other site: take that ad down), closed. */
+const stateOf = (item: Item): {label: string; state: string} => {
+  const sold = item.ads.find(ad => ad.sold);
+  const open = item.ads.filter(ad => ad.open);
+  if (sold && 0 < open.length) {
+    return {
+      label: `Sold on ${SITES[sold.site].name}, still on ${open.map(ad => SITES[ad.site].name).join(' and ')}`,
+      state: 'sold-open',
+    };
+  }
+  if (0 < open.length) return {label: 'On sale', state: 'open'};
+
+  return {label: sold ? 'Sold' : 'Not shown', state: 'closed'};
+};
+
+/**
+ * One item: its photo with each site's disc, its title and price, where it is listed, and its views and favourites on
+ * all sites together. It opens onto each site's ad: its price, its numbers and a link to it.
+ */
+const ItemRow = ({item}: {item: Item}) => {
+  const [first] = item.ads;
+  const title = (item.ads.find(ad => ad.open) ?? first).title;
+  const photo = item.ads.find(ad => ad.photo)?.photo;
+  const price = priceOf(item);
+  const prices = new Set(item.ads.filter(ad => ad.open).map(ad => ad.price));
+  const listed = item.ads.flatMap(ad => (ad.listedAt ? [ad.listedAt] : [])).sort()[0];
+  const {label, state} = stateOf(item);
+  const numbers = numbersOf(sum(item, 'views'), sum(item, 'favourites'), sum(item, 'messages'));
+
+  return (
+    <details className="order ad" data-state={state}>
+      <summary>
+        <span className="thumb">
+          {photo ? (
+            <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" />
+          ) : (
+            <span className="no-photo" />
+          )}
+          {item.ads.map((ad, index) => (
+            <span
+              key={ad.site}
+              className={`badge ${ad.site}${index < item.ads.length - 1 ? ' second' : ''}`}
+              aria-hidden="true"
+            >
+              {SITES[ad.site].initial}
+            </span>
+          ))}
+        </span>
+        <span className="body">
+          <span className="head">
+            <span className="title">{title}</span>
+            {undefined !== price && (
+              <span className="price">
+                <Amount cents={price} />
+                {1 < prices.size && <small>not the same on each site</small>}
+              </span>
+            )}
+          </span>
+          <span className="who">
+            {item.ads.map(ad => (
+              <span key={ad.site} className="site">
+                {SITES[ad.site].name}
+              </span>
+            ))}
+            {listed && `Listed ${day(listed)}`}
+          </span>
+          <span className="state">
+            <span className="stage">{label}</span>
+            {numbers && <span className="note">{numbers}</span>}
+          </span>
+        </span>
+      </summary>
+      <ol className="timeline">
+        {item.ads.map(ad => (
+          <li key={ad.key}>
+            <span>
+              {SITES[ad.site].name}
+              {undefined !== ad.price && (
+                <>
+                  , <Amount cents={ad.price} />
+                </>
+              )}
+              {ad.open ? '' : ad.sold ? ', sold' : ', not shown'}
+            </span>
+            {numbersOf(ad.views, ad.favourites, ad.messages) && (
+              <span className="detail">{numbersOf(ad.views, ad.favourites, ad.messages)}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="links">
+        {item.ads.map(ad => (
+          <a key={ad.key} href={ad.url} {...outside}>
+            Open on {SITES[ad.site].name}
+          </a>
+        ))}
+      </p>
+    </details>
+  );
+};
+
+const Section = ({title, items}: {title: string; items: Item[]}) =>
+  0 === items.length ? null : (
+    <section className="section">
+      <h2>
+        {title} <span className="count">{items.length}</span>
+      </h2>
+      <div className="orders">
+        {items.map(item => (
+          <ItemRow key={item.key} item={item} />
+        ))}
+      </div>
+    </section>
+  );
+
+/** In the title bar: what your items on sale ask for in all (an item on both sites counts once), and how many. */
+const Totals = ({items}: {items: Item[]}) => {
+  const open = items.filter(isOpen);
+  const asked = open.reduce((total, item) => total + (priceOf(item) ?? 0), 0);
+  const ads = open.reduce((total, item) => total + item.ads.filter(ad => ad.open).length, 0);
+
+  return (
+    <>
+      <span className="balance" title={`What your items on sale ask for in all, on ${ads} ads`}>
+        <Amount cents={asked} whole />
+      </span>
+      <span className="caption">
+        <span>
+          {open.length} {1 === open.length ? 'item' : 'items'} on sale
+        </span>
+      </span>
+    </>
+  );
+};
+
+/** Your own ads (Leboncoin's "Mes annonces", your Vinted profile), as the extension last read them: on sale first. */
+export function Ads({totals}: {totals: HTMLElement | null}) {
+  const [ads, setAds] = useState<Ad[] | null>(null);
+  const [problem, setProblem] = useState<Problem>(null);
+
+  useEffect(() => {
+    let current = true;
+    const load = async () => {
+      const kept = await cached<Ad[]>(KEPT);
+      if (current && kept) setAds(kept);
+      try {
+        const response = await fetch('/api/ads', {cache: 'no-store', headers: authHeaders()});
+        if (401 === response.status) {
+          if (current) {
+            setProblem('signed-out');
+            setAds(kept ?? []);
+          }
+          return;
+        }
+        if (!response.ok) throw new Error(`Status ${response.status}`);
+        const fresh: Ad[] = await response.json();
+        await keep(KEPT, fresh);
+        if (current) {
+          setAds(fresh);
+          setProblem(null);
+        }
+      } catch {
+        if (current) {
+          setProblem(navigator.onLine ? 'failed' : 'offline');
+          setAds(kept ?? []);
+        }
+      }
+    };
+    void load();
+
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  if (null === ads) return null;
+  const notice = problem && <p className={`notice ${problem}`}>{PROBLEMS[problem]}</p>;
+  if (0 === ads.length) {
+    return (
+      <>
+        {notice}
+        <div className="empty">
+          <h2>No ads yet</h2>
+          <p>
+            Your ads show here: open "Mes annonces" on Leboncoin and your profile on Vinted with the Colisée extension
+            on.
+          </p>
+        </div>
+      </>
+    );
+  }
+
+  const items = itemsOf(ads);
+
+  return (
+    <>
+      {totals && createPortal(<Totals items={items} />, totals)}
+      {notice}
+      <Section title="On sale" items={items.filter(isOpen)} />
+      <Section title="Closed" items={items.filter(item => !isOpen(item))} />
+    </>
+  );
+}

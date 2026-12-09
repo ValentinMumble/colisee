@@ -1,0 +1,9 @@
+node_modules
+dist
+.vercel
+.DS_Store
+*.local
+.env*
+# What the extension saw on Vinted and Leboncoin while developing: your orders, messages and buyers. Never committed.
+captures
+__pycache__
