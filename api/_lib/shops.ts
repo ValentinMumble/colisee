@@ -83,9 +83,9 @@ const textOf = (html: string | undefined): string =>
 const stageOf = (status: string): Stage => {
   if (/annul|cancel|refund|rembours|suspend/i.test(status)) return 'cancelled';
   if (/termin|complet|finish|clos/i.test(status)) return 'done';
-  if (/r[ée]cup[ée]r|re[çc]u|livr[ée]e|deliver|receiv/i.test(status)) return 'delivered';
+  if (/r[ée]cup[ée]r|re[çc]u|livr[ée]|deliver|receiv/i.test(status)) return 'delivered';
   if (/retrait|pick.?up|disponible/i.test(status)) return 'pickup';
-  if (/exp[ée]di[ée]e|shipped|transit|en route|attente de r[ée]ception/i.test(status)) return 'shipped';
+  if (/exp[ée]di[ée]|shipped|transit|en route|attente de r[ée]ception/i.test(status)) return 'shipped';
 
   return 'paid';
 };
@@ -393,16 +393,106 @@ const readAmazon = (host: string, html: string): Fact[] =>
 
 const isObject = (value: unknown): value is Json => 'object' === typeof value && null !== value;
 
+/** A table's body rows, each as its cells: their attributes (a theme's `data-label`) and inner HTML. */
+const rowsOf = (table: string): {attributes: string; html: string}[][] =>
+  [...(table.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)?.[1] ?? '').matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row =>
+    [...row[1].matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)].map(cell => ({attributes: cell[1], html: cell[2]})),
+  );
+
+/** The table that starts at an element's id (`id="order-history"`), or holds it. */
+const tableAt = (html: string, id: string): string => {
+  const at = html.indexOf(`id="${id}"`);
+  if (0 > at) return '';
+  const start = html.lastIndexOf('<table', at) > html.lastIndexOf('</table>', at) ? html.lastIndexOf('<table', at) : at;
+
+  return html.slice(start).match(/^[\s\S]*?<\/table>/)?.[0] ?? '';
+};
+
+/** A PrestaShop order status, in English (its default French and English names). */
+const PRESTASHOP_STATUSES: [RegExp, string][] = [
+  [/paiement accept|payment accept/i, 'Payment accepted'],
+  [/attente|awaiting/i, 'Awaiting payment'],
+  [/pr[ée]paration|processing/i, 'Being prepared'],
+  [/exp[ée]di[ée]|shipped/i, 'Shipped'],
+  [/livr[ée]|delivered/i, 'Delivered'],
+  [/rembours|refund/i, 'Refunded'],
+  [/annul|cancel/i, 'Cancelled'],
+];
+
+/**
+ * A PrestaShop shop's order page (`?controller=order-detail&id_order=<n>`), whatever its theme: the steps in its
+ * `#order-history` table (newest first), the items in `#order-products`, the total on its `line-total` row, and the
+ * carrier and tracking number in the table headed "Numéro de suivi". The shop's name is its `og:site_name`.
+ */
+const readPrestaShop = (url: URL, html: string): Fact[] => {
+  const orderId = url.searchParams.get('id_order');
+  if (!orderId) return [];
+  const host = url.hostname.replace(/^www\./, '');
+  const name = decode(html.match(/<meta[^>]+property="og:site_name"[^>]+content="([^"]+)"/)?.[1] ?? '') || host;
+  const timeline: Step[] = rowsOf(tableAt(html, 'order-history'))
+    .reverse()
+    .flatMap(([date, status]) => {
+      const at = slashDate(textOf(date?.html));
+      const said = textOf(status?.html).replace(/^-\s*/, '');
+
+      return at && said ? [{at, label: PRESTASHOP_STATUSES.find(([pattern]) => pattern.test(said))?.[1] ?? said}] : [];
+    })
+    .sort((one, other) => one.at.localeCompare(other.at));
+  const products = tableAt(html, 'order-products');
+  const names = rowsOf(products).flatMap(cells => {
+    const named = cells.find(cell => /data-label="(produit|product)"/i.test(cell.attributes));
+    const text = textOf(
+      named?.html ?? cells.map(cell => cell.html.match(/<strong[^>]*>([\s\S]*?)<\/strong>/)?.[1]).find(Boolean),
+    );
+
+    // "Mug - Couleur : Bleu": the item, without its options.
+    return text ? [text.replace(/\s+-\s+[^-:]+:\s*.+$/, '')] : [];
+  });
+  const totalRow = products.match(/<tr[^>]*line-total[^>]*>([\s\S]*?)<\/tr>/)?.[1] ?? '';
+  const total = [...totalRow.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].at(-1)?.[1];
+  const shipping = (html.match(/<table[\s\S]*?<\/table>/g) ?? []).find(table =>
+    /num[ée]ro de suivi|tracking/i.test(textOf(table.match(/<thead[\s\S]*?<\/thead>/)?.[0])),
+  );
+  const [shipped] = shipping ? rowsOf(shipping) : [];
+  const tracking = shipped?.at(-1)?.html;
+  const trackingLink = tracking?.match(/href="([^"]+)"/)?.[1];
+  const trackingNumber = textOf(tracking).replace(/^-$/, '');
+  const carrier = textOf(shipped?.[1]?.html).replace(/\.$/, '');
+  const latest = timeline.at(-1);
+  const stage = latest ? stageOf(latest.label) : 'paid';
+  const due = slashDate(html.match(/Livraison pr[ée]vue le\s*(\d{2}\/\d{2}\/\d{4})/)?.[1]);
+  if (latest && due && 'shipped' === stage) latest.detail = `Due ${shortDay(due)}`;
+  const page = new URL(url.origin + url.pathname);
+  for (const key of ['controller', 'id_order']) {
+    const value = url.searchParams.get(key);
+    if (value) page.searchParams.set(key, value);
+  }
+
+  return [
+    purchase('shop', {
+      id: `${host}/${orderId}`,
+      shop: name,
+      title: titleOf(names),
+      ...moneyOf(textOf(total)),
+      createdAt: slashDate(textOf(html.slice(html.indexOf('id="order-infos"')).slice(0, 2000))) ?? timeline[0]?.at,
+      updatedAt: latest?.at,
+      stage,
+      carrier: carrier || undefined,
+      trackingNumber: trackingNumber || undefined,
+      trackingUrl: trackingLink && decode(trackingLink),
+      timeline,
+      url: page.href,
+    }),
+  ].filter(fact => fact.title);
+};
+
 /**
  * An order page from a shop Colisée has no site for, saved with the extension's "Save this order". Read by the shop
- * software it runs on; a page none of them reads gives nothing, and stays in captures/shop/ for a reader.
+ * software it runs on (PrestaShop so far); a page none of them reads gives nothing, and stays in captures/shop/ for a
+ * reader.
  */
-const readAnyShop = (url: URL, html: string): Fact[] => {
-  void url;
-  void html;
-
-  return [];
-};
+const readAnyShop = (url: URL, html: string): Fact[] =>
+  /var prestashop\s*=/.test(html) && url.searchParams.has('id_order') ? readPrestaShop(url, html) : [];
 
 /** What one saved shop page says about orders; undefined for a page that is not a shop's. */
 export function readShop(capture: Capture): Fact[] | undefined {

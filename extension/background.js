@@ -195,7 +195,14 @@ const queue = async task => {
   waiting.push(task);
   if (working) return;
   working = true;
-  while (waiting.length > 0) await waiting.shift()();
+  while (waiting.length > 0) {
+    // A task that fails must not hold up the ones after it.
+    try {
+      await waiting.shift()();
+    } catch (error) {
+      console.warn('Colisée task failed', error);
+    }
+  }
   working = false;
 };
 
@@ -267,8 +274,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   void queue(async () => {
     const answer = await send(capture);
     const state = answer?.held ? 'held' : answer ? 'saved' : 'unsaved';
+    const outcome = {url: capture.url, state, read: answer?.read ?? 0, at: Date.now()};
+    // Also in storage, where the popup looks too: Safari may not hand a late reply back to it.
+    await chrome.storage.local.set({shopSaved: outcome});
     await remember({site: 'shop', url: capture.url, label: 'Order page', state});
-    reply({state, read: answer?.read ?? 0});
+    reply(outcome);
   });
 
   return true;

@@ -55,7 +55,8 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
   number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go, Orange Connex). Where the site and the carrier tell the same moment, the
   carrier's scan, with its place, is the one shown.
 - On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under
-  "Other shops", with the shop's own name, once a reader for that shop's software exists (`readAnyShop`).
+  "Other shops", with the shop's own name. Read so far: shops on PrestaShop (`readAnyShop`); other pages wait in
+  `captures/shop/` for a reader.
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and

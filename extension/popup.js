@@ -178,14 +178,30 @@ document.getElementById('save-shop').addEventListener('click', async () => {
       target: {tabId: tab.id},
       func: () => document.documentElement.outerHTML,
     });
-    const answer = await chrome.runtime.sendMessage({type: 'save-shop-page', url: tab.url, body});
+    const asked = Date.now();
+    // The worker's reply, or what it left in storage (Safari may not hand a late reply back); a minute at most.
+    const stored = new Promise(resolve => {
+      const look = changes => {
+        const saved = changes.shopSaved?.newValue;
+        if (saved?.url !== tab.url || saved.at < asked) return;
+        chrome.storage.onChanged.removeListener(look);
+        resolve(saved);
+      };
+      chrome.storage.onChanged.addListener(look);
+    });
+    const timeout = new Promise((_resolve, reject) => setTimeout(() => reject(new Error('No answer')), 60000));
+    const sent = chrome.runtime.sendMessage({type: 'save-shop-page', url: tab.url, body});
+    const answer = await Promise.race([sent.then(reply => reply ?? stored), stored, timeout]);
     const outcome =
       'unsaved' === answer?.state ? 'unsaved' : 'held' === answer?.state ? 'held' : 0 < answer?.read ? 'read' : 'kept';
     note.className = `server ${'read' === outcome ? 'ok' : 'unsaved' === outcome ? 'bad' : ''}`;
     note.textContent = SAVED_NOTES[outcome];
-  } catch {
+  } catch (error) {
     note.className = 'server bad';
-    note.textContent = "Couldn't read this page.";
+    note.textContent =
+      'No answer' === error?.message
+        ? "The extension didn't answer. Reload it and try again."
+        : "Couldn't read this page.";
   }
 });
 
