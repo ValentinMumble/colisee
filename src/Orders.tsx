@@ -195,8 +195,12 @@ const Progress = ({stage}: {stage: Stage}) => {
 /** A link to a site opens in a new tab (or the site's app, where it claims the address), so Colisée stays open. */
 export const outside = {target: '_blank', rel: 'noreferrer'};
 
-/** The arrow that ends a link to another site, which opens in a new tab. */
-export const Away = () => <span aria-label="(opens another site)"> ↗</span>;
+/** The arrow that ends a link to another site, which opens in a new tab: drawn, as heavy as the bold label. */
+export const Away = () => (
+  <svg className="away" viewBox="0 0 12 12" role="img" aria-label="(opens another site)">
+    <path d="M2.5 9.5 9 3M3.5 3H9v5.5" />
+  </svg>
+);
 
 /** Copies the tracking number: Parcel, for one, offers to add a delivery for a number just copied when it opens. */
 const CopyNumber = ({number}: {number: string}) => {
