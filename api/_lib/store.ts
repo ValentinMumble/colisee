@@ -2,7 +2,16 @@ import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
 import {sameNumber, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
-import {applyFact, conversationKeys, keyOf, listOrders, STAGES, type Fact, type Order} from './orders.js';
+import {
+  applyFact,
+  conversationKeys,
+  keyOf,
+  listOrders,
+  STAGES,
+  type Fact,
+  type Order,
+  type ScanSource,
+} from './orders.js';
 import {withEuros} from './rates.js';
 
 /** Every order, by key (`vinted:<conversation>`, `leboncoin:<purchase>`). */
@@ -181,7 +190,7 @@ export async function saveAds(page: AdsPage): Promise<number> {
  * its timeline, and the stage moves forward (on its way, at the pick-up point, delivered), never back and never past
  * done or cancelled. Gives how many orders it changed.
  */
-export async function saveScans(scans: Scans[]): Promise<{orders: number; added: number}> {
+export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
   const read = scans.filter(scan => 0 < scan.steps.length || scan.stage);
   if (0 === read.length) return {orders: 0, added: 0};
   const stored = Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {});
@@ -193,8 +202,16 @@ export async function saveScans(scans: Scans[]): Promise<{orders: number; added:
         Boolean(order.trackingUrl?.toUpperCase().includes(scan.trackingNumber.toUpperCase())),
     );
     if (!scan) continue;
-    // Each read gives the parcel's whole history (a Track page, or 17TRACK): the newest one replaces the scans kept.
-    const next = {...order, scans: 0 < scan.steps.length ? scan.steps : (order.scans ?? [])};
+    // Each read gives the parcel's whole history (a Track page, or 17TRACK), so it replaces the kept scans rather than
+    // adding to them, unless it knows less (17TRACK asking DPD Germany: 2 scans, where Chronopost's page gave 7): it
+    // wins when its latest scan is later, or as late with at least as many scans.
+    const kept = order.scans ?? [];
+    const [readUntil, keptUntil] = [scan.steps.at(-1)?.at ?? '', kept.at(-1)?.at ?? ''];
+    const better = readUntil > keptUntil || (readUntil === keptUntil && scan.steps.length >= kept.length);
+    const next =
+      0 < scan.steps.length && better
+        ? {...order, scans: scan.steps, scansFrom: from, scansReadAt: new Date().toISOString()}
+        : {...order, scans: kept};
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
     if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
       next.stage = scan.stage;

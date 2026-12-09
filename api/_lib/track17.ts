@@ -15,6 +15,9 @@ const BATCH = 40;
 
 /** 17TRACK's carrier codes (its apicarrier.all.csv), by the carrier's name on the order or its Track link. */
 const CARRIERS: [RegExp, number][] = [
+  // Shop2Shop parcels from Germany travel with DPD there first (Vinted links them to tracking.dpd.de); Chronopost's
+  // own feed gives 17TRACK nothing for them.
+  [/tracking\.dpd\.de/i, 100007],
   [/mondial ?relay/i, 100304],
   [/vinted ?go/i, 101020],
   [/chrono/i, 100273],
@@ -194,7 +197,7 @@ export async function refreshTracking(): Promise<Refresh> {
     );
     for (const one of answer.data?.accepted ?? []) scans.push(readTrackInfo(one.number, one.track_info));
   }
-  const {orders: updated} = await saveScans(scans);
+  const {orders: updated} = await saveScans(scans, '17track');
 
   return {parcels: parcels.length, updated};
 }

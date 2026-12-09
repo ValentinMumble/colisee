@@ -96,6 +96,8 @@ const remember = async entry => {
  */
 const WANTED = [
   ['carrier', /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com)\/)/],
+  // An order page from another shop, saved from the popup: kept until a reader for its shop software exists.
+  ['shop', /./],
 ];
 const HELD = 'held';
 /** At most this many pages, and about this much in all (Chrome gives an extension 10 MB). */
@@ -258,6 +260,20 @@ const copyTask = async (message, sender) => {
   return null;
 };
 
+// "Save this order" in the popup: an order page from a shop Colisée has no site for, sent like any copied page.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if ('save-shop-page' !== message?.type || sender.tab) return false;
+  const capture = {site: 'shop', kind: 'page', url: message.url, status: 200, body: message.body};
+  void queue(async () => {
+    const answer = await send(capture);
+    const state = answer?.held ? 'held' : answer ? 'saved' : 'unsaved';
+    await remember({site: 'shop', url: capture.url, label: 'Order page', state});
+    reply({state, read: answer?.read ?? 0});
+  });
+
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (!String(message?.type ?? '').startsWith('copy-')) return false;
   copyTask(message, sender).then(reply, () => reply(null));
@@ -271,5 +287,23 @@ chrome.storage.onChanged.addListener(changes => {
   if (changes.recording) void showState();
 });
 
+// Safari ignores the manifest's "world": "MAIN", so page-hook.js is registered here once more, in the page's own world
+// (Safari takes that from scripting.registerContentScripts). Chrome keeps the manifest's.
+const PAGE_HOOK = 'page-hook';
+const hookPagesInSafari = async () => {
+  if (!chrome.runtime.getURL('').startsWith('safari-web-extension:')) return;
+  const [{js, matches}] = chrome.runtime.getManifest().content_scripts;
+  const script = {id: PAGE_HOOK, js, matches, runAt: 'document_start', allFrames: true, world: 'MAIN'};
+  try {
+    const registered = await chrome.scripting.getRegisteredContentScripts({ids: [PAGE_HOOK]});
+    if (0 < registered.length) await chrome.scripting.updateContentScripts([script]);
+    else await chrome.scripting.registerContentScripts([script]);
+  } catch (error) {
+    console.warn('Colisée could not hook the pages', error);
+  }
+};
+void hookPagesInSafari();
+
 chrome.runtime.onInstalled.addListener(showState);
 chrome.runtime.onStartup.addListener(showState);
+chrome.runtime.onStartup.addListener(hookPagesInSafari);

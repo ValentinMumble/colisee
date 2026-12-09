@@ -393,6 +393,17 @@ const readAmazon = (host: string, html: string): Fact[] =>
 
 const isObject = (value: unknown): value is Json => 'object' === typeof value && null !== value;
 
+/**
+ * An order page from a shop Colisée has no site for, saved with the extension's "Save this order". Read by the shop
+ * software it runs on; a page none of them reads gives nothing, and stays in captures/shop/ for a reader.
+ */
+const readAnyShop = (url: URL, html: string): Fact[] => {
+  void url;
+  void html;
+
+  return [];
+};
+
 /** What one saved shop page says about orders; undefined for a page that is not a shop's. */
 export function readShop(capture: Capture): Fact[] | undefined {
   const url = new URL(capture.url);
@@ -417,6 +428,8 @@ export function readShop(capture: Capture): Fact[] | undefined {
         : [];
     case 'fnac':
       return [];
+    case 'shop':
+      return 'string' === typeof body ? readAnyShop(url, body) : [];
     default:
       return undefined;
   }

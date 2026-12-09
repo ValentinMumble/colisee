@@ -44,6 +44,7 @@ const SITES = [
       {site: 'decathlon', id: 'orders', label: 'Decathlon'},
       {site: 'darty', id: 'orders', label: 'Darty'},
       {site: 'ikea', id: 'orders', label: 'IKEA'},
+      {site: 'shop', id: 'orders', label: 'Other shops (Save this order)'},
     ],
   },
   {
@@ -155,6 +156,38 @@ const checkServer = async () => {
     server.className = 'server bad';
   }
 };
+
+// "Save this order": copies the page open in this tab (the popup's click lends the extension that tab, activeTab) and
+// sends it as an order page from another shop.
+const SAVED_NOTES = {
+  read: 'Saved: Colisée read this order.',
+  kept: "Saved, but Colisée can't read this shop's pages yet: the page is kept so a reader can be written.",
+  held: "Kept until npm run dev runs: Colisée can't read this shop's pages yet.",
+  unsaved: "Colisée didn't answer. Is the key saved?",
+};
+
+document.getElementById('save-shop').addEventListener('click', async () => {
+  const note = document.getElementById('save-shop-note');
+  note.hidden = false;
+  note.className = 'server';
+  note.textContent = 'Saving…';
+  try {
+    const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
+    if (!tab?.id || !/^https?:/.test(tab.url ?? '')) throw new Error('Not a web page');
+    const [{result: body}] = await chrome.scripting.executeScript({
+      target: {tabId: tab.id},
+      func: () => document.documentElement.outerHTML,
+    });
+    const answer = await chrome.runtime.sendMessage({type: 'save-shop-page', url: tab.url, body});
+    const outcome =
+      'unsaved' === answer?.state ? 'unsaved' : 'held' === answer?.state ? 'held' : 0 < answer?.read ? 'read' : 'kept';
+    note.className = `server ${'read' === outcome ? 'ok' : 'unsaved' === outcome ? 'bad' : ''}`;
+    note.textContent = SAVED_NOTES[outcome];
+  } catch {
+    note.className = 'server bad';
+    note.textContent = "Couldn't read this page.";
+  }
+});
 
 document.getElementById('key').addEventListener('submit', async event => {
   event.preventDefault();

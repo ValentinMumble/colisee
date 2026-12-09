@@ -15,7 +15,8 @@ export type Site =
   | 'banggood'
   | 'decathlon'
   | 'darty'
-  | 'ikea';
+  | 'ikea'
+  | 'shop';
 
 /** Every site Colisée reads: the two where you sell, eBay, then the shops you buy from. */
 export const SITES: Site[] = [
@@ -30,6 +31,8 @@ export const SITES: Site[] = [
   'decathlon',
   'darty',
   'ikea',
+  // Any other shop: an order page you saved with the extension's "Save this order" (shops.ts, readAnyShop).
+  'shop',
 ];
 export type Side = 'sale' | 'purchase';
 /**
@@ -43,6 +46,8 @@ export const STAGES: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'deliver
 
 /** One step of an order's timeline, in English. */
 export type Step = {at: string; label: string; detail?: string};
+
+export type ScanSource = 'extension' | '17track';
 
 export type Order = {
   /** `vinted:<conversation id>` or `leboncoin:<purchase id>`. */
@@ -73,7 +78,13 @@ export type Order = {
   timeline: Step[];
   /** The carrier's own scans, from its Track page (carriers.ts): shown in the timeline (src/Orders.tsx, stepsOf). */
   scans?: Step[];
+  /** Where the scans came from: the carrier's Track page copied by the extension, or 17TRACK (track17.ts). */
+  scansFrom?: ScanSource;
+  /** When they were read. */
+  scansReadAt?: string;
   url?: string;
+  /** The shop's own name, for an order from a shop Colisée has no site for. */
+  shop?: string;
   /** A purchase whose tracking you follow on 17TRACK (served, not stored). */
   followed?: boolean;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
@@ -158,6 +169,7 @@ type VintedEvent = {label: string; stage?: Stage};
 /** Vinted's timeline events, by group and type, in English, with where each puts the order. */
 const VINTED_EVENTS: Record<string, VintedEvent> = {
   'sale.success': {label: 'Paid', stage: 'paid'},
+  'shipment.label_processing': {label: 'Label processing', stage: 'paid'},
   'shipment.label_success': {label: 'Shipping label ready', stage: 'paid'},
   'shipment.shipment_completed': {label: 'Sent', stage: 'shipped'},
   'shipment.shipped_tracked': {label: 'On its way', stage: 'shipped'},
@@ -182,6 +194,8 @@ const vintedEventOf = (message: Json): VintedEvent => {
   const known = VINTED_EVENTS[`${group}.${type}`];
   if (known) return known;
   if (/cancel|refund/.test(`${group} ${type}`)) return {label: 'Cancelled', stage: 'cancelled'};
+  // A label is made before the parcel leaves: still yours to send.
+  if (/label/.test(type)) return {label: spelledOut(type), stage: 'paid'};
 
   return {label: spelledOut(type || group || 'update'), stage: VINTED_GROUPS[group]};
 };

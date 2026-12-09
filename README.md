@@ -37,6 +37,11 @@ Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one pers
 `chrome://extensions`, Developer mode, "Load unpacked", pick `extension/`. Then open your orders and ads on
 Vinted and Leboncoin.
 
+Safari on the Mac loads the same folder, with no app: Safari Settings, Advanced, "Show features for web developers";
+then Developer, "Allow unsigned extensions" and "Add Temporary Extension", pick `extension/`, and allow it on the
+sites. Safari drops it when it quits, so add it again after a restart. (Safari ignores the manifest's page world, so
+`background.js` registers `page-hook.js` there itself.) Safari on the iPhone only takes extensions inside an app.
+
 - While you browse, a small notice on the page says what it read, and how many of the page's data calls it could
   not read.
 - Its popup: pause and resume, whether Colisée is running, a checklist of the pages still to open on each site, and
@@ -49,6 +54,8 @@ Vinted and Leboncoin.
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go, Orange Connex). Where the site and the carrier tell the same moment, the
   carrier's scan, with its place, is the one shown.
+- On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under
+  "Other shops", with the shop's own name, once a reader for that shop's software exists (`readAnyShop`).
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and
@@ -61,7 +68,9 @@ Vinted and Leboncoin.
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold, bought and the balance in euros (in the title bar, beside the name), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its site, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in red
-for a purchase); it opens onto its timeline, its carrier's Track ↗ link and a button that copies the tracking number
+for a purchase); it opens onto its timeline (each step marked by where it came from: a square for the site, a hollow
+square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when the scans were read), its
+carrier's Track ↗ link and a button that copies the tracking number
 (Parcel offers to add a number just copied), and the address names the open order (`/ebay/12-34567-89012`). The look is a
 Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a bar down each
 order in its stage's colour, with four dashes for where the parcel is.

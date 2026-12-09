@@ -21,6 +21,7 @@ const SITES = [
   'decathlon',
   'darty',
   'ikea',
+  'shop',
 ];
 
 export function routeOf(pathname: string): Route {

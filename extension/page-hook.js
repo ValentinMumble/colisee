@@ -7,6 +7,18 @@
 // It also notes every data call the page makes (from the browser's own timing list), so relay.js can tell when a call
 // went past the copy: the notice then says "couldn't read".
 (() => {
+  // Safari ignores the manifest's "world": "MAIN" and runs this copy in the extension's own world, beside relay.js, where
+  // it would see none of the page's calls: it stops there (that world knows the extension's id), and background.js
+  // registers it again in the page's world. Once per world, should a browser run both.
+  try {
+    if (globalThis.chrome?.runtime?.id || globalThis.browser?.runtime?.id) return;
+  } catch {
+    // No extension API in the page's world.
+  }
+  const HOOKED = Symbol.for('colisee.page-hook');
+  if (window[HOOKED]) return;
+  Object.defineProperty(window, HOOKED, {value: true});
+
   const SOURCE = 'colisee-capture';
   const MAX_LENGTH = 5 * 1024 * 1024;
   // window.origin, not location.origin: a blank frame the page makes inherits the page's origin.

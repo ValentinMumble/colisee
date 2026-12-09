@@ -43,7 +43,11 @@ export const SITES: Record<Site, {name: string; initial: string}> = {
   decathlon: {name: 'Decathlon', initial: 'D'},
   darty: {name: 'Darty', initial: 'd'},
   ikea: {name: 'IKEA', initial: 'I'},
+  shop: {name: 'Other shops', initial: 'S'},
 };
+
+/** The name an order's site goes by: its own shop's, for one from another shop. */
+const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
 
 /** The stages of a parcel still travelling. */
 const OPEN: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered'];
@@ -148,8 +152,8 @@ const SAME_MOMENT = 60 * 1000;
  * scans run, a plain site step ("In depot") only relays them in fewer words, so the carrier's, with its place, are kept;
  * a site step with a note of its own ("Expected 11 Dec to 16 Dec"), or before or after the scans (paid, done), stays.
  */
-const stepsOf = (order: Order): Step[] => {
-  const scans = order.scans ?? [];
+const stepsOf = (order: Order): (Step & {scan?: boolean})[] => {
+  const scans = (order.scans ?? []).map(step => ({...step, scan: true}));
   if (0 === scans.length) return order.timeline;
   const first = Date.parse(scans[0].at) - SAME_MOMENT;
   const last = Date.parse(scans[scans.length - 1].at) + SAME_MOMENT;
@@ -177,7 +181,7 @@ const noteOf = (order: Order): string => {
 };
 
 /** The site, in small capitals: colour is kept for the stage. */
-const SiteName = ({site}: {site: Site}) => <span className="site">{SITES[site].name}</span>;
+const SiteName = ({order}: {order: Order}) => <span className="site">{siteName(order)}</span>;
 
 /** Four lamps, one per step, lit up to where the parcel is, in that stage's colour. */
 const Progress = ({stage}: {stage: Stage}) => {
@@ -201,6 +205,25 @@ export const Away = () => (
     <path d="M2.5 9.5 9 3M3.5 3H9v5.5" />
   </svg>
 );
+
+/** A read time, to the minute: "9 Dec, 17:42". */
+const moment = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+
+/** Under a timeline with carrier scans, what each mark stands for: the site, and where the scans came from and when. */
+const Sources = ({order}: {order: Order}) => {
+  const from = order.scansFrom ?? 'extension';
+
+  return (
+    <p className="sources">
+      <span className="from-site">{siteName(order)}</span>
+      <span className={`from-${from}`}>
+        {'17track' === from ? '17TRACK' : 'Track page, by the extension'}
+        {order.scansReadAt && `, read ${moment(order.scansReadAt)}`}
+      </span>
+    </p>
+  );
+};
 
 /** Copies the tracking number: Parcel, for one, offers to add a delivery for a number just copied when it opens. */
 const CopyNumber = ({number}: {number: string}) => {
@@ -261,7 +284,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
             <span className="no-photo" />
           )}
           <span className={`badge ${order.site}`} aria-hidden="true">
-            {SITES[order.site].initial}
+            {order.shop ? order.shop.charAt(0).toUpperCase() : SITES[order.site].initial}
           </span>
         </span>
         <span className="body">
@@ -277,7 +300,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
             )}
           </span>
           <span className="who">
-            <SiteName site={order.site} />
+            <SiteName order={order} />
             {withWhom(order)}
           </span>
           <span className="state">
@@ -290,7 +313,10 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
       {0 < stepsOf(order).length && (
         <ol className="timeline">
           {stepsOf(order).map(step => (
-            <li key={`${step.at} ${step.label}`}>
+            <li
+              key={`${step.at} ${step.label}`}
+              className={`from-${step.scan ? (order.scansFrom ?? 'extension') : 'site'}`}
+            >
               <span>{step.label}</span>
               {step.detail && <span className="detail">{step.detail}</span>}
               <time dateTime={step.at}>{day(step.at)}</time>
@@ -298,6 +324,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
           ))}
         </ol>
       )}
+      {0 < (order.scans?.length ?? 0) && <Sources order={order} />}
       <p className="links">
         {order.carrier && <span>{order.carrier}</span>}
         {order.trackingUrl && (
@@ -319,7 +346,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
         )}
         {(order.conversationUrl ?? order.url) && (
           <a href={order.conversationUrl ?? order.url} {...outside}>
-            Open on {SITES[order.site].name}
+            Open on {siteName(order)}
             <Away />
           </a>
         )}

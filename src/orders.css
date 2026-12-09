@@ -485,6 +485,11 @@
   background: #0058a3;
 }
 
+.badge.shop {
+  color: #0b0b0b;
+  background: #f2f2f2;
+}
+
 .order .body {
   display: flex;
   flex-direction: column;
@@ -669,6 +674,56 @@
 
 .timeline li:last-child::before {
   background: var(--tone);
+}
+
+/*
+ * Where a step comes from, by its mark: the site's own steps a filled square, the carrier's scans the extension read
+ * from its Track page a hollow one, 17TRACK's a diamond. The latest keeps its stage's colour.
+ */
+.timeline li.from-extension::before,
+.sources .from-extension::before {
+  background: none;
+  border: 1.5px solid var(--muted);
+  box-sizing: border-box;
+}
+
+.timeline li.from-extension:last-child::before {
+  background: none;
+  border-color: var(--tone);
+}
+
+.timeline li.from-17track::before,
+.sources .from-17track::before {
+  transform: rotate(45deg) scale(0.9);
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -2px 0 0;
+  padding: 0 var(--row-x) 8px calc(var(--bar) + var(--row-x) + var(--photo) + 14px);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 480px) {
+  .sources {
+    padding-left: calc(var(--bar) + var(--row-x));
+  }
+}
+
+.sources span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.sources span::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--muted);
 }
 
 .timeline li::after {

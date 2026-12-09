@@ -33,7 +33,7 @@ export function POST(request: Request) {
     if ('carrier' === site) {
       const scans = readCarrier(url, parsed);
 
-      return json({read: scans.length, ...(await saveScans(scans))});
+      return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
     }
     // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
     // order's buyer or seller is.
