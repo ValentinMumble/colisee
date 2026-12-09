@@ -39,7 +39,8 @@ const fileNameOf = (kind: string, url: string): string => {
 };
 
 /** The sites Colisée reads (Site in api/_lib/orders.ts). */
-const SITE_IDS = /^(vinted|leboncoin|ebay|amazon|cdiscount|fnac|aliexpress|banggood|decathlon|darty|ikea|carrier)$/;
+const SITE_IDS =
+  /^(vinted|leboncoin|ebay|amazon|cdiscount|fnac|aliexpress|banggood|decathlon|darty|ikea|shop|carrier)$/;
 
 /** Keeps the page the extension sent in captures/<site>/, its body parsed when it is JSON. */
 const keepCapture = async (server: ViteDevServer, raw: Buffer) => {

@@ -234,6 +234,8 @@ const readVintedInbox = (body: Json): Fact[] =>
         title: item?.title,
         photo: photo?.thumbnails?.find((thumbnail: Json) => thumbnail.width >= 150)?.url ?? photo?.url,
         person: conversation.opposite_users?.[0]?.data?.login_name,
+        // The item ties the order to its ad in the Ads tab, which then counts it as sold.
+        itemId: item?.id ? String(item.id) : undefined,
         createdAt: conversation.created_at,
         updatedAt: conversation.last_message?.created_at,
         url: vintedUrl(conversation.id),
@@ -295,6 +297,7 @@ const readVintedOrder = (body: Json): Fact[] => {
       side,
       title: order.title ?? order.items?.[0]?.title,
       photo: order.items?.[0]?.photo_url ?? undefined,
+      itemId: order.items?.[0]?.item_id ? String(order.items[0].item_id) : undefined,
       price: cents(price?.amount),
       currency: price?.currency_code,
       person,

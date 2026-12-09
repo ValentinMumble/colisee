@@ -5,17 +5,47 @@ import {readCapture, SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {saveAds, saveFacts, saveScans} from './_lib/store.js';
 
+/**
+ * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
+ * cross-origin headers (Chrome's, with the host permission, skips that check). Other sites still get none.
+ */
+const EXTENSION = /^(safari-web-extension|chrome-extension):\/\//;
+
+const allowExtension = (request: Request, response: Response): Response => {
+  const origin = request.headers.get('origin');
+  if (!origin || !EXTENSION.test(origin)) return response;
+  response.headers.set('Access-Control-Allow-Origin', origin);
+  response.headers.set('Vary', 'Origin');
+
+  return response;
+};
+
+/** OPTIONS /api/capture: the browser asks first whether the extension may post. */
+export function OPTIONS(request: Request) {
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET, POST',
+    'Access-Control-Allow-Headers': 'authorization, content-type',
+    'Access-Control-Max-Age': '86400',
+  };
+
+  return allowExtension(request, new Response(null, {status: 204, headers}));
+}
+
 /** GET /api/capture: the extension's popup asks whether Colisée answers. */
-export function GET() {
-  return json({running: true});
+export function GET(request: Request) {
+  return allowExtension(request, json({running: true}));
 }
 
 /**
  * POST /api/capture: what the extension copied from one page of a site ({site, url, body}, the body as the page got
  * it). Colisée reads its orders out of it and lays them over the stored ones; the page itself is not kept.
  */
-export function POST(request: Request) {
-  return handle(async () => {
+export async function POST(request: Request) {
+  return allowExtension(request, await read(request));
+}
+
+const read = (request: Request) =>
+  handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
     const {site, url, body} = await readJson(request);
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site)) {
@@ -44,4 +74,3 @@ export function POST(request: Request) {
 
     return json({read: savedAds + facts.length, ...(await saveFacts(facts))});
   });
-}

@@ -31,6 +31,14 @@ const serviceWorker = (): Plugin => ({
 export default defineConfig(({mode}) => ({
   // 5190 is Retrospin's, 5191 Rreel's, 5192 another app's and 5194 Blotted's: they can all run side by side. The
   // extension sends what it sees to this port first (see local-api.ts).
-  server: {host: '127.0.0.1', port: 5195, strictPort: true},
+  server: {
+    host: '127.0.0.1',
+    port: 5195,
+    strictPort: true,
+    // Vite's own pages (localhost), and the extension: Safari's calls this server like any other site would.
+    cors: {
+      origin: /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|safari-web-extension:\/\/.+|chrome-extension:\/\/.+)$/,
+    },
+  },
   plugins: [react(), serviceWorker(), localApi(mode)],
 }));
