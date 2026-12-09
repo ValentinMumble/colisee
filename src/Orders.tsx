@@ -195,6 +195,9 @@ const Progress = ({stage}: {stage: Stage}) => {
 /** A link to a site opens in a new tab (or the site's app, where it claims the address), so Colisée stays open. */
 export const outside = {target: '_blank', rel: 'noreferrer'};
 
+/** The arrow that ends a link to another site, which opens in a new tab. */
+export const Away = () => <span aria-label="(opens another site)"> ↗</span>;
+
 /** Copies the tracking number: Parcel, for one, offers to add a delivery for a number just copied when it opens. */
 const CopyNumber = ({number}: {number: string}) => {
   const [copied, setCopied] = useState(false);
@@ -216,7 +219,12 @@ const CopyNumber = ({number}: {number: string}) => {
 };
 
 /** Opening a row puts its order in the address (`/ebay/12-34567-89012`); one row is open at a time. */
-type Selection = {selected?: string; onSelect: (order: string | null) => void};
+type Selection = {
+  selected?: string;
+  onSelect: (order: string | null) => void;
+  /** Takes back a sale you marked in person (its ads go back under the Ads tab's Closed). */
+  onUnmark?: (keys: string[]) => void;
+};
 
 /** Where the totals go: the title bar's slot, which App gives (null until it is drawn). */
 type OrdersProps = Selection & {totals: HTMLElement | null; side: Filter};
@@ -224,7 +232,7 @@ type OrdersProps = Selection & {totals: HTMLElement | null; side: Filter};
 const rowId = (key: string) => `order-${key}`;
 
 /** An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. */
-const Row = ({order, selected, onSelect}: {order: Order} & Selection) => {
+const Row = ({order, selected, onSelect, onUnmark}: {order: Order} & Selection) => {
   const isSelected = order.key === selected;
   const note = noteOf(order);
 
@@ -287,14 +295,21 @@ const Row = ({order, selected, onSelect}: {order: Order} & Selection) => {
       <p className="links">
         {order.carrier && <span>{order.carrier}</span>}
         {order.trackingUrl && (
-          <a href={order.trackingUrl} {...outside}>
-            Track {order.trackingNumber ?? 'parcel'}
+          <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
+            Track
+            <Away />
           </a>
         )}
         {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
+        {order.adKeys && onUnmark && (
+          <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
+            Not sold
+          </button>
+        )}
         {(order.conversationUrl ?? order.url) && (
           <a href={order.conversationUrl ?? order.url} {...outside}>
             Open on {SITES[order.site].name}
+            <Away />
           </a>
         )}
       </p>
@@ -533,12 +548,13 @@ const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
 type SitePickerProps = {options: {site: Site; count: number}[]; chosen: Site[]; onChange: (sites: Site[]) => void};
 
 /** Why the list may be old: no connection, no key (or a wrong one), or the server failed. */
-type Problem = 'offline' | 'signed-out' | 'failed' | null;
+type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
 
 const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   offline: 'No connection. These are your orders from your last visit.',
   'signed-out': 'This browser is not signed in. Paste your Colisée key in Setup.',
   failed: "Couldn't load your orders. These are the ones from your last visit.",
+  unsaved: "Couldn't save that. Try again in a moment.",
 };
 
 /** IndexedDB key of the last list the server gave. */
@@ -594,6 +610,22 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       current = false;
     };
   }, []);
+
+  const unmark = async (keys: string[]) => {
+    try {
+      const headers = new Headers(authHeaders());
+      headers.set('content-type', 'application/json');
+      const response = await fetch('/api/ads', {method: 'POST', headers, body: JSON.stringify({keys, sold: false})});
+      if (401 === response.status) return setProblem('signed-out');
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      const left = (orders ?? []).filter(order => !order.adKeys?.some(key => keys.includes(key)));
+      await keep(KEPT, left);
+      setOrders(left);
+      setProblem(null);
+    } catch {
+      setProblem(navigator.onLine ? 'unsaved' : 'offline');
+    }
+  };
 
   if (null === orders) return null;
   const notice = problem && <p className={`notice ${problem}`}>{PROBLEMS[problem]}</p>;
@@ -660,6 +692,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         months={'newest' === sort}
         orders={shown.filter(order => order.stage && OPEN.includes(order.stage))}
         {...selection}
+        onUnmark={unmark}
       />
       <Section
         title="Not opened yet"
@@ -667,6 +700,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         months={'newest' === sort}
         orders={shown.filter(order => !order.stage)}
         {...selection}
+        onUnmark={unmark}
       />
       <Section
         title="Finished"
@@ -675,6 +709,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         months={'newest' === sort}
         orders={shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage)}
         {...selection}
+        onUnmark={unmark}
       />
     </>
   );

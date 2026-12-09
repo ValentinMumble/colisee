@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import {cached, keep} from './cache.ts';
 import {authHeaders} from './owner.ts';
-import {Amount, day, outside, SITES} from './Orders.tsx';
+import {Amount, Away, day, outside, SITES} from './Orders.tsx';
 
 /** IndexedDB key of the last list of ads the server gave. */
 const KEPT = 'ads';
@@ -62,6 +62,12 @@ const itemsOf = (ads: Ad[]): Item[] => {
 };
 
 const isOpen = (item: Item) => item.ads.some(ad => ad.open);
+/** Closed with no sale on a site or in person: deleted, paused or expired. A sold item shows under Sales instead. */
+const isUnsold = (item: Item) => !isOpen(item) && !item.ads.some(ad => ad.sold);
+/** Sold on one site and still on sale on the other: a reminder to take that ad down before someone else buys it. */
+const isSoldStillUp = (item: Item) => isOpen(item) && item.ads.some(ad => ad.sold);
+/** On sale, and sold nowhere yet. */
+const isOnSale = (item: Item) => isOpen(item) && !isSoldStillUp(item);
 
 /** What it asks: the lowest price among the ads on sale (or among all, once none is). */
 const priceOf = (item: Item): number | undefined => {
@@ -86,7 +92,7 @@ const stateOf = (item: Item): {label: string; state: string} => {
   const open = item.ads.filter(ad => ad.open);
   if (sold && 0 < open.length) {
     return {
-      label: `Sold on ${SITES[sold.site].name}, still on ${open.map(ad => SITES[ad.site].name).join(' and ')}`,
+      label: `Sold on ${SITES[sold.site].name}, take it down on ${open.map(ad => SITES[ad.site].name).join(' and ')}`,
       state: 'sold-open',
     };
   }
@@ -119,10 +125,8 @@ const ItemRow = ({item, onMark}: {item: Item; onMark: Mark}) => {
     .sort()
     .at(-1);
   const {label, state} = stateOf(item);
-  // A closed item that no sale on a site accounts for: you can say you sold it face to face, or take that back.
-  const inPerson = item.ads.some(ad => ad.soldInPerson);
-  const markable = !isOpen(item) && (inPerson || !item.ads.some(ad => ad.sold));
-  const keys = item.ads.map(ad => ad.key);
+  // A closed item that no sale accounts for: you can say you sold it face to face (it then moves to Sales).
+  const markable = isUnsold(item);
   const numbers = numbersOf(sum(item, 'views'), sum(item, 'favourites'), sum(item, 'messages'));
 
   return (
@@ -197,8 +201,16 @@ const ItemRow = ({item, onMark}: {item: Item; onMark: Mark}) => {
       {(item.ads.some(ad => ad.url) || markable) && (
         <p className="links">
           {markable && (
-            <button type="button" onClick={() => onMark(keys, !inPerson)}>
-              {inPerson ? 'Not sold' : 'Sold in person'}
+            <button
+              type="button"
+              onClick={() =>
+                onMark(
+                  item.ads.map(ad => ad.key),
+                  true,
+                )
+              }
+            >
+              Sold in person
             </button>
           )}
           {item.ads.flatMap(ad =>
@@ -206,6 +218,7 @@ const ItemRow = ({item, onMark}: {item: Item; onMark: Mark}) => {
               ? [
                   <a key={ad.key} href={ad.url} {...outside}>
                     Open on {SITES[ad.site].name}
+                    <Away />
                   </a>,
                 ]
               : [],
@@ -235,7 +248,7 @@ const Section = ({title, items, onMark}: {title: string; items: Item[]; onMark: 
 
 /** In the title bar: what your items on sale ask for in all (an item on both sites counts once), and how many. */
 const Totals = ({items}: {items: Item[]}) => {
-  const open = items.filter(isOpen);
+  const open = items.filter(isOnSale);
   const asked = open.reduce((total, item) => total + (priceOf(item) ?? 0), 0);
   const ads = open.reduce((total, item) => total + item.ads.filter(ad => ad.open).length, 0);
 
@@ -332,8 +345,9 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
     <>
       {totals && createPortal(<Totals items={items} />, totals)}
       {notice}
-      <Section title="On sale" items={items.filter(isOpen)} onMark={mark} />
-      <Section title="Closed" items={items.filter(item => !isOpen(item))} onMark={mark} />
+      <Section title="Sold, still on sale elsewhere" items={items.filter(isSoldStillUp)} onMark={mark} />
+      <Section title="On sale" items={items.filter(isOnSale)} onMark={mark} />
+      <Section title="Closed, not sold" items={items.filter(isUnsold)} onMark={mark} />
     </>
   );
 }

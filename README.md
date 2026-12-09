@@ -58,7 +58,7 @@ Vinted and Leboncoin.
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold, bought and the balance in euros (in the title bar, beside the name), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its site, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in red
-for a purchase); it opens onto its timeline, its carrier's Track link and a button that copies the tracking number
+for a purchase); it opens onto its timeline, its carrier's Track ↗ link and a button that copies the tracking number
 (Parcel offers to add a number just copied), and the address names the open order (`/ebay/12-34567-89012`). The look is a
 Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a bar down each
 order in its stage's colour, with four dashes for where the parcel is.
@@ -72,10 +72,13 @@ order in its stage's colour, with four dashes for where the parcel is.
 - Ads: your own ads from Leboncoin's "Mes annonces" and your Vinted profile (only while you are the one signed in),
   kept in `colisee:ads`. The same item on both sites (titles with nearly the same words) is one row, in orange when it
   sold on one site and is still on sale on the other: on sale first, with its price, views, favourites and (Leboncoin)
-  the day it was listed and messages. It opens onto each site's ad. Ads you deleted stay under Closed: those that leave
-  a complete list, and older ones from your Leboncoin conversations (scroll your Leboncoin inbox to load more), which
-  name your own ads; a sold one takes its price from the sale, any other from its conversation once you open it. A closed ad no sale accounts for can be marked "Sold in
-  person" (kept in `colisee:ads-sold-in-person`): it then counts as a sale, dated by its last message.
+  the day it was listed and messages. It opens onto each site's ad. An item sold on one site and still on sale on the
+  other shows first, in orange, under "Sold, still on sale elsewhere": take that ad down. A sold ad otherwise leaves
+  the tab for Sales; "Closed, not
+  sold" keeps the ones that ended with no sale: gone from a complete list, or deleted ones from your Leboncoin
+  conversations (which name your own ads; a conversation's page gives an ad its price once you open it). Mark one "Sold
+  in person" (kept in `colisee:ads-sold-in-person`) and it becomes a sale, dated by its last message; "Not sold" on
+  that sale takes it back.
 - Links open in a new tab, or in the site's app where it claims the address (Vinted's inbox, Leboncoin's messages).
 - eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. eBay
   never closes an order, so one is over once its return window has closed or 60 days after it was placed. Prices in

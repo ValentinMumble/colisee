@@ -71,6 +71,7 @@ const salesInPerson = (ads: Record<string, Ad>, marks: Record<string, string>, o
       updatedAt: at,
       stage: 'done',
       timeline: [{at, label: 'Sold in person'}],
+      adKeys: marked.map(one => one.key),
     };
   });
 };
@@ -115,7 +116,6 @@ export async function readAdList(): Promise<Ad[]> {
   // A sold ad known only from your conversations has no price: its sale has one.
   const ads = Object.values(stored ?? {}).map(ad => {
     const sale = sales.get(ad.key);
-
     if (sale) return {...ad, open: false, sold: true, price: ad.price ?? sale.price};
 
     return inPerson?.[ad.key] ? {...ad, open: false, sold: true, soldInPerson: true} : ad;
