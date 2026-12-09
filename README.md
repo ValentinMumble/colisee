@@ -84,7 +84,7 @@ order in its stage's colour, with four dashes for where the parcel is.
   progress: the list says no more). Opening a transaction adds its carrier, tracking link and parcel step; the
   messages list ties each order to its conversation (by ad and person), which "Open on Leboncoin" opens.
 - Ads: your own ads from Leboncoin's "Mes annonces" and your Vinted profile (only while you are the one signed in),
-  kept in `colisee:ads`. The same item on both sites (titles with nearly the same words) is one row, in orange when it
+  kept in `colisee:ads`. Taking an ad down on either site reads that list again, so it leaves the tab at once. The same item on both sites (titles with nearly the same words) is one row, in orange when it
   sold on one site and is still on sale on the other: on sale first, with its price, views, favourites and (Leboncoin)
   the day it was listed and messages. It opens onto each site's ad. An item sold on one site and still on sale on the
   other shows first, in orange, under "Sold, still on sale elsewhere": take that ad down. A sold ad otherwise leaves

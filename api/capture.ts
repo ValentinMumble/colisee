@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {site, url, body} = await readJson(request);
+    const {site, url, body, request: asked} = await readJson(request);
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
@@ -67,7 +67,13 @@ const read = (request: Request) =>
     }
     // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
     // order's buyer or seller is.
-    const ads = readAds({site: site as Site, url, body: parsed});
+    let askedFor: unknown;
+    try {
+      askedFor = 'string' === typeof asked ? JSON.parse(asked) : undefined;
+    } catch {
+      // Not JSON: nothing to tell from it.
+    }
+    const ads = readAds({site: site as Site, url, body: parsed, request: askedFor});
     const savedAds = ads ? await saveAds(ads) : 0;
     if (ads && !ads.merge) return json({read: savedAds, orders: 0, added: 0});
     const facts = readCapture({site: site as Site, url, body: parsed});

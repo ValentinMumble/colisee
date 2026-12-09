@@ -225,8 +225,9 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   const site = sender.tab?.url ? siteOf(sender.tab.url) : null;
   if (!site || undefined === sender.tab.id) return;
   if ('capture' === message?.type) {
-    const {kind, url, status, body} = message;
-    void queue(() => forward({tabId: sender.tab.id, capture: {site, kind, url, status, body}}));
+    const {kind, url, status, body, request} = message;
+    const asked = 'string' === typeof request ? {request} : {};
+    void queue(() => forward({tabId: sender.tab.id, capture: {site, kind, url, status, body, ...asked}}));
   } else if ('missed' === message?.type) {
     void queue(() => remember({site, url: message.url, label: labelOf('api', message.url), state: 'missed'}));
   }

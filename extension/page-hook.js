@@ -1,8 +1,9 @@
 // Runs inside Vinted's, Leboncoin's, eBay's, the shops' and the carriers' Track pages (Chrome's "MAIN" world), before their scripts, in
 // every frame. It copies the data those pages already receive while you browse (your orders, parcels, listings) and hands
-// the copy to relay.js. It changes nothing the page does, and makes requests of its own in two places only: when a
+// the copy to relay.js. It changes nothing the page does, and makes requests of its own in three places only: when a
 // Vinted order's parcel has been sent, the tracking that the order's "informations de suivi" link would load, once per
-// order and tab; and on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory).
+// order and tab; on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory); and
+// after you take an ad down on Leboncoin or Vinted, your list of ads, as its page would load it (see readAdsAgain).
 //
 // It also notes every data call the page makes (from the browser's own timing list), so relay.js can tell when a call
 // went past the copy: the notice then says "couldn't read".
@@ -120,10 +121,11 @@
 
   const post = message => window.postMessage({source: SOURCE, ...message}, ORIGIN);
 
-  const send = (kind, url, status, body) => {
+  /** `request`: what the call asked for, sent along for Leboncoin's list of your ads (which page of it, how many). */
+  const send = (kind, url, status, body, request) => {
     const href = addressOf(url).href;
     if ('string' !== typeof body || body.length > MAX_LENGTH) return post({kind: 'skip', url: href});
-    post({kind, url: href, status, body});
+    post({kind, url: href, status, body, ...('string' === typeof request ? {request} : {})});
   };
 
   /** A data call answered with nothing to copy (no content, not JSON): told, so it is not taken for a missed one. */
@@ -238,21 +240,105 @@
 
   const headersOf = (input, init) => new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
 
-  const copyResponse = async (url, response, headers) => {
+  /** Leboncoin's "Mes annonces" list, api.leboncoin.fr/api/dashboard/v1/search (a POST saying which ads it wants). */
+  const isAdList = url => {
+    const address = addressOf(url);
+
+    return 'api.leboncoin.fr' === address.hostname && '/api/dashboard/v1/search' === address.pathname;
+  };
+  /** The page's last call for that list, to make again once you take an ad down. */
+  let lastAdList = null;
+  const noteAdList = (url, method, body, headers, credentials) => {
+    if (isAdList(url) && 'string' === typeof body)
+      lastAdList = {url: addressOf(url).href, method, body, headers, credentials};
+  };
+
+  /** A call that takes an ad down (or hides it). Any such call on the sites' servers counts: reading the list once too
+   *  often costs one request, missing a removal leaves the ad up in Colisée. */
+  const REMOVAL = /delete|deactivat|remove|destroy|close|hide/i;
+  const isRemoval = (method, url, status) => {
+    if (!['DELETE', 'POST', 'PUT', 'PATCH'].includes(method) || status < 200 || 300 <= status) return false;
+    const address = addressOf(url);
+
+    const ours =
+      DATA_HOSTS.includes(address.hostname) || (address.origin === ORIGIN && /^\/api\//.test(address.pathname));
+
+    return ours && !NOISE.test(address.pathname) && ('DELETE' === method || REMOVAL.test(address.pathname));
+  };
+
+  /** The signed-in Vinted member, kept in Vinted's own storage for pages that do not name you (the home page). */
+  const VINTED_MEMBER_KEY = 'colisee.vintedMember';
+  /** The signed-in Vinted member, from the page's own data: inline, or a reference to a later piece of it ("$@bb"). */
+  const vintedMember = () => {
+    const stream = (Array.isArray(window.__next_f) ? window.__next_f : [])
+      .map(chunk => chunk?.[1])
+      .filter(part => 'string' === typeof part)
+      .join('');
+    const inline = stream.match(/"initialUserState":\{"user":\{"id":(\d+)/)?.[1];
+    if (inline) return inline;
+    const reference = stream.match(/"initialUserState":\{"user":"\$@(\w+)"/)?.[1];
+
+    return reference ? stream.match(new RegExp(`(?:^|\\n)${reference}:\\{"id":(\\d+)`))?.[1] : undefined;
+  };
+
+  /**
+   * After you take an ad down, your list of ads again, so it leaves Colisée's Ads tab at once: on Leboncoin the page's
+   * last "Mes annonces" call made again, on Vinted your profile (the page Colisée reads your Vinted ads from). Two
+   * seconds later, once for several calls in a row.
+   */
+  let rereading = 0;
+  const readAdsAgain = () => {
+    clearTimeout(rereading);
+    rereading = setTimeout(async () => {
+      try {
+        if (lastAdList) {
+          const {url, method, body, headers, credentials} = lastAdList;
+          const response = await nativeFetch(url, {method, body, headers, credentials});
+          if (response.ok) send('api', url, response.status, await response.text(), body);
+          return;
+        }
+        if (!/(^|\.)vinted\.fr$/.test(location.hostname)) return;
+        const member = vintedMember() ?? localStorage.getItem(VINTED_MEMBER_KEY);
+        if (!member) return;
+        const profile = `${location.origin}/member/${member}`;
+        const response = await nativeFetch(profile, {credentials: 'include'});
+        if (response.ok) send('page', profile, response.status, await response.text());
+      } catch {
+        // Not read again this time: the next visit to your ads page reads it.
+      }
+    }, 2000);
+  };
+
+  const copyResponse = async (url, response, headers, request) => {
     try {
       const kind = kindOf(url, response.headers.get('content-type') ?? '');
       if (!kind) return skip(url);
       const body = await response.clone().text();
-      send(kind, url, response.status, body);
+      send(kind, url, response.status, body, isAdList(url) ? request : undefined);
       void loadJourney(url, body, headers);
     } catch {
       skip(url);
     }
   };
   window.fetch = async function (...args) {
-    const response = await nativeFetch.apply(this, args);
     const [input, init] = args;
-    void copyResponse(input instanceof Request ? input.url : String(input), response, headersOf(input, init));
+    let call = null;
+    try {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = String(init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+      const headers = headersOf(input, init);
+      const request = 'string' === typeof init?.body ? init.body : undefined;
+      const credentials = init?.credentials ?? (input instanceof Request ? input.credentials : 'same-origin');
+      noteAdList(url, method, request, headers, credentials);
+      call = {url, method, headers, request};
+    } catch {
+      // A call the copy cannot follow: it goes out all the same.
+    }
+    const response = await nativeFetch.apply(this, args);
+    if (call) {
+      void copyResponse(call.url, response, call.headers, call.request);
+      if (isRemoval(call.method, call.url, response.status)) readAdsAgain();
+    }
 
     return response;
   };
@@ -261,6 +347,7 @@
   const nativeSend = XMLHttpRequest.prototype.send;
   const nativeSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   const addresses = new WeakMap();
+  const methods = new WeakMap();
   const requestHeaders = new WeakMap();
   XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
     if (!requestHeaders.has(this)) requestHeaders.set(this, new Headers());
@@ -274,14 +361,24 @@
   };
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     addresses.set(this, String(url));
+    methods.set(this, String(method).toUpperCase());
 
     return nativeOpen.call(this, method, url, ...rest);
   };
   XMLHttpRequest.prototype.send = function (...args) {
     const url = addresses.get(this);
     if (url) {
+      const method = methods.get(this) ?? 'GET';
+      const request = 'string' === typeof args[0] ? args[0] : undefined;
+      try {
+        const credentials = this.withCredentials ? 'include' : 'same-origin';
+        noteAdList(url, method, request, requestHeaders.get(this) ?? new Headers(), credentials);
+      } catch {
+        // A call the copy cannot follow: it goes out all the same.
+      }
       this.addEventListener('loadend', () => {
         try {
+          if (isRemoval(method, url, this.status)) readAdsAgain();
           const kind = kindOf(url, this.getResponseHeader('content-type') ?? '');
           if (!kind) return skip(url);
           const body =
@@ -291,7 +388,7 @@
                 ? JSON.stringify(this.response)
                 : null;
           if (null === body) return skip(url);
-          send(kind, url, this.status, body);
+          send(kind, url, this.status, body, isAdList(url) ? request : undefined);
           void loadJourney(url, body, requestHeaders.get(this) ?? new Headers());
         } catch {
           skip(url);
@@ -376,7 +473,11 @@
       loadAmazonHistory();
       return copyDrawnPages(onShopPage);
     }
-    if (/(^|\.)vinted\.fr$/.test(location.hostname)) copyDrawnPages(() => VINTED_MEMBER.test(location.pathname));
+    if (/(^|\.)vinted\.fr$/.test(location.hostname)) {
+      copyDrawnPages(() => VINTED_MEMBER.test(location.pathname));
+      const member = vintedMember();
+      if (member) localStorage.setItem(VINTED_MEMBER_KEY, member);
+    }
     if (EBAY) {
       if (EBAY_ORDER_PAGES.test(location.pathname))
         send('page', location.href, 200, document.documentElement.outerHTML);

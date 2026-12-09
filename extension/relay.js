@@ -151,7 +151,7 @@
 
   window.addEventListener('message', event => {
     if (event.source !== window || 'colisee-capture' !== event.data?.source) return;
-    const {kind, url, status, body} = event.data;
+    const {kind, url, status, body, request} = event.data;
     if ('string' !== typeof url) return;
     if ('seen' === kind) {
       if (TOP) notice.seen(url);
@@ -167,7 +167,8 @@
     }
     if (!['api', 'page'].includes(kind) || 'string' !== typeof body) return;
     if (TOP) notice.handled(url);
-    void tell({type: 'capture', kind, url, status: Number(status) || 0, body});
+    const asked = 'string' === typeof request && request.length < 20000 ? {request} : {};
+    void tell({type: 'capture', kind, url, status: Number(status) || 0, body, ...asked});
   });
 
   // What background.js made of each copy, from any frame of this tab.

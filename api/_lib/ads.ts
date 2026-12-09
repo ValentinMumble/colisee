@@ -43,8 +43,21 @@ const isObject = (value: unknown): value is Json =>
 const text = (value: unknown): string | undefined => ('string' === typeof value && value ? value : undefined);
 const count = (value: unknown): number | undefined => ('number' === typeof value ? value : undefined);
 
+/**
+ * Whether a list of your Leboncoin ads holds them all: as many as Leboncoin counts, or the first page with room left
+ * (`request`, what the page asked for, says how many it wanted). Leboncoin's count lags behind an ad you just took
+ * down, so the list without it still counts it for a while.
+ */
+const wholeLeboncoinList = (body: Json, request: unknown, listed: number): boolean => {
+  if (listed >= Number(body.total ?? Infinity)) return true;
+  if (!isObject(request) || 'number' !== typeof request.limit) return false;
+  const first = !request.offset && (undefined === request.page || 1 === request.page) && !request.pivot;
+
+  return first && 0 < listed && listed < request.limit;
+};
+
 /** Leboncoin's "Mes annonces": api.leboncoin.fr/api/dashboard/v1/search, your account's ads with their numbers. */
-const readLeboncoin = (body: Json): AdsPage | undefined => {
+const readLeboncoin = (body: Json, request: unknown): AdsPage | undefined => {
   if (!Array.isArray(body.ads)) return undefined;
   const ads = body.ads.filter(isObject).flatMap((ad): Ad[] => {
     const id = ad.list_id;
@@ -71,7 +84,7 @@ const readLeboncoin = (body: Json): AdsPage | undefined => {
     ];
   });
 
-  return {site: 'leboncoin', ads, complete: ads.length >= Number(body.total ?? Infinity)};
+  return {site: 'leboncoin', ads, complete: wholeLeboncoinList(body, request, ads.length)};
 };
 
 /**
@@ -165,10 +178,19 @@ const numberIn = (line: unknown): number | undefined => {
  * Your Vinted profile (`/member/<id>`), as drawn while you are signed in: its wardrobe, with each item's views and
  * favourites. Read only when the signed-in user owns the profile and every item.
  */
+/** The signed-in Vinted member: inline in the page's data, or a reference to a later piece of it ("$@bb"). */
+const vintedMember = (stream: string): string | undefined => {
+  const inline = stream.match(/"initialUserState":\{"user":\{"id":(\d+)/)?.[1];
+  if (inline) return inline;
+  const reference = stream.match(/"initialUserState":\{"user":"\$@(\w+)"/)?.[1];
+
+  return reference ? stream.match(new RegExp(`(?:^|\\n)${reference}:\\{"id":(\\d+)`))?.[1] : undefined;
+};
+
 const readVinted = (url: URL, html: string): AdsPage | undefined => {
   const member = url.pathname.match(/^\/member\/(\d+)/)?.[1];
   const stream = nextStream(html);
-  const signedIn = stream.match(/"initialUserState":\{"user":\{"id":(\d+)/)?.[1];
+  const signedIn = vintedMember(stream);
   const marker = '"initialWardrobeItems":';
   const at = stream.indexOf(marker);
   if (!member || member !== signedIn || -1 === at) return undefined;
@@ -202,17 +224,30 @@ const readVinted = (url: URL, html: string): AdsPage | undefined => {
       },
     ];
   });
+  // All of them: as many as Vinted counts, or a first page with room left (the count lags behind an item just deleted).
   const pagination = isObject(wardrobe.pagination) ? wardrobe.pagination : {};
+  const roomLeft = 1 === pagination.currentPage && 0 < items.length && items.length < Number(pagination.perPage);
 
-  return {site: 'vinted', ads, complete: items.length >= Number(pagination.totalEntries ?? Infinity)};
+  return {site: 'vinted', ads, complete: items.length >= Number(pagination.totalEntries ?? Infinity) || roomLeft};
 };
 
 /** The ads a copied page lists, if it is one of your ads pages. */
-export function readAds({site, url, body}: {site: Site; url: string; body: unknown}): AdsPage | undefined {
+export function readAds({
+  site,
+  url,
+  body,
+  request,
+}: {
+  site: Site;
+  url: string;
+  body: unknown;
+  /** What the page asked for, when the extension sent it (Leboncoin's list of your ads). */
+  request?: unknown;
+}): AdsPage | undefined {
   const address = new URL(url);
   const {hostname, pathname} = address;
   if ('leboncoin' === site && 'api.leboncoin.fr' === hostname && '/api/dashboard/v1/search' === pathname) {
-    return isObject(body) ? readLeboncoin(body) : undefined;
+    return isObject(body) ? readLeboncoin(body, request) : undefined;
   }
   if ('leboncoin' === site && 'api.leboncoin.fr' === hostname) {
     if ('/api/messaging-items-api/v3/conversations' === pathname && isObject(body)) {
