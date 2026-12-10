@@ -41,10 +41,11 @@ Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one pers
 `chrome://extensions`, Developer mode, "Load unpacked", pick `extension/`. Then open your orders and ads on
 Vinted and Leboncoin.
 
-Safari on the Mac loads the same folder, with no app: Safari Settings, Advanced, "Show features for web developers";
-then Developer, "Allow unsigned extensions" and "Add Temporary Extension", pick `extension/`, and allow it on the
-sites. Safari drops it when it quits, so add it again after a restart. (Safari ignores the manifest's page world, so
-`background.js` registers `page-hook.js` there itself.) Safari on the iPhone only takes extensions inside an app.
+Safari on the Mac: `npm run safari` builds the small Mac app that carries the same folder (`safari/`, signed with
+your Apple Development certificate) and puts it in /Applications. Turn Colisée on in Safari Settings, Extensions,
+allow it on the sites and paste the key in its popup; it stays across restarts. Run it again after a change in
+`extension/` (a new file there must be added to the Xcode project too). (Safari ignores the manifest's page world, so
+`background.js` registers `page-hook.js` there itself.) Safari on the iPhone is not covered.
 
 - While you browse, a small notice on the page says what it read, and how many of the page's data calls it could
   not read.

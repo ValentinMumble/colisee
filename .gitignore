@@ -7,3 +7,6 @@ dist
 # What the extension saw on Vinted and Leboncoin while developing: your orders, messages and buyers. Never committed.
 captures
 __pycache__
+# The Safari app's build (npm run safari) and Xcode's per-person settings.
+safari/build
+xcuserdata

@@ -8,6 +8,7 @@
     "build": "tsc && tsc -p tsconfig.server.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "safari": "sh scripts/safari.sh",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"api/**/*.ts\" \"extension/**/*.{js,json,css,html}\" local-api.ts sw/sw.js vite.config.ts index.html",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"api/**/*.ts\" \"extension/**/*.{js,json,css,html}\" local-api.ts sw/sw.js vite.config.ts index.html"
   },
