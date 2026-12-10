@@ -19,6 +19,10 @@ export type Site =
   | 'ikea'
   | 'materielnet'
   | 'materielvelo'
+  | 'helidigital'
+  | 'originhobbies'
+  | 'alltricks'
+  | 'tradeinn'
   | 'shop';
 
 /** Every site Colisée reads: the two where you sell, eBay, then the shops you buy from. */
@@ -36,6 +40,10 @@ export const SITES: Site[] = [
   'ikea',
   'materielnet',
   'materielvelo',
+  'helidigital',
+  'originhobbies',
+  'alltricks',
+  'tradeinn',
   // Any other shop: an order page you saved with the extension's "Save this order" (shops.ts, readAnyShop).
   'shop',
 ];

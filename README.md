@@ -1,8 +1,8 @@
 # Colisée
 
 Your Vinted, Leboncoin and eBay sales, purchases and parcels in one place, plus your orders from Amazon,
-Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net and Matériel Vélo (their readers are in
-`api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
+Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net, Matériel Vélo, Helidigital, Origin
+Hobbies, Alltricks and Tradeinn (their readers are in `api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
 
 None of the sites has an API for private sellers, so a Chrome extension reads what their pages show you while you browse
 (your orders, parcels and ads). It never clicks, posts or buys anything there. Parcel tracking is the timeline each
@@ -56,7 +56,11 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
   says which year it reads: keep the tab open until it says it read them all.
 - On Materiel.net, "Mes commandes" loads its orders a year at a time: pick each year, and open "Détails" once per
   order for its item and photo (until then the order shows as "Order <number>"). On Matériel Vélo, the list of your
-  orders is enough: its cards name the items, with their pictures and the carrier's tracking link.
+  orders is enough: its cards name the items, with their pictures and the carrier's tracking link. On Helidigital
+  (PrestaShop), Origin Hobbies (WooCommerce), the list gives each order's date, total and status: open
+  each order once for its items and picture. On Alltricks, "Mes commandes" shows a year at a time: pick each year, and
+  open each order once for its items. On Tradeinn, "Mon compte" shows only your last 5 orders: pick each year in its
+  year filter for the older ones.
 - On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
   shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
@@ -69,9 +73,9 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
   number (`api/_lib/carriers.ts`; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, Orange Connex). Where the site and the carrier tell the same moment, the
   carrier's scan, with its place, is the one shown.
 - On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under
-  "Other shops", with the shop's own name. Read so far: shops on PrestaShop (`readAnyShop`); other pages wait in
-  `captures/shop/` for a reader. Their order pages show no pictures, so it also asks the shop's search for the first
-  item, from the page, and keeps the first result's picture.
+  "Other shops", with the shop's own name. Read so far: shops on PrestaShop and WooCommerce (`readAnyShop`); other pages wait in
+  `captures/shop/` for a reader. Their order pages show no pictures, so it also looks up the first item's picture (its
+  product page on WooCommerce, the shop's search on PrestaShop).
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and

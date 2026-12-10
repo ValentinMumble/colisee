@@ -727,6 +727,27 @@
   font-size: 8px;
 }
 
+.badge.helidigital {
+  background: #0088cc;
+}
+
+.badge.originhobbies {
+  font-size: 10px;
+  background: #e8590c;
+}
+
+.compact .order .badge.originhobbies {
+  font-size: 8px;
+}
+
+.badge.alltricks {
+  background: #f05a28;
+}
+
+.badge.tradeinn {
+  background: #00a0df;
+}
+
 .badge.shop {
   color: #0b0b0b;
   background: #f2f2f2;

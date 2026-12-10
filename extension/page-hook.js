@@ -94,6 +94,38 @@
       calls: /(?!)/,
       photo: true,
     },
+    {
+      host: /^(www\.)?helidigital\.com$/,
+      pages:
+        /^\/([a-z]{2}\/)?(historique-commandes|order-history|details-commande|order-detail|index\.php\?controller=(history|order-detail))/i,
+      data: /^(www\.)?helidigital\.com$/,
+      calls: /(?!)/,
+      photo: true,
+    },
+    // Alltricks: a month of orders a page (pick the year and month), and each order's page, both drawn by the server.
+    {
+      host: /^www\.alltricks\.fr$/,
+      pages: /^\/mon-compte\/(mes-commandes|details-commandes\/)/i,
+      data: /^www\.alltricks\.fr$/,
+      calls: /(?!)/,
+    },
+    // Tradeinn (Bikeinn, Trekkinn...): "Mon compte" draws your last 5 orders, "Voir plus" loads 20 more in HTML (a POST
+    // to /<shop>).
+    {
+      host: /^www\.tradeinn\.com$/,
+      pages: /^\/\w+\/[a-z]{2}\/myaccount\/?$/i,
+      data: /^www\.tradeinn\.com$/,
+      calls: /^\/\w+$/,
+      html: true,
+    },
+    // WooCommerce: the same, your orders' list (my-account/orders) and each order's page (my-account/view-order/<n>).
+    {
+      host: /^(www\.)?originhobbies\.com$/,
+      pages: /^\/(my-account|mon-compte)\/(orders|commandes|view-order|voir-commande)/i,
+      data: /^(www\.)?originhobbies\.com$/,
+      calls: /(?!)/,
+      photo: true,
+    },
   ];
   /**
    * The carriers' Track pages, opened from an order's "Track" link: copied the same way, so their scans join the order's

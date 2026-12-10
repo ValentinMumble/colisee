@@ -1,9 +1,22 @@
-// A PrestaShop order page's first item picture, which the page does not show: the shop's own search, asked from the
-// order's page (PrestaShop answers in JSON, each product with its cover picture), and the first result's picture; null
-// when there is no item or no answer. Used by the popup's "Save this order" (run in the page it saves) and by
-// page-hook.js on the PrestaShop shops it knows (Matériel Vélo), each defining it where it runs.
+// An order page's first item picture, which the page does not show; null when there is no item or no answer. On
+// WooCommerce, the item links to its product page, whose og:image is its picture. On PrestaShop, the shop's own search,
+// asked from the order's page (it answers in JSON, each product with its cover picture), and the first result's
+// picture. Used by the popup's "Save this order" (run in the page it saves) and by page-hook.js on the shops it knows
+// (Matériel Vélo, Helidigital, Origin Hobbies), each defining it where it runs.
 
 globalThis.coliseeShopPhoto = async () => {
+  const product = document.querySelector('.woocommerce-table--order-details .product-name a[href]');
+  if (product) {
+    try {
+      const response = await fetch(product.href, {signal: AbortSignal.timeout(8000)});
+      const page = await response.text();
+      const image = page.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/)?.[1];
+
+      return image ? image.replace(/&amp;/g, '&') : null;
+    } catch {
+      return null;
+    }
+  }
   const cells = [...(document.querySelector('#order-products tbody tr')?.querySelectorAll('td') ?? [])];
   const cell =
     cells.find(one => /^(produit|product)$/i.test(one.dataset.label ?? '')) ??

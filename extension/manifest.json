@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Colisée",
   "description": "Reads your orders and parcels on Vinted, Leboncoin, eBay and the shops you buy from, for Colisée, and copies your ads between Vinted and Leboncoin.",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -50,6 +50,12 @@
         "https://www.ikea.com/*",
         "https://secure.materiel.net/*",
         "https://www.materiel-velo.com/*",
+        "https://helidigital.com/*",
+        "https://www.helidigital.com/*",
+        "https://originhobbies.com/*",
+        "https://www.originhobbies.com/*",
+        "https://www.alltricks.fr/*",
+        "https://www.tradeinn.com/*",
         "https://www.mondialrelay.com/*",
         "https://www.mondialrelay.fr/*",
         "https://vintedgo.com/*",
@@ -84,6 +90,12 @@
         "https://www.ikea.com/*",
         "https://secure.materiel.net/*",
         "https://www.materiel-velo.com/*",
+        "https://helidigital.com/*",
+        "https://www.helidigital.com/*",
+        "https://originhobbies.com/*",
+        "https://www.originhobbies.com/*",
+        "https://www.alltricks.fr/*",
+        "https://www.tradeinn.com/*",
         "https://www.mondialrelay.com/*",
         "https://www.mondialrelay.fr/*",
         "https://vintedgo.com/*",
@@ -100,7 +112,13 @@
       "match_about_blank": true
     },
     {
-      "matches": ["https://www.materiel-velo.com/*"],
+      "matches": [
+        "https://www.materiel-velo.com/*",
+        "https://helidigital.com/*",
+        "https://www.helidigital.com/*",
+        "https://originhobbies.com/*",
+        "https://www.originhobbies.com/*"
+      ],
       "js": ["shop-photo.js"],
       "run_at": "document_start",
       "world": "MAIN"

@@ -24,6 +24,10 @@ const SITES = [
   'ikea',
   'materielnet',
   'materielvelo',
+  'helidigital',
+  'originhobbies',
+  'alltricks',
+  'tradeinn',
   'shop',
 ];
 

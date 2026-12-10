@@ -34,6 +34,8 @@ const NAMED_ENTITIES: Record<string, string> = {
   ndash: '–',
   mdash: '—',
   euro: '€',
+  pound: '£',
+  dollar: '$',
   times: '×',
 };
 

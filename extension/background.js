@@ -36,6 +36,10 @@ const SITE_HOSTS = [
   ['ikea', /(^|\.)ikea\.com$/],
   ['materielnet', /(^|\.)materiel\.net$/],
   ['materielvelo', /(^|\.)materiel-velo\.com$/],
+  ['helidigital', /(^|\.)helidigital\.com$/],
+  ['originhobbies', /(^|\.)originhobbies\.com$/],
+  ['alltricks', /(^|\.)alltricks\.fr$/],
+  ['tradeinn', /(^|\.)tradeinn\.com$/],
   [
     'carrier',
     /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn))$/,

@@ -241,6 +241,19 @@ describe('PrestaShop', () => {
     });
   });
 
+  it('reads an order page whose item rows sit straight in the table, with no tbody', () => {
+    const page = `<script>var prestashop = {};</script><div id="order-infos"><strong>Commande n°AAAA du 12/11/2026</strong></div>
+      <table id="order-products" class="table"><thead><tr><th>Produit</th><th>Quantité</th></tr></thead>
+      <tr><td><strong><a href="https://shop.example/p/1">Une batterie</a></strong><br/>Référence: X</td><td>2</td></tr>
+      <tfoot><tr class="line-total"><td colspan="3">Total</td><td>40,88 €</td></tr></tfoot></table>`;
+    const [fact] = readCapture({
+      site: 'helidigital',
+      url: 'https://shop.example/fr/index.php?controller=order-detail&id_order=7',
+      body: page,
+    });
+    expect(fact).toMatchObject({id: '7', title: 'Une batterie', price: 4088, createdAt: '2026-11-12'});
+  });
+
   it('reads the list of your orders: reference, date, total and status, linked to each order page', () => {
     const page = `<script>var prestashop = {};</script><table><thead><tr><th>Référence</th><th>Date</th></tr></thead><tbody>
       <tr><th scope="row">ABCDEFGHI</th><td>03/11/2025</td><td class="text-xs-right">49,90 €</td><td>Carte bancaire</td>
@@ -260,6 +273,140 @@ describe('PrestaShop', () => {
       createdAt: '2025-11-03',
       url: 'https://shop.example/index.php?controller=order-detail&id_order=42',
     });
+  });
+});
+
+describe('Alltricks', () => {
+  it('reads a year of orders: number, day, status, tracking link and total', () => {
+    const order = (number: string, status: string, parcel: string, price: string) =>
+      `<tbody class="table--seller-orders__card " id="order-id-1"><tr data-reference="${number}A" data-price="${price}">
+        <td><div class="hidden-xs"><a class="link" href="/mon-compte/details-commandes/${number}"><span class="label">${number}</span></a></div>
+        <span class="date"> <span class="hidden-xs"> 03/03/2025 </span> </span></td>
+        <td><span class="status"><span class="hidden-sm"><strong class="title">Statut</strong> <strong>${status}</strong>
+        <div><span class="sage-status table--seller-orders__title_mobile">${parcel}</span></div></span></span></td>
+        <td><span class="tracking"><a class="link" href="https://track.example/page?ID=X&amp;K=1"><span>Suivi colis #1</span></a></span></td>
+        </tr></tbody>`;
+    const page = `<table class="table--seller-orders">${order('AAA1', 'Validée', 'Votre colis a été livré le 05/03/2025', '19.28')}${order('AAA2', 'Annulée', '', '39.98')}</table>`;
+    const facts = readCapture({
+      site: 'alltricks',
+      url: 'https://www.alltricks.fr/mon-compte/mes-commandes/2025',
+      body: page,
+    });
+    expect(facts.map(fact => [fact.id, fact.untitled, fact.price, fact.stage])).toEqual([
+      ['AAA1', 'Order AAA1', 1928, 'done'],
+      ['AAA2', 'Order AAA2', 3998, 'cancelled'],
+    ]);
+    expect(facts[0]).toMatchObject({
+      createdAt: '2025-03-03',
+      updatedAt: '2025-03-05',
+      trackingUrl: 'https://track.example/page?ID=X&K=1',
+      url: 'https://www.alltricks.fr/mon-compte/details-commandes/AAA1',
+    });
+  });
+
+  it('reads an order page: items, picture and carrier', () => {
+    const item = (name: string) =>
+      `<tr class="box-tunnel__tr" style="1"><td class="picture"><div><a href="/s/1"><img alt="" src="https://img.example/${name}.jpg"></a></div></td>
+        <td class="designation text-left-mobile"><a class="visible-xs" href="/s/1">${name}</a><p class="hidden-xs">${name}</p></td></tr>`;
+    const page = `Statut de la commande : <strong>Validée</strong> Mode de livraison : <strong> Chronopost </strong>
+      <table><tbody>${item('Une chaîne')}${item('Un pneu')}</tbody></table>`;
+    const [fact] = readCapture({
+      site: 'alltricks',
+      url: 'https://www.alltricks.fr/mon-compte/details-commandes/AAA1',
+      body: page,
+    });
+    expect(fact).toMatchObject({
+      id: 'AAA1',
+      title: 'Une chaîne + 1 more',
+      photo: 'https://img.example/Une chaîne.jpg',
+      carrier: 'Chronopost',
+      stage: 'paid',
+    });
+  });
+});
+
+describe('Tradeinn', () => {
+  it('reads order cards: the step reached, the carrier, the items', () => {
+    const card = (number: number, steps: string, cancelled: string) =>
+      `<div class="cuenta-pedido-wrapper " id="caja_box_${number}"><div class="cuenta-pedido__mobile"><div>
+        <p class="txt-base">Nº commande <span class="txt-base txt__bold">${number}</span></p><div>${steps}</div></div></div>
+        <div class="cuenta-pedido"><p class="txt-base">Commande réalisée le <span class="txt-base txt__bold">26-11-2099</span></p>
+        <p class="txt-base">Prix Total <span class="txt-base txt__bold">14.98 EUR</span></p>
+        <div class="cesta-passos-container__txt"><div class="txt-base"><span>Envoyé par<img src="https://logo.example/mr.svg" alt="MONDIAL RELAY"></span> <span class="txt-base together">04-12-2099</span></div></div>
+        <p class="msn msn--warning ${cancelled}" id="js-ms_cancelado_${number}">Votre commande a été annulée.</p>
+        <div class="cesta-producto-wrapper cesta-producto-info" id="js-info_producto_1"><div class="cesta-producto-wrapper__img">
+        <img loading="lazy" class="pedido-info__foto pointer " src="/h/1/2/un-couteau.webp" alt="Un couteau"><div class="pointer">
+        <p class="txt-base">MARQUE Un couteau 7.5 cm</p><p class="txt-base txt-pedido-infobase">Quantité: 1</p></div></div></div></div></div>`;
+    const delivered = `<p class="txt-base txt__bold -novisibility">En cours de préparation</p><p class="txt-base txt__bold ">Livrée</p>`;
+    const preparing = `<p class="txt-base txt__bold ">En cours de préparation</p><p class="txt-base txt__bold -novisibility">Livrée</p>`;
+    const page = card(11, delivered, '-novisibility') + card(12, preparing, '-novisibility') + card(13, preparing, '');
+    const facts = readCapture({site: 'tradeinn', url: 'https://www.tradeinn.com/bikeinn/fr/myaccount', body: page});
+    expect(facts.map(fact => [fact.id, fact.stage, fact.updatedAt])).toEqual([
+      ['11', 'delivered', '2099-12-04'],
+      ['12', 'paid', undefined],
+      ['13', 'cancelled', '2099-12-04'],
+    ]);
+    expect(facts[0]).toMatchObject({
+      title: 'MARQUE Un couteau 7.5 cm',
+      photo: 'https://www.tradeinn.com/h/1/2/un-couteau.webp',
+      price: 1498,
+      createdAt: '2099-11-26',
+      carrier: 'Mondial Relay',
+      url: 'https://www.tradeinn.com/bikeinn/fr/myaccount',
+    });
+  });
+});
+
+describe('WooCommerce', () => {
+  it('reads the list of your orders: number, date, status and total', () => {
+    const row = (number: number, status: string, said: string, total: string) =>
+      `<tr class="woocommerce-orders-table__row woocommerce-orders-table__row--status-${status} order">
+        <th class="woocommerce-orders-table__cell woocommerce-orders-table__cell-order-number" data-title="Order"><a href="https://shop.example/my-account/view-order/${number}/">#${number}</a></th>
+        <td class="woocommerce-orders-table__cell woocommerce-orders-table__cell-order-date" data-title="Date"><time datetime="2024-12-01T10:00:00+00:00">1 December 2024</time></td>
+        <td class="woocommerce-orders-table__cell woocommerce-orders-table__cell-order-status" data-title="Status">${said}</td>
+        <td class="woocommerce-orders-table__cell woocommerce-orders-table__cell-order-total" data-title="Total">${total}</td>
+        <td class="woocommerce-orders-table__cell woocommerce-orders-table__cell-order-actions"><a href="https://shop.example/my-account/view-order/${number}/" class="button view">View</a></td></tr>`;
+    const price = (amount: string) =>
+      `<span class="woocommerce-Price-amount amount"><bdi><span class="woocommerce-Price-currencySymbol">&pound;</span>${amount}</bdi></span> for 2 items`;
+    const page = `<table class="woocommerce-orders-table"><tbody>
+      ${row(1201, 'completed', 'Completed', price('1,025.50'))}
+      ${row(1202, 'processing', 'Processing', price('<del>30.00</del> 25.00'))}
+      ${row(1203, 'cancelled', 'Cancelled', price('9.99'))}
+      </tbody></table>`;
+    const facts = readCapture({site: 'originhobbies', url: 'https://shop.example/my-account/orders/', body: page});
+    expect(facts.map(fact => [fact.id, fact.untitled, fact.price, fact.currency, fact.stage])).toEqual([
+      ['1201', 'Order #1201', 102550, 'GBP', 'done'],
+      ['1202', 'Order #1202', 2500, 'GBP', 'done'],
+      ['1203', 'Order #1203', 999, 'GBP', 'cancelled'],
+    ]);
+    expect(facts[0]).toMatchObject({
+      createdAt: '2024-12-01T10:00:00+00:00',
+      url: 'https://shop.example/my-account/view-order/1201/',
+    });
+  });
+
+  it('reads an order page: items, total, date and status', () => {
+    const page = `<meta property="og:site_name" content="Some Shop">
+      <p>Order #<mark class="order-number">1201</mark> was placed on <mark class="order-date">December 3, 2024</mark> and is currently <mark class="order-status">Completed</mark>.</p>
+      <table class="woocommerce-table woocommerce-table--order-details shop_table order_details"><tbody>
+        <tr class="woocommerce-table__line-item order_item"><td class="woocommerce-table__product-name product-name"><a href="https://shop.example/product/a">A rotor blade set</a> <strong class="product-quantity">&times;&nbsp;2</strong><ul class="wc-item-meta"><li>Colour: red</li></ul></td><td class="product-total">£20.00</td></tr>
+        <tr class="woocommerce-table__line-item order_item"><td class="woocommerce-table__product-name product-name"><a href="https://shop.example/product/b">A tail belt</a></td><td class="product-total">£5.00</td></tr>
+      </tbody><tfoot>
+        <tr><th scope="row">Subtotal:</th><td>£25.00</td></tr>
+        <tr><th scope="row">Total:</th><td><span class="woocommerce-Price-amount amount">£28.90</span></td></tr>
+      </tfoot></table>`;
+    const [fact] = readCapture({
+      site: 'originhobbies',
+      url: 'https://shop.example/my-account/view-order/1201/',
+      body: page,
+    });
+    expect(fact).toMatchObject({id: '1201', title: 'A rotor blade set + 1 more', price: 2890, createdAt: '2024-12-03'});
+    const [other] = readCapture({
+      site: 'shop',
+      url: 'https://www.shop.example/my-account/view-order/1201/',
+      body: page,
+    });
+    expect(other).toMatchObject({id: 'shop.example/1201', shop: 'Some Shop'});
   });
 });
 

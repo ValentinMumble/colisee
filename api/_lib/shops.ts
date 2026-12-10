@@ -1,5 +1,5 @@
-// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net and
-// Matériel Vélo. Each one's saved
+// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net, Tradeinn, and the
+// Alltricks, and the shops on PrestaShop (Matériel Vélo, Helidigital) and WooCommerce (Origin Hobbies). Each one's saved
 // order pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's
 // order number. Pure: no DOM, no Node.
 
@@ -497,7 +497,13 @@ const isObject = (value: unknown): value is Json => 'object' === typeof value &&
 
 /** A table's body rows, each as its cells: their attributes (a theme's `data-label`) and inner HTML. */
 const rowsOf = (table: string): {attributes: string; html: string}[][] =>
-  [...(table.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)?.[1] ?? '').matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row =>
+  [
+    ...(
+      table.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)?.[1] ??
+      // Some themes put the rows straight in the table, between its head and its foot.
+      table.replace(/<thead[\s\S]*?<\/thead>|<tfoot[\s\S]*?<\/tfoot>/g, '')
+    ).matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g),
+  ].map(row =>
     [...row[1].matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)].map(cell => ({attributes: cell[1], html: cell[2]})),
   );
 
@@ -723,7 +729,8 @@ const readPrestaShopHistory = (url: URL, html: string, site: Site): Fact[] => {
   const seen = new Set<string>();
 
   return (html.match(/<tr[\s\S]*?<\/tr>/g) ?? []).flatMap(row => {
-    const link = decode(row.match(/href="([^"]*[?&](?:amp;)?id_order=\d+[^"]*)"/)?.[1] ?? '');
+    const links = [...row.matchAll(/href="([^"]*[?&](?:amp;)?id_order=\d+[^"]*)"/g)].map(match => decode(match[1]));
+    const link = links.find(one => /order-detail|details-commande/.test(one)) ?? links[0] ?? '';
     const orderLink = link ? new URL(link, url) : undefined;
     const orderId = orderLink?.searchParams.get('id_order');
     if (!orderLink || !orderId || seen.has(orderId)) return [];
@@ -735,7 +742,7 @@ const readPrestaShopHistory = (url: URL, html: string, site: Site): Fact[] => {
     return [
       purchase(site, {
         id: prestaShopId(site, url, orderId),
-        untitled: reference && `Order ${reference}`,
+        untitled: `Order ${reference || orderId}`,
         ...moneyOf(cells.map(textOf).find(text => /\d\s*€|€\s*\d/.test(text))),
         createdAt: slashDate(textOf(row)),
         stage: prestaShopStatus(said).stage,
@@ -753,12 +760,227 @@ const readPrestaShopPage = (url: URL, html: string, site: Site): Fact[] => {
   return readPrestaShopHistory(url, html, site);
 };
 
+/** A WooCommerce order's id: its number, with the shop's address for one under "Other shops". */
+const wooCommerceId = (site: Site, url: URL, number: string): string =>
+  'shop' === site ? `${url.hostname.replace(/^www\./, '')}/${number}` : number;
+
+/**
+ * A WooCommerce order's stage, from its status: "Completed" means sent (the shop is done with it, the parcel may still
+ * travel), "Processing" and "On hold" paid and not sent yet, "Failed" never paid.
+ */
+const wooCommerceStage = (said: string): Stage => {
+  if (/fail|[ée]chou/i.test(said)) return 'cancelled';
+  if (/complet|termin/i.test(said)) return 'shipped';
+  if (/pending|hold|processing|attente|en cours/i.test(said)) return 'paid';
+
+  return stageOf(said);
+};
+
+/** A day written "1 December 2024", "December 1, 2024" or "01/12/2024" (WordPress's date format is the shop's pick). */
+const wordPressDay = (text: string): string | undefined => {
+  const numbers = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (numbers) return `${numbers[3]}-${numbers[2].padStart(2, '0')}-${numbers[1].padStart(2, '0')}`;
+  const words = text.match(/^([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i);
+
+  return dayOf(words ? `${words[2]} ${words[1]} ${words[3]}` : text);
+};
+
+/**
+ * A WooCommerce shop's list of your orders (`my-account/orders`): one table row per order, with its number (linking to
+ * `view-order/<n>`), date, status and total ("£25.00 for 2 items"), but not the items, which its order page names.
+ */
+const readWooCommerceList = (url: URL, html: string, site: Site): Fact[] =>
+  (html.match(/<tr[^>]+woocommerce-orders-table__row[\s\S]*?<\/tr>/g) ?? []).flatMap(row => {
+    const link = decode(row.match(/href="([^"]*\/(?:view-order|voir-commande)\/(\d+)[^"]*)"/)?.[1] ?? '');
+    const number = link.match(/\/(?:view-order|voir-commande)\/(\d+)/)?.[1];
+    if (!number) return [];
+    const cell = (name: string) =>
+      row.match(new RegExp(`woocommerce-orders-table__cell-order-${name}[^>]*>([\\s\\S]*?)</t[dh]>`))?.[1];
+    const total = cell('total') ?? '';
+
+    return [
+      purchase(site, {
+        id: wooCommerceId(site, url, number),
+        untitled: `Order #${number}`,
+        ...moneyOf(textOf(total.replace(/<del[\s\S]*?<\/del>/g, ''))),
+        createdAt: cell('date')?.match(/datetime="([^"]+)"/)?.[1],
+        stage: wooCommerceStage(textOf(cell('status')) || (row.match(/__row--status-([\w-]+)/)?.[1] ?? '')),
+        url: new URL(link, url).href.replace(/[?#].*$/, ''),
+      }),
+    ];
+  });
+
+/**
+ * A WooCommerce order's page (`my-account/view-order/<n>`): "Order #123 was placed on 1 December 2024 and is currently
+ * Completed", its items (`product-name`, the item's own link first), the total on the "Total:" line. The first item's
+ * picture, looked up on its product page by the extension (shop-photo.js), comes as `colisee:photo`.
+ */
+const readWooCommerceOrder = (url: URL, html: string, site: Site): Fact[] => {
+  const number = url.pathname.match(/\/(?:view-order|voir-commande)\/(\d+)/)?.[1];
+  const table = html.match(/<table[^>]+woocommerce-table--order-details[\s\S]*?<\/table>/)?.[0] ?? '';
+  const names = [...table.matchAll(/<td[^>]+product-name[^>]*>([\s\S]*?)<\/td>/g)]
+    .map(match => textOf(match[1].replace(/<strong[^>]+product-quantity[\s\S]*?<\/strong>|<ul[\s\S]*?<\/ul>/g, '')))
+    .filter(Boolean);
+  if (!number || 0 === names.length) return [];
+  const totalRow = (table.match(/<tr>\s*<th[^>]*>\s*Total\s*:?\s*<\/th>[\s\S]*?<\/tr>/i) ?? [])[0];
+  const mark = (name: string) =>
+    textOf(html.match(new RegExp(`<mark[^>]+order-${name}[^>]*>([\\s\\S]*?)</mark>`))?.[1]);
+  const name = decode(html.match(/<meta[^>]+property="og:site_name"[^>]+content="([^"]+)"/)?.[1] ?? '');
+
+  return [
+    purchase(site, {
+      id: wooCommerceId(site, url, number),
+      shop: 'shop' === site ? name || url.hostname.replace(/^www\./, '') : undefined,
+      title: titleOf(names),
+      photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
+      ...moneyOf(textOf(totalRow?.match(/<td[^>]*>([\s\S]*?)<\/td>/)?.[1])),
+      createdAt: wordPressDay(mark('date')),
+      stage: wooCommerceStage(mark('status')),
+      url: url.origin + url.pathname,
+    }),
+  ];
+};
+
+/** An Alltricks order's stage, from its list row's status ("Validée", "Annulée") and parcel line. */
+const alltricksStage = (status: string, parcel: string): Stage => {
+  if (/annul|rembours/i.test(status)) return 'cancelled';
+  if (/livr[ée]/i.test(parcel)) return 'delivered';
+  if (/exp[ée]di|achemin|transit/i.test(parcel)) return 'shipped';
+
+  return 'paid';
+};
+
+/**
+ * Alltricks' "Mes commandes", a month at a time (`?year=2024&month=10`, the months with orders listed in the form's
+ * `data-months`): one `<tbody>` per order, with its number (linking to `details-commandes/<n>`), date, status ("Validée",
+ * then "Votre colis a été livré le 27/02/2026"), the parcel's tracking link and the total in `data-price`. No items.
+ */
+const readAlltricksList = (url: URL, html: string): Fact[] =>
+  html
+    .split(/<tbody[^>]+table--seller-orders__card/)
+    .slice(1)
+    .flatMap(card => {
+      const order = card.slice(0, card.indexOf('</tbody>'));
+      const number = order.match(/href="\/mon-compte\/details-commandes\/([\w-]+)"/)?.[1];
+      if (!number) return [];
+      const parcel = textOf(order.match(/<span class="sage-status[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1]);
+      const status = textOf(order.match(/<span class="status">[\s\S]*?<strong>([^<]*)/)?.[1]);
+      const price = order.match(/data-price="([\d.]+)"/)?.[1];
+      const tracking = order.match(/<span class="tracking">[\s\S]*?<a[^>]+href="([^"]+)"/)?.[1];
+      const stage = alltricksStage(status, parcel);
+      const deliveredAt = 'delivered' === stage ? slashDate(parcel) : undefined;
+
+      return [
+        purchase('alltricks', {
+          id: number,
+          untitled: `Order ${number}`,
+          ...(price ? {price: Math.round(Number(price) * 100)} : {}),
+          createdAt: slashDate(textOf(order.match(/<span class="date">([\s\S]*?)<\/span>\s*<\/span>/)?.[1])),
+          updatedAt: deliveredAt,
+          stage,
+          trackingUrl: tracking && decode(tracking),
+          url: new URL(`/mon-compte/details-commandes/${number}`, url).href,
+        }),
+      ];
+    });
+
+/**
+ * An Alltricks order's page (`details-commandes/<n>`): its items with their pictures, the carrier ("Mode de livraison"),
+ * and "Livré le" once delivered (no year: the list gives the day).
+ */
+const readAlltricksOrder = (url: URL, html: string): Fact[] => {
+  const number = url.pathname.match(/\/details-commandes\/([\w-]+)/)?.[1];
+  const rows = html.match(/<tr class="box-tunnel__tr"[\s\S]*?<\/tr>/g) ?? [];
+  const names = rows
+    .map(row => textOf(row.match(/<td class="designation[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/)?.[1]))
+    .filter(Boolean);
+  if (!number || 0 === names.length) return [];
+  const carrier = textOf(html.match(/Mode de livraison\s*:\s*<strong>([\s\S]*?)<\/strong>/)?.[1]);
+  const status = textOf(html.match(/Statut de la commande\s*:\s*<strong>([\s\S]*?)<\/strong>/)?.[1]);
+
+  return [
+    purchase('alltricks', {
+      id: number,
+      title: titleOf(names),
+      photo: rows[0]?.match(/<td class="picture">[\s\S]*?<img[^>]+src="([^"]+)"/)?.[1],
+      carrier: carrier || undefined,
+      stage: alltricksStage(status, /Livr[ée] le\s*:/.test(html) ? 'livré' : ''),
+      url: url.origin + url.pathname,
+    }),
+  ];
+};
+
+/** "MONDIAL RELAY" as "Mondial Relay"; a short name ("DPD", "GLS") stays in capitals. */
+const capitalized = (text: string): string =>
+  text.replace(/\p{L}+/gu, word =>
+    3 < word.length ? word[0].toUpperCase() + word.slice(1).toLowerCase() : word.toUpperCase(),
+  );
+
+/**
+ * Tradeinn (Bikeinn, Trekkinn and its other shops share one account): "Mon compte" (`/<shop>/fr/myaccount`) draws your
+ * last 5 orders as cards, and "Voir plus" loads 20 more cards at a time (a POST to `/<shop>`, answered in HTML). A card
+ * holds the order's number, day, total, its steps with the one reached shown (the others hidden by `-novisibility`),
+ * the carrier's logo once sent, and its items with their pictures. No page of its own per order.
+ */
+const readTradeinn = (url: URL, html: string): Fact[] =>
+  html
+    .split(/class="cuenta-pedido-wrapper/)
+    .slice(1)
+    .flatMap(card => {
+      const number = card.match(/id="caja_box_(\d+)"/)?.[1];
+      if (!number) return [];
+      const day = (text: string | undefined) => slashDate(text?.replace(/-/g, '/'));
+      const summary = card.slice(0, card.indexOf('class="cuenta-pedido"'));
+      const reached = [...summary.matchAll(/<p class="txt-base txt__bold([^"]*)">([\s\S]*?)<\/p>/g)]
+        .filter(match => !match[1].includes('-novisibility'))
+        .map(match => textOf(match[2]));
+      const said = reached.find(Boolean) ?? '';
+      const sent = card.match(/Envoy[ée] par\s*<img[^>]+alt="([^"]+)"[\s\S]*?(\d{2}-\d{2}-\d{4})/);
+      // "Votre commande a été annulée", shown (not hidden by -novisibility) on a cancelled order.
+      const cancelled = /<p class="(?![^"]*-novisibility)[^"]*" id="js-ms_cancelado_/.test(card);
+      const stage: Stage = cancelled
+        ? 'cancelled'
+        : /livr[ée]/i.test(said)
+          ? 'delivered'
+          : /envoy[ée]/i.test(said)
+            ? 'shipped'
+            : 'paid';
+      const items = [
+        ...card.matchAll(
+          /class="cesta-producto-wrapper cesta-producto-info"[\s\S]*?<img[^>]+src="([^"]+)"[\s\S]*?<p class="txt-base">([\s\S]*?)<\/p>/g,
+        ),
+      ];
+
+      return [
+        purchase('tradeinn', {
+          id: number,
+          title: titleOf(items.map(item => textOf(item[2])).filter(Boolean)) ?? `Order ${number}`,
+          photo: items[0] && new URL(decode(items[0][1]), url).href,
+          ...moneyOf(textOf(card.match(/Prix Total\s*<span[^>]*>([^<]+)</)?.[1])),
+          createdAt: day(card.match(/Commande r[ée]alis[ée]e le\s*<span[^>]*>([\d-]+)</)?.[1]),
+          updatedAt: 'paid' === stage ? undefined : day(sent?.[2]),
+          stage,
+          carrier: sent ? capitalized(sent[1]) : undefined,
+          url: new URL(`/${url.pathname.split('/')[1] || 'bikeinn'}/fr/myaccount`, url).href,
+        }),
+      ];
+    });
+
+/** Any page of a WooCommerce shop: an order's page, or the list of your orders. */
+const readWooCommercePage = (url: URL, html: string, site: Site): Fact[] =>
+  /\/(view-order|voir-commande)\/\d+/.test(url.pathname)
+    ? readWooCommerceOrder(url, html, site)
+    : readWooCommerceList(url, html, site);
+
 /**
  * An order page from a shop Colisée has no site for, saved with the extension's "Save this order". Read by the shop
- * software it runs on (PrestaShop so far); a page none of them reads gives nothing, and stays in captures/shop/ for a
- * reader.
+ * software it runs on (PrestaShop, WooCommerce); a page none of them reads gives nothing, and stays in captures/shop/
+ * for a reader.
  */
-const readAnyShop = (url: URL, html: string): Fact[] => readPrestaShopPage(url, html, 'shop');
+const readAnyShop = (url: URL, html: string): Fact[] =>
+  /woocommerce/.test(html) && !/var prestashop\s*=/.test(html)
+    ? readWooCommercePage(url, html, 'shop')
+    : readPrestaShopPage(url, html, 'shop');
 
 /** What one saved shop page says about orders; undefined for a page that is not a shop's. */
 export function readShop(capture: Capture): Fact[] | undefined {
@@ -790,7 +1012,17 @@ export function readShop(capture: Capture): Fact[] | undefined {
         ? readMaterielNetOrder(url, body)
         : readMaterielNetRows(body);
     case 'materielvelo':
-      return 'string' === typeof body ? readPrestaShopPage(url, body, 'materielvelo') : [];
+    case 'helidigital':
+      return 'string' === typeof body ? readPrestaShopPage(url, body, capture.site) : [];
+    case 'originhobbies':
+      return 'string' === typeof body ? readWooCommercePage(url, body, capture.site) : [];
+    case 'tradeinn':
+      return 'string' === typeof body ? readTradeinn(url, body) : [];
+    case 'alltricks':
+      if ('string' !== typeof body) return [];
+      return url.pathname.includes('/details-commandes/')
+        ? readAlltricksOrder(url, body)
+        : readAlltricksList(url, body);
     case 'shop':
       return 'string' === typeof body ? readAnyShop(url, body) : [];
     default:
