@@ -385,6 +385,12 @@
   .reload {
     display: none;
   }
+
+  /* iOS zooms the page into a field or menu with text under 16px when it is tapped. */
+  .search,
+  .sort select {
+    font-size: 16px;
+  }
 }
 
 .reload svg {
