@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {type Order, type Side, type Site, type Stage, type Step} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
 import {authHeaders} from './owner.ts';
+import {markLoaded, useRefresh} from './refresh.ts';
 import './orders.css';
 
 type Filter = 'all' | Side;
@@ -221,7 +222,7 @@ const Sources = ({order}: {order: Order}) => {
     <p className="sources">
       <span className="from-site">{siteName(order)}</span>
       <span className={`from-${from}`}>
-        {'17track' === from ? '17TRACK' : 'Track page, by the extension'}
+        {'17track' === from ? '17TRACK' : 'Track page'}
         {order.scansReadAt && `, read ${moment(order.scansReadAt)}`}
       </span>
     </p>
@@ -237,7 +238,7 @@ const CopyNumber = ({number}: {number: string}) => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // The browser refused the clipboard: the number stays on the Track button.
+      // The browser refused the clipboard: the number stays readable on the carrier's line.
     }
   };
 
@@ -315,21 +316,31 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
       </summary>
       {0 < stepsOf(order).length && (
         <ol className="timeline">
-          {stepsOf(order).map(step => (
+          {/* Newest first, where the parcel is now under the title; the day once, on the first step of each day. */}
+          {[...stepsOf(order)].reverse().map((step, index, steps) => (
             <li
               key={`${step.at} ${step.label}`}
               className={`from-${step.scan ? (order.scansFrom ?? 'extension') : 'site'}`}
             >
-              <span>{step.label}</span>
-              {step.detail && <span className="detail">{step.detail}</span>}
-              <time dateTime={step.at}>{day(step.at)}</time>
+              <span className="what">
+                {step.label}
+                {step.detail && <span className="detail">{step.detail}</span>}
+              </span>
+              {(0 === index || day(steps[index - 1].at) !== day(step.at)) && (
+                <time dateTime={step.at}>{day(step.at)}</time>
+              )}
             </li>
           ))}
         </ol>
       )}
       {0 < (order.scans?.length ?? 0) && <Sources order={order} />}
+      {(order.carrier || order.trackingNumber) && (
+        <p className="parcel">
+          {order.carrier && <span>{order.carrier}</span>}
+          {order.trackingNumber && <span className="number">{order.trackingNumber}</span>}
+        </p>
+      )}
       <p className="links">
-        {order.carrier && <span>{order.carrier}</span>}
         {order.trackingUrl && (
           <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
             Track
@@ -608,6 +619,7 @@ const fetchOrders = async (): Promise<Loaded> => {
     if (!response.ok) throw new Error(`Status ${response.status}`);
     const fresh: Order[] = await response.json();
     await keep(KEPT, fresh);
+    markLoaded();
 
     return {orders: fresh};
   } catch {
@@ -684,6 +696,15 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
   };
   const [sort, setSort] = useState<Sort>(savedSort);
   const [sites, setSites] = useState<Site[]>([]);
+
+  // Coming back: the orders again. A pull, or coming back after a long while: the purchases followed on 17TRACK too.
+  useRefresh(async reason => {
+    if ('back' !== reason && orders?.some(order => order.followed && isFollowable(order))) return refresh();
+    const loaded = await fetchOrders();
+    if ('problem' in loaded) return setProblem(loaded.problem);
+    setOrders(loaded.orders);
+    setProblem(null);
+  });
 
   useEffect(() => {
     let current = true;

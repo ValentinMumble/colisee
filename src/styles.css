@@ -71,6 +71,51 @@ code {
   }
 }
 
+/* Pull to refresh (PullToRefresh): the rule under the title fills in yellow from the left as the finger comes down;
+   while the lists load, a yellow stretch runs along it. */
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 3px;
+  background: #ffd400;
+  transform: scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+
+.is-pulling .topbar::after {
+  transform: scaleX(var(--pull, 0));
+}
+
+/* The stretch moves inside the rule's own width, so nothing sticks out past the page's edge. */
+.is-refreshing .topbar::after {
+  transform: none;
+  background: linear-gradient(#ffd400, #ffd400) no-repeat;
+  background-size: 30% 100%;
+  animation: refreshing 0.9s linear infinite;
+}
+
+@keyframes refreshing {
+  from {
+    background-position: -43% 0;
+  }
+
+  to {
+    background-position: 143% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-refreshing .topbar::after {
+    background-size: 100% 100%;
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 /* The logo and title take you back to Orders, at the top. */
 .topbar .home {
   flex-shrink: 0;

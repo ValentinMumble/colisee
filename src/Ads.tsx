@@ -4,6 +4,7 @@ import type {Ad} from '../api/_lib/ads.ts';
 import {cached, keep} from './cache.ts';
 import {authHeaders} from './owner.ts';
 import {Amount, Away, day, outside, SITES} from './Orders.tsx';
+import {markLoaded, useRefresh} from './refresh.ts';
 
 /** IndexedDB key of the last list of ads the server gave. */
 const KEPT = 'ads';
@@ -266,6 +267,22 @@ const Totals = ({items}: {items: Item[]}) => {
   );
 };
 
+/** The server's ads (kept for the next visit), or why it could not give them. */
+const fetchAds = async (): Promise<{ads: Ad[]} | {problem: Exclude<Problem, null>}> => {
+  try {
+    const response = await fetch('/api/ads', {cache: 'no-store', headers: authHeaders()});
+    if (401 === response.status) return {problem: 'signed-out'};
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    const fresh: Ad[] = await response.json();
+    await keep(KEPT, fresh);
+    markLoaded();
+
+    return {ads: fresh};
+  } catch {
+    return {problem: navigator.onLine ? 'failed' : 'offline'};
+  }
+};
+
 /** Your own ads (Leboncoin's "Mes annonces", your Vinted profile), as the extension last read them: on sale first. */
 export function Ads({totals}: {totals: HTMLElement | null}) {
   const [ads, setAds] = useState<Ad[] | null>(null);
@@ -276,28 +293,15 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
     const load = async () => {
       const kept = await cached<Ad[]>(KEPT);
       if (current && kept) setAds(kept);
-      try {
-        const response = await fetch('/api/ads', {cache: 'no-store', headers: authHeaders()});
-        if (401 === response.status) {
-          if (current) {
-            setProblem('signed-out');
-            setAds(kept ?? []);
-          }
-          return;
-        }
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        const fresh: Ad[] = await response.json();
-        await keep(KEPT, fresh);
-        if (current) {
-          setAds(fresh);
-          setProblem(null);
-        }
-      } catch {
-        if (current) {
-          setProblem(navigator.onLine ? 'failed' : 'offline');
-          setAds(kept ?? []);
-        }
+      const loaded = await fetchAds();
+      if (!current) return;
+      if ('problem' in loaded) {
+        setProblem(loaded.problem);
+        setAds(kept ?? []);
+        return;
       }
+      setAds(loaded.ads);
+      setProblem(null);
     };
     void load();
 
@@ -305,6 +309,14 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
       current = false;
     };
   }, []);
+
+  // A pull, or coming back to Colisée: the ads again.
+  useRefresh(async () => {
+    const loaded = await fetchAds();
+    if ('problem' in loaded) return setProblem(loaded.problem);
+    setAds(loaded.ads);
+    setProblem(null);
+  });
 
   const mark: Mark = async (keys, sold) => {
     try {

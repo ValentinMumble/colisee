@@ -70,12 +70,13 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold, bought and the balance in euros (in the title bar, beside the name), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its site, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in red
-for a purchase); it opens onto its timeline (each step marked by where it came from: a square for the site, a hollow
-square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when the scans were read), its
-carrier's Track ↗ link and a button that copies the tracking number
-(Parcel offers to add a number just copied), and the address names the open order (`/ebay/12-34567-89012`). The look is a
-Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a bar down each
-order in its stage's colour, with four dashes for where the parcel is.
+for a purchase); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
+site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when the scans
+were read), its carrier and tracking number, a Track ↗ link and a button that copies the number
+(Parcel offers to add a number just copied), and the address names the open order (`/ebay/12-34567-89012`). Coming back
+to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling down at the top of the home-screen app.
+The look is a Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a
+bar down each order in its stage's colour, with four dashes for where the parcel is.
 
 - Vinted: the inbox lists the orders; opening one adds its side, price, carrier and timeline. For a parcel on its way, the
   extension loads its tracking (number, carrier link, scans) as the "informations de suivi" link would, once per

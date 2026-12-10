@@ -3,6 +3,8 @@ import {Ads} from './Ads.tsx';
 import {forget} from './cache.ts';
 import {Orders} from './Orders.tsx';
 import {captureOwnerKey, ownerKey, setOwnerKey} from './owner.ts';
+import {PullToRefresh} from './PullToRefresh.tsx';
+import {useRefreshWhenBack} from './refresh.ts';
 import {pathOf, routeOf, type Route, type Tab} from './route.ts';
 
 captureOwnerKey();
@@ -176,6 +178,7 @@ export function App() {
   const [totals, setTotals] = useState<HTMLDivElement | null>(null);
   const {tab} = route;
   const index = TABS.findIndex(entry => entry.id === tab);
+  useRefreshWhenBack();
 
   useEffect(() => {
     const back = () => setRoute(routeOf(window.location.pathname));
@@ -213,6 +216,7 @@ export function App() {
 
   return (
     <div className="shell">
+      <PullToRefresh />
       <header className="topbar">
         <a
           className="home"
