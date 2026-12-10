@@ -89,7 +89,17 @@ export type Order = {
   followed?: boolean;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
   adKeys?: string[];
+  /** The pick-up point the parcel goes to (where a purchase waits for you). */
+  point?: PickupPoint;
+  /** A sale's shipping label, to print or show at the drop-off point (Leboncoin's voucher). */
+  labelUrl?: string;
 };
+
+/** How fresh each site's orders and ads are, and the sites whose pages Colisée no longer reads (store.ts). */
+export type ReadStatus = {readAt: Record<string, string>; missed: Record<string, {at: string; page: string}>};
+
+/** A pick-up point: its name, address, place on a map, and opening hours in English ("Tue–Fri 10:00–12:30"). */
+export type PickupPoint = {name?: string; address?: string; lat?: number; lng?: number; hours?: string[]};
 
 /** What one saved page says about one order. */
 export type Fact = Partial<Omit<Order, 'key' | 'site' | 'timeline'>> & {
@@ -307,13 +317,32 @@ const readVintedOrder = (body: Json): Fact[] => {
   ];
 };
 
-/** The shipment: only the carrier is readable; its status is a bare number. */
+/** The shipment: the carrier, and the pick-up point the parcel goes to; its status is a bare number. */
 const readVintedShipment = (url: URL, body: Json): Fact[] => {
   const orderId = url.pathname.match(/escrow_orders\/(\d+)\/shipment$/)?.[1];
   if (!orderId || !body.carrier?.name) return [];
+  const point =
+    'string' === typeof body.pickup_point_name || 'string' === typeof body.pickup_point_address
+      ? {name: body.pickup_point_name ?? undefined, address: body.pickup_point_address ?? undefined}
+      : undefined;
 
-  return [{site: 'vinted', orderId, carrier: body.carrier.name}];
+  return [{site: 'vinted', orderId, carrier: body.carrier.name, point}];
 };
+
+/** French weekday abbreviations ("Mar. - Ven.", "Sam.") in English ("Tue–Fri", "Sat"). */
+const WEEKDAYS: Record<string, string> = {
+  lun: 'Mon',
+  mar: 'Tue',
+  mer: 'Wed',
+  jeu: 'Thu',
+  ven: 'Fri',
+  sam: 'Sat',
+  dim: 'Sun',
+};
+const englishWeekdays = (days: string): string =>
+  days
+    .replace(/\b(lun|mar|mer|jeu|ven|sam|dim)\.?/gi, (_, name: string) => WEEKDAYS[name.toLowerCase()])
+    .replace(/\s*-\s*/g, '–');
 
 /** Vinted's parcel events (its tracking window), in English, with where each puts the order. */
 const VINTED_JOURNEY: Record<string, {label: string; stage?: Stage}> = {
@@ -430,6 +459,22 @@ const readLeboncoinTransaction = (body: Json): Fact[] => {
   if (!body.id) return [];
   const shipping = isObject(body[body.delivery_method]) ? body[body.delivery_method] : {};
   const label = shipping.label_information ?? {};
+  const where = shipping.pickup_address;
+  const point: PickupPoint | undefined = isObject(where)
+    ? {
+        name: 'string' === typeof shipping.pickup_name ? shipping.pickup_name : undefined,
+        address: [where.street, [where.zipcode, where.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+        lat: shipping.pickup_coordinates?.latitude,
+        lng: shipping.pickup_coordinates?.longitude,
+        hours: Array.isArray(shipping.pickup_opening_schedule)
+          ? shipping.pickup_opening_schedule.flatMap((entry: Json) =>
+              'string' === typeof entry.days && 'string' === typeof entry.hours
+                ? [`${englishWeekdays(entry.days)} ${entry.hours.replace(/ à /g, '–').replace(/ et /g, ', ')}`]
+                : [],
+            )
+          : undefined,
+      }
+    : undefined;
   const event = body.parcel?.last_event_status;
   const parcel = event ? leboncoinParcelOf(String(event)) : undefined;
   const at = body.parcel?.last_event_occurred_at ?? body.updated_at;
@@ -451,6 +496,8 @@ const readLeboncoinTransaction = (body: Json): Fact[] => {
       carrier: body.delivery_method_label,
       trackingNumber: label.reference && String(label.reference),
       trackingUrl: label.tracking_url,
+      point,
+      labelUrl: body.is_seller && 'string' === typeof label.voucher_url ? label.voucher_url : undefined,
       timeline: parcel && at ? [{at: String(at).replace(/\.(\d{3})\d+Z$/, '.$1Z'), label: parcel.label}] : undefined,
       url: leboncoinOrderUrl(body.id),
     },

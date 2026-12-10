@@ -189,8 +189,11 @@ const forward = async ({tabId, capture}) => {
     const answer = await send(capture);
     state = answer?.held ? 'held' : answer ? 'saved' : 'unsaved';
     if (answer && !answer.held) await chrome.storage.local.set({saved: saved + 1});
-    await remember({site: capture.site, url: capture.url, label, state});
-    if (!answer) await showBadge('!');
+    // A page that names an order Colisée knows, and gave none: the site changed it, Colisée's reader needs an update.
+    if (answer?.missed)
+      await remember({site: capture.site, url: capture.url, label: `${label}: not understood`, state: 'unsaved'});
+    else await remember({site: capture.site, url: capture.url, label, state});
+    if (!answer || answer.missed) await showBadge('!');
     else if (0 < (answer.added ?? 0)) await showFresh(answer.added);
     else await showState();
   }
@@ -282,6 +285,58 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   return false;
 });
 
+/**
+ * What the background read needs to read your ads, handed over by the sites' own pages: your Vinted member number (its
+ * profile lists your ads), and Leboncoin's "Mes annonces" call (address, method and body).
+ */
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (!['member', 'ad-list'].includes(message?.type) || !sender.tab?.url) return false;
+  const site = siteOf(sender.tab.url);
+  void (async () => {
+    try {
+      if ('member' === message.type && 'vinted' === site && /^\d+$/.test(message.id)) {
+        await chrome.storage.local.set({vintedMember: message.id});
+      }
+      if ('ad-list' === message.type && 'leboncoin' === site) {
+        const call = JSON.parse(message.call);
+        const address = new URL(call.url);
+        if ('api.leboncoin.fr' === address.hostname && 'string' === typeof call.body) {
+          await chrome.storage.local.set({leboncoinAdList: {url: address.href, method: call.method, body: call.body}});
+        }
+      }
+    } catch {
+      // Not kept: the next page hands it over again.
+    }
+  })();
+
+  return false;
+});
+
+/** Your ads on a site, read with no page open: Vinted's profile page, or Leboncoin's list call made again. */
+const readAdsInBackground = async (site, siteHeaders) => {
+  const {vintedMember, leboncoinAdList} = await chrome.storage.local.get(['vintedMember', 'leboncoinAdList']);
+  if ('vinted' === site && vintedMember) {
+    const url = `https://www.vinted.fr/member/${vintedMember}`;
+    const response = await fetch(url, {credentials: 'include'});
+    const body = await response.text();
+    if (!response.ok)
+      return remember({site, url, label: `Background read refused (${response.status})`, state: 'unsaved'});
+    await queue(() => forward({tabId: null, capture: {site, kind: 'page', url, status: response.status, body}}));
+  }
+  if ('leboncoin' === site && leboncoinAdList) {
+    const {url, method, body: request} = leboncoinAdList;
+    const headers = new Headers(siteHeaders['api.leboncoin.fr'] ?? {});
+    headers.set('content-type', 'application/json');
+    const response = await fetch(url, {method, body: request, headers, credentials: 'include'});
+    const body = await response.text();
+    if (!response.ok)
+      return remember({site, url, label: `Background read refused (${response.status})`, state: 'unsaved'});
+    await queue(() =>
+      forward({tabId: null, capture: {site, kind: 'api', url, status: response.status, body, request}}),
+    );
+  }
+};
+
 /** Between two of the background read's calls, about the pace you would click. */
 const READ_PAUSE = 1500;
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -328,6 +383,8 @@ const readInBackground = async site => {
   };
   try {
     for (const list of orderLists(site)) await read(list);
+    await readAdsInBackground(site, siteHeaders);
+    await pause(READ_PAUSE);
     for (const id of ids) {
       if ('leboncoin' === site) {
         await read(`https://api.leboncoin.fr/api/consumergoods/proxy/v2/pages/transactions/${id}`);

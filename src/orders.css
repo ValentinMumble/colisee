@@ -85,6 +85,17 @@
   padding-left: calc(var(--bar) + 12px);
 }
 
+/* Something to act on now: an ad to take down, a site Colisée could not read. Red, and its link beside it. */
+.notice.alert {
+  box-shadow: inset var(--bar) 0 0 var(--cancelled);
+}
+
+.notice.alert a {
+  margin-left: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 /* What you sold and bought: a thin bar split in proportion (green, a 2px gap, red), and under it each amount in bold
    at its own end, how many beside it in grey. */
 /* At least 260px, wider when the amounts need it, never past the title bar's own margin. */
@@ -228,6 +239,120 @@
 .pickers {
   display: flex;
   gap: 8px;
+}
+
+/* Search: the same 36px square as the menus, taking the room left on the row; its own row on a phone. */
+.search {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  appearance: none;
+}
+
+.search::placeholder {
+  color: var(--muted);
+}
+
+.search:hover,
+.search:focus {
+  border-color: var(--muted);
+  outline: none;
+}
+
+@media (max-width: 560px) {
+  .search {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+/* On Sales: the things you bought and sold again, and what they made. A search that finds nothing says so the same way. */
+.flips-total,
+.no-match {
+  margin: -12px 0 28px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.flips-total b,
+.order .flip b {
+  color: var(--ink);
+}
+
+.flips-total b.gain,
+.order .flip b.gain {
+  color: var(--money-in);
+}
+
+/* What needs you, one line each: what to do (in its stage's colour), the item, and by when (white when it is close). */
+.to-do ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.to-do li {
+  --tone: var(--done);
+  border-bottom: 1px solid var(--line);
+}
+
+.to-do li[data-stage='paid'] {
+  --tone: var(--to-send);
+}
+
+.to-do li[data-stage='pickup'] {
+  --tone: var(--pickup);
+}
+
+.to-do button {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 12px var(--row-x) 12px calc(var(--bar) + var(--row-x));
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset var(--bar) 0 0 var(--tone);
+  cursor: pointer;
+}
+
+.to-do .due-what {
+  flex: none;
+  width: 4.5em;
+  font-weight: 800;
+  color: var(--tone);
+}
+
+.to-do .due-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.to-do .due-when {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.to-do .due-when.pressing {
+  font-weight: 700;
+  color: var(--ink);
 }
 
 @media (max-width: 560px) {
@@ -421,6 +546,14 @@
 
 .picker-name {
   flex: 1;
+}
+
+/* When Colisée last read the site, under its name. */
+.picker-name small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .picker-count {
@@ -832,6 +965,47 @@
   margin-left: 6px;
   font-size: 12px;
   color: var(--muted);
+}
+
+/* A flip: what the item cost you or sold for, on the other site, and the gain on the right. */
+.order .flip {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 14px var(--row-x) 0 var(--detail-x);
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Where a purchase waits: the point's name in white, its address and hours in grey, and a map. */
+.order .point {
+  margin: 14px var(--row-x) 0 var(--detail-x);
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.order .point p {
+  margin: 0 0 2px;
+}
+
+.order .point b {
+  color: var(--ink);
+}
+
+.order .point .point-hours {
+  font-size: 12px;
+}
+
+.order .point a {
+  display: inline-block;
+  padding: 6px 0 0;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
 }
 
 /* One line over a thin rule: the carrier and its number (tap to copy). */

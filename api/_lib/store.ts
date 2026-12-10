@@ -10,6 +10,7 @@ import {
   STAGES,
   type Fact,
   type Order,
+  type ReadStatus,
   type ScanSource,
 } from './orders.js';
 import {withEuros} from './rates.js';
@@ -26,6 +27,41 @@ export const ADS = 'colisee:ads';
 export const FOLLOWED = 'colisee:track17';
 /** The ads you marked sold in person, by key, each with the time you marked it: kept apart, so a new read keeps it. */
 export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
+/** When each site's orders or ads were last read, by site. */
+export const READ_AT = 'colisee:read-at';
+/** A site whose order page gave nothing for an order Colisée knows (its reader no longer fits): when, and which page. */
+export const MISSED = 'colisee:missed';
+
+/**
+ * After a page is read: when the site was last read, and whether one of its pages that always names an order (`expected`,
+ * the order's key) gave nothing for an order Colisée knows, which means the site changed that page.
+ */
+export async function noteRead(site: string, read: boolean, expected?: {key: string; url: string}): Promise<boolean> {
+  const at = new Date().toISOString();
+  if (!read && expected) {
+    if (!(await redis().hexists(ORDERS, expected.key))) return false;
+    const page = new URL(expected.url).pathname.replace(/[0-9a-f-]{36}|\d{4,}/g, '<id>');
+    await redis().hset(MISSED, {[site]: {at, page}});
+
+    return true;
+  }
+  if (!read) return false;
+  const pipeline = redis().pipeline();
+  pipeline.hset(READ_AT, {[site]: at});
+  if (expected) pipeline.hdel(MISSED, site);
+  await pipeline.exec();
+
+  return false;
+}
+
+export async function readStatus(): Promise<ReadStatus> {
+  const [readAt, missed] = await Promise.all([
+    redis().hgetall<Record<string, string>>(READ_AT),
+    redis().hgetall<ReadStatus['missed']>(MISSED),
+  ]);
+
+  return {readAt: readAt ?? {}, missed: missed ?? {}};
+}
 
 let client: Redis | null = null;
 
@@ -145,12 +181,33 @@ export async function readAdList(): Promise<Ad[]> {
     return inPerson?.[ad.key] ? {...ad, open: false, sold: true, soldInPerson: true} : ad;
   });
   const numberOf = (ad: Ad) => Number(ad.key.slice(ad.key.indexOf(':') + 1)) || 0;
+  // Vinted gives no listing day, but its item numbers grow with time: an item is no older than the first sale or
+  // purchase of any Vinted item numbered after it. Each order's item, highest number first, with the earliest day
+  // among it and the ones above.
+  let earliest = '';
+  const bounds = Object.values(orders ?? {})
+    .flatMap(order =>
+      'vinted' === order.site && order.itemId && order.createdAt
+        ? [{number: Number(order.itemId), at: order.createdAt}]
+        : [],
+    )
+    .sort((one, other) => other.number - one.number)
+    .map(bound => {
+      earliest = !earliest || bound.at < earliest ? bound.at : earliest;
 
-  return ads.sort(
-    (one, other) =>
-      (other.listedAt ?? other.messagedAt ?? '').localeCompare(one.listedAt ?? one.messagedAt ?? '') ||
-      numberOf(other) - numberOf(one),
-  );
+      return {number: bound.number, at: earliest};
+    });
+  const now = new Date().toISOString();
+  const vintedDay = (ad: Ad) => {
+    const number = numberOf(ad);
+
+    // Numbered above every order's item: newer than all of them.
+    return bounds.filter(bound => number <= bound.number).at(-1)?.at ?? now;
+  };
+  const dayOf = (ad: Ad) =>
+    ad.listedAt ?? ad.seenAt ?? ('vinted' === ad.site ? vintedDay(ad) : undefined) ?? ad.messagedAt ?? '';
+
+  return ads.sort((one, other) => dayOf(other).localeCompare(dayOf(one)) || numberOf(other) - numberOf(one));
 }
 
 /** Marks your ads (an item's ad on each site) sold in person, or takes the mark back. Gives the ads anew. */
@@ -181,8 +238,10 @@ export async function saveAds(page: AdsPage): Promise<number> {
     if (page.fill)
       return known && undefined === known.price && undefined !== ad.price ? [{...known, price: ad.price}] : [];
 
+    if (!page.merge) return [{...ad, seenAt: known ? known.seenAt : new Date().toISOString()}];
+
     return [
-      page.merge && known
+      known
         ? {
             ...known,
             open: known.open && ad.open,

@@ -15,6 +15,8 @@ export type Ad = {
   price?: number;
   url?: string;
   listedAt?: string;
+  /** When Colisée first read it: a new Vinted ad's day (Vinted gives none). */
+  seenAt?: string;
   /** On sale, or not shown any more (paused, expired, sold). */
   open: boolean;
   sold?: boolean;

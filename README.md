@@ -26,6 +26,7 @@ and answers the app's API with sample orders).
 ```sh
 npm install
 npm run dev   # http://127.0.0.1:5195, with the shared Redis from .env.local
+npm test      # the readers against made-up pages (api/_test/), flips, due days and search (src/items.test.ts)
 ```
 
 Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one person's orders: the API answers only to
@@ -52,12 +53,14 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
   says which year it reads: keep the tab open until it says it read them all.
 - On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
-  shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation.
+  shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
+  their pages also reads your ads (at most every 5 minutes): Vinted's profile page, Leboncoin's "Mes annonces" call
+  (kept from the last visit to that page).
   In Chrome it also does so every 30 minutes with no page open, sending the headers those sites' pages last sent
   (kept in the extension's storage); the sites may refuse such calls, and the popup's log then says so.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
-  number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go, Orange Connex). Where the site and the carrier tell the same moment, the
+  number (`api/_lib/carriers.ts`; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, Orange Connex). Where the site and the carrier tell the same moment, the
   carrier's scan, with its place, is the one shown.
 - On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under
   "Other shops", with the shop's own name. Read so far: shops on PrestaShop (`readAnyShop`); other pages wait in
@@ -77,8 +80,21 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
 for a purchase); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when the scans
-were read), then one line with the carrier and the tracking number in monospace (tap to copy it: Parcel offers to add a number
-just copied), then Track ↗ and Open on <site> ↗, and the address names the open order (`/ebay/12-34567-89012`). Coming back
+were read), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
+(name, address, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
+Parcel offers to add a number just copied), then Label ↗ (a Leboncoin sale to send), Track ↗ and Open on <site> ↗,
+and the address names the open order (`/ebay/12-34567-89012`). Above the lists:
+
+- In red, an item sold on one site whose ad is still up on the other (with a link to take it down), and a site whose
+  order page Colisée could not read (the site changed it: a reader to update). A site with open orders not read for
+  12 hours says so too.
+- To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
+  waiting at a pick-up point, most pressing first; a tap opens the order.
+- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read.
+- On Sales, the flips: things you bought and sold again (same item by title, bought before; Vinted's "Lot 2
+  articles" bundles left out) and what they made over what you paid, fees and postage left out.
+
+Coming back
 to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling down at the top of the home-screen app.
 The look is a Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a
 bar down each order in its stage's colour, with four dashes for where the parcel is.
@@ -90,8 +106,10 @@ bar down each order in its stage's colour, with four dashes for where the parcel
   progress: the list says no more). Opening a transaction adds its carrier, tracking link and parcel step; the
   messages list ties each order to its conversation (by ad and person), which "Open on Leboncoin" opens.
 - Ads: your own ads from Leboncoin's "Mes annonces" and your Vinted profile (only while you are the one signed in),
-  kept in `colisee:ads`. Taking an ad down on either site reads that list again, so it leaves the tab at once. The same item on both sites (titles with nearly the same words) is one row, in orange when it
-  sold on one site and is still on sale on the other: on sale first, with its price, views, favourites and (Leboncoin)
+  kept in `colisee:ads`. Posting, editing or taking an ad down on either site reads that list again, so the tab follows at once;
+  any page of the site (or the background read) reads it too. The same item on both sites (titles with nearly the same words) is one row, in orange when it
+  sold on one site and is still on sale on the other: on sale first, newest first (Vinted gives no day: a new ad
+  dates from when Colisée first reads it, an older one from its item number) or by price, views or favourites, with its price, views, favourites and (Leboncoin)
   the day it was listed and messages. It opens onto each site's ad. An item sold on one site and still on sale on the
   other shows first, in orange, under "Sold, still on sale elsewhere": take that ad down. A sold ad otherwise leaves
   the tab for Sales; "Closed, not
@@ -100,6 +118,7 @@ bar down each order in its stage's colour, with four dashes for where the parcel
   in person" (kept in `colisee:ads-sold-in-person`) and it becomes a sale, dated by its last message; "Not sold" on
   that sale takes it back.
 - Links open in a new tab, or in the site's app where it claims the address (Vinted's inbox, Leboncoin's messages).
-- eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. eBay
+- eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. Your
+  sales pages (My eBay's sold list, Seller Hub's orders) are saved, with no reader yet. eBay
   never closes an order, so one is over once its return window has closed or 60 days after it was placed. Prices in
   pounds or dollars are converted to euros at the European Central Bank's rate of the order's day (Frankfurter).

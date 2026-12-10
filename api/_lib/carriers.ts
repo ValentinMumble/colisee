@@ -251,6 +251,66 @@ const readOrangeConnex = (url: URL, body: unknown): Scans[] => {
     });
 };
 
+/**
+ * La Poste's event codes (its tracking API's, the same on its Track page) in English, with where each puts the parcel.
+ * An unknown code keeps La Poste's French words.
+ */
+export const LA_POSTE_EVENTS: Record<string, {label: string; stage?: Scans['stage']}> = {
+  DR1: {label: 'Label created'},
+  PC1: {label: 'Picked up by La Poste', stage: 'shipped'},
+  PC2: {label: 'Picked up by La Poste', stage: 'shipped'},
+  ET1: {label: 'On its way', stage: 'shipped'},
+  ET2: {label: 'On its way', stage: 'shipped'},
+  ET3: {label: 'On its way', stage: 'shipped'},
+  ET4: {label: 'On its way', stage: 'shipped'},
+  EP1: {label: 'Waiting to be delivered', stage: 'shipped'},
+  DO1: {label: 'In customs', stage: 'shipped'},
+  DO2: {label: 'Out of customs', stage: 'shipped'},
+  DO3: {label: 'Held in customs', stage: 'shipped'},
+  PB1: {label: 'Delayed', stage: 'shipped'},
+  PB2: {label: 'Back on its way', stage: 'shipped'},
+  MD2: {label: 'Out for delivery', stage: 'shipped'},
+  ND1: {label: 'Could not be delivered', stage: 'shipped'},
+  AG1: {label: 'Ready to collect', stage: 'pickup'},
+  RE1: {label: 'Sent back to the sender'},
+  DI1: {label: 'Delivered', stage: 'delivered'},
+  DI2: {label: 'Delivered back to the sender'},
+};
+
+type LaPosteEvent = {code?: unknown; label?: unknown; date?: unknown};
+
+/**
+ * La Poste and Colissimo: its Track page loads `/ssu/sun/back/suivi-unifie/<n>`, a list of shipments whose `event`s are
+ * the scans, each with a code (DR1, PC1, DI1...), French words and a time with its zone.
+ */
+const readLaPoste = (url: URL, body: unknown): Scans[] => {
+  if (!url.pathname.includes('/suivi-unifie/') || !Array.isArray(body)) return [];
+
+  return body.flatMap((entry): Scans[] => {
+    const shipment = (entry as {shipment?: {idShip?: unknown; event?: unknown}} | null)?.shipment;
+    const trackingNumber = 'string' === typeof shipment?.idShip ? shipment.idShip : '';
+    if (!trackingNumber || !Array.isArray(shipment?.event)) return [];
+    let stage: Scans['stage'];
+    const steps = (shipment.event as LaPosteEvent[])
+      .flatMap((event): (Step & {stage?: Scans['stage']})[] => {
+        const at = 'string' === typeof event.date ? new Date(event.date) : null;
+        if (!at || Number.isNaN(at.getTime())) return [];
+        const known = 'string' === typeof event.code ? LA_POSTE_EVENTS[event.code] : undefined;
+        const label = known?.label ?? ('string' === typeof event.label ? textOf(event.label) : '');
+
+        return label ? [{at: at.toISOString(), label, stage: known?.stage}] : [];
+      })
+      .sort((one, other) => one.at.localeCompare(other.at))
+      .map(({stage: reached, ...step}) => {
+        if (reached) stage = reached;
+
+        return step;
+      });
+
+    return 0 < steps.length ? [{trackingNumber, steps, ...(stage ? {stage} : {})}] : [];
+  });
+};
+
 /** The scans one copied Track page holds (each carrier's reader comes from its saved pages, in captures/carrier/). */
 export function readCarrier(url: string, body: unknown): Scans[] {
   const address = new URL(url);
@@ -259,6 +319,7 @@ export function readCarrier(url: string, body: unknown): Scans[] {
   if (/(^|\.)mondialrelay\.(com|fr)$/.test(address.hostname)) return readMondialRelay(address, body);
   if (/(^|\.)vintedgo\.com$/.test(address.hostname)) return readVintedGo(address, body);
   if (/(^|\.)orangeconnex\.com$/.test(address.hostname)) return readOrangeConnex(address, body);
+  if (/(^|\.)laposte\.fr$/.test(address.hostname)) return readLaPoste(address, body);
 
   return [];
 }

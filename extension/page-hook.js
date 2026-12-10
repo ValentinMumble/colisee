@@ -3,7 +3,8 @@
 // the copy to relay.js. It changes nothing the page does, and makes requests of its own in three places only: when a
 // Vinted order's parcel has been sent, the tracking that the order's "informations de suivi" link would load, once per
 // order and tab; on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory);
-// after you take an ad down on Leboncoin or Vinted, your list of ads, as its page would load it (see readAdsAgain); and
+// after you post, edit or take down an ad on Leboncoin or Vinted, your list of ads, as its page would load it (see
+// readAds, also run 5 s after any of their pages opens, at most every 5 minutes); and
 // on any Vinted or Leboncoin page, every 15 minutes at most, your open orders there, each as its own page would load
 // it, so you need not open them one by one (see sweep). It also hands background.js the headers the page sends to
 // those sites' servers, which its own reads every 30 minutes send too (see noteHeaders).
@@ -36,8 +37,11 @@
 
   /** eBay builds its purchase pages on its servers, and fetches the rest from its own site, under no /api/ path. */
   const EBAY = /(^|\.)ebay\.(fr|co\.uk|com)$/.test(location.hostname);
-  /** eBay's pages that hold your purchases: the list, and each order's details. */
-  const EBAY_ORDER_PAGES = /^\/(mye\/myebay\/(v2\/)?purchase|ord\/|vod\/)/;
+  /**
+   * eBay's pages that hold your orders: your purchases, each order's details, and your sales (My eBay's sold list and
+   * Seller Hub's orders, saved to write their reader from).
+   */
+  const EBAY_ORDER_PAGES = /^\/(mye\/myebay\/(v2\/)?(purchase|sold)|mys\/sold|sh\/ord|ord\/|vod\/)/;
 
   /**
    * The shops you buy from: their order pages (path and query), and the servers that answer those pages with your
@@ -128,6 +132,7 @@
   const send = (kind, url, status, body, request) => {
     const href = addressOf(url).href;
     if ('string' !== typeof body || body.length > MAX_LENGTH) return post({kind: 'skip', url: href});
+    if (VINTED_CURRENT_USER.test(href)) noteVintedMember(body);
     post({kind, url: href, status, body, ...('string' === typeof request ? {request} : {})});
   };
 
@@ -267,15 +272,40 @@
   };
   /** The page's last call for that list, to make again once you take an ad down. */
   let lastAdList = null;
+  /** The list call itself (address, method, body; no headers), kept in Leboncoin's own storage for its other pages. */
+  const AD_LIST_KEY = 'colisee.adList';
   const noteAdList = (url, method, body, headers, credentials) => {
-    if (isAdList(url) && 'string' === typeof body)
-      lastAdList = {url: addressOf(url).href, method, body, headers, credentials};
+    if (!isAdList(url) || 'string' !== typeof body) return;
+    lastAdList = {url: addressOf(url).href, method, body, headers, credentials};
+    const kept = JSON.stringify({url: lastAdList.url, method, body});
+    // Handed to background.js too, for its reads with no page open.
+    post({kind: 'ad-list', url: location.href, call: kept});
+    try {
+      localStorage.setItem(AD_LIST_KEY, kept);
+    } catch {
+      // Not kept: this page can still read it again.
+    }
   };
 
-  /** A call that takes an ad down (or hides it). Any such call on the sites' servers counts: reading the list once too
-   *  often costs one request, missing a removal leaves the ad up in Colisée. */
-  const REMOVAL = /delete|deactivat|remove|destroy|close|hide/i;
-  const isRemoval = (method, url, status) => {
+  /** Leboncoin's list call for any of its pages: this page's own, else the one kept, with the headers pages send. */
+  const adListCall = () => {
+    if (lastAdList) return lastAdList;
+    try {
+      const kept = JSON.parse(localStorage.getItem(AD_LIST_KEY) ?? 'null');
+      if (!kept || !isAdList(kept.url) || 'string' !== typeof kept.body) return null;
+      const headers = new Headers(sentHeaders.get('api.leboncoin.fr') ?? {});
+      headers.set('content-type', 'application/json');
+
+      return {...kept, headers, credentials: 'include'};
+    } catch {
+      return null;
+    }
+  };
+
+  /** A call that takes an ad down (or hides it), or posts or edits one. Any such call on the sites' servers counts:
+   *  reading the list once too often costs one request, missing one leaves Colisée's Ads tab behind. */
+  const REMOVAL = /delete|deactivat|remove|destroy|close|hide|item_upload\/items|deposit|adsubmit|publish/i;
+  const isAdChange = (method, url, status) => {
     if (!['DELETE', 'POST', 'PUT', 'PATCH'].includes(method) || status < 200 || 300 <= status) return false;
     const address = addressOf(url);
 
@@ -287,6 +317,19 @@
 
   /** The signed-in Vinted member, kept in Vinted's own storage for pages that do not name you (the home page). */
   const VINTED_MEMBER_KEY = 'colisee.vintedMember';
+  /** Vinted's call for who is signed in, which its pages make as they load: it names your member number. */
+  const VINTED_CURRENT_USER = /^https:\/\/core\.vinted\.fr\/api\/v2\/users\/current(\?|$)/;
+  /** Keeps your member number from that call's answer, here and in the extension (for its reads with no page open). */
+  const noteVintedMember = body => {
+    try {
+      const id = String(JSON.parse(body)?.user?.id ?? '');
+      if (!/^\d+$/.test(id)) return;
+      localStorage.setItem(VINTED_MEMBER_KEY, id);
+      post({kind: 'member', url: location.href, id});
+    } catch {
+      // Not JSON: the member number comes from another page.
+    }
+  };
   /** The signed-in Vinted member, from the page's own data: inline, or a reference to a later piece of it ("$@bb"). */
   const vintedMember = () => {
     const stream = (Array.isArray(window.__next_f) ? window.__next_f : [])
@@ -301,31 +344,56 @@
   };
 
   /**
-   * After you take an ad down, your list of ads again, so it leaves Colisée's Ads tab at once: on Leboncoin the page's
-   * last "Mes annonces" call made again, on Vinted your profile (the page Colisée reads your Vinted ads from). Two
-   * seconds later, once for several calls in a row.
+   * Your list of ads, read now: on Leboncoin the "Mes annonces" call made again (this page's, or the one kept from that
+   * page), on Vinted your profile (the page Colisée reads your Vinted ads from). Run by the sweep from any page, and
+   * after you post, edit or take down an ad.
    */
+  const readAds = async () => {
+    try {
+      const call = /(^|\.)leboncoin\.fr$/.test(location.hostname) ? adListCall() : null;
+      if (call) {
+        const {url, method, body, headers, credentials} = call;
+        const response = await nativeFetch(url, {method, body, headers, credentials});
+        if (response.ok) send('api', url, response.status, await response.text(), body);
+        return;
+      }
+      if (!/(^|\.)vinted\.fr$/.test(location.hostname)) return;
+      if (!vintedMember() && !localStorage.getItem(VINTED_MEMBER_KEY)) {
+        // Not known yet: asked as Vinted's pages ask it, with the headers they send.
+        const who = await nativeFetch('https://core.vinted.fr/api/v2/users/current', {
+          credentials: 'include',
+          headers: sentHeaders.get('core.vinted.fr') ?? {},
+        });
+        if (who.ok) noteVintedMember(await who.text());
+      }
+      const member = vintedMember() ?? localStorage.getItem(VINTED_MEMBER_KEY);
+      if (!member) return;
+      const profile = `${location.origin}/member/${member}`;
+      const response = await nativeFetch(profile, {credentials: 'include'});
+      if (response.ok) send('page', profile, response.status, await response.text());
+    } catch {
+      // Not read this time: the next sweep, or a visit to your ads page, reads it.
+    }
+  };
+
+  /** Your ads, read once a page has loaded: at most every 5 minutes per site (the time kept in the site's storage). */
+  const ADS_READ_KEY = 'colisee.adsReadAt';
+  const ADS_EVERY = 5 * 60 * 1000;
+  const readAdsIfDue = () => {
+    try {
+      if (Date.now() - Number(localStorage.getItem(ADS_READ_KEY) ?? 0) < ADS_EVERY) return;
+      localStorage.setItem(ADS_READ_KEY, String(Date.now()));
+    } catch {
+      return;
+    }
+    void readAds();
+  };
+
+  /** After an ad changes: two seconds later (the site takes a moment), once for several calls in a row. */
   let rereading = 0;
   const readAdsAgain = () => {
     clearTimeout(rereading);
-    rereading = setTimeout(async () => {
-      try {
-        if (lastAdList) {
-          const {url, method, body, headers, credentials} = lastAdList;
-          const response = await nativeFetch(url, {method, body, headers, credentials});
-          if (response.ok) send('api', url, response.status, await response.text(), body);
-          return;
-        }
-        if (!/(^|\.)vinted\.fr$/.test(location.hostname)) return;
-        const member = vintedMember() ?? localStorage.getItem(VINTED_MEMBER_KEY);
-        if (!member) return;
-        const profile = `${location.origin}/member/${member}`;
-        const response = await nativeFetch(profile, {credentials: 'include'});
-        if (response.ok) send('page', profile, response.status, await response.text());
-      } catch {
-        // Not read again this time: the next visit to your ads page reads it.
-      }
-    }, 2000);
+    rereading = setTimeout(readAds, 2000);
   };
 
   const copyResponse = async (url, response, headers, request) => {
@@ -357,7 +425,7 @@
     const response = await nativeFetch.apply(this, args);
     if (call) {
       void copyResponse(call.url, response, call.headers, call.request);
-      if (isRemoval(call.method, call.url, response.status)) readAdsAgain();
+      if (isAdChange(call.method, call.url, response.status)) readAdsAgain();
     }
 
     return response;
@@ -399,7 +467,7 @@
       }
       this.addEventListener('loadend', () => {
         try {
-          if (isRemoval(method, url, this.status)) readAdsAgain();
+          if (isAdChange(method, url, this.status)) readAdsAgain();
           const kind = kindOf(url, this.getResponseHeader('content-type') ?? '');
           if (!kind) return skip(url);
           const body =
@@ -587,10 +655,13 @@
       return copyDrawnPages(onShopPage);
     }
     startSweep();
+    if (/(^|\.)(vinted|leboncoin)\.fr$/.test(location.hostname)) setTimeout(readAdsIfDue, 5000);
     if (/(^|\.)vinted\.fr$/.test(location.hostname)) {
       copyDrawnPages(() => VINTED_MEMBER.test(location.pathname));
       const member = vintedMember();
       if (member) localStorage.setItem(VINTED_MEMBER_KEY, member);
+      const known = member ?? localStorage.getItem(VINTED_MEMBER_KEY);
+      if (known) post({kind: 'member', url: location.href, id: known});
     }
     if (EBAY) {
       if (EBAY_ORDER_PAGES.test(location.pathname))

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && tsc -p tsconfig.server.json && vite build",
     "preview": "vite preview",
+    "test": "vitest run",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"api/**/*.ts\" \"extension/**/*.{js,json,css,html}\" local-api.ts sw/sw.js vite.config.ts index.html",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"api/**/*.ts\" \"extension/**/*.{js,json,css,html}\" local-api.ts sw/sw.js vite.config.ts index.html"
   },
@@ -24,6 +25,7 @@
     "playwright-core": "^1.60.0",
     "prettier": "^3.10.1",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^3.2.7"
   }
 }

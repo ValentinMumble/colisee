@@ -3,7 +3,23 @@ import {readCarrier} from './_lib/carriers.js';
 import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {readCapture, SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
-import {openOrderIds, saveAds, saveFacts, saveScans} from './_lib/store.js';
+import {noteRead, openOrderIds, saveAds, saveFacts, saveScans} from './_lib/store.js';
+
+/**
+ * The order a page always speaks of, when it is one: a Vinted conversation, a Leboncoin transaction. Such a page that
+ * gives no order, for an order Colisée knows, means the site changed it and its reader needs an update.
+ */
+const orderNamedBy = (site: string, url: string): string | undefined => {
+  const {pathname} = new URL(url);
+  const id =
+    'vinted' === site
+      ? pathname.match(/^\/messaging\/main\/conversations\/([0-9a-f-]{36})$/)?.[1]
+      : 'leboncoin' === site
+        ? pathname.match(/\/pages\/transactions\/(\d+)$/)?.[1]
+        : undefined;
+
+  return id && `${site}:${id}`;
+};
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -90,8 +106,14 @@ const read = (request: Request) =>
     }
     const ads = readAds({site: site as Site, url, body: parsed, request: askedFor});
     const savedAds = ads ? await saveAds(ads) : 0;
-    if (ads && !ads.merge) return json({read: savedAds, orders: 0, added: 0});
-    const facts = readCapture({site: site as Site, url, body: parsed});
+    if (ads && !ads.merge) {
+      await noteRead(site as Site, true);
 
-    return json({read: savedAds + facts.length, ...(await saveFacts(facts))});
+      return json({read: savedAds, orders: 0, added: 0});
+    }
+    const facts = readCapture({site: site as Site, url, body: parsed});
+    const named = orderNamedBy(site as Site, url);
+    const missed = await noteRead(site as Site, 0 < savedAds + facts.length, named ? {key: named, url} : undefined);
+
+    return json({read: savedAds + facts.length, ...(await saveFacts(facts)), ...(missed ? {missed} : {})});
   });

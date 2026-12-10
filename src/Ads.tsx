@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import {cached, keep} from './cache.ts';
+import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
 import {authHeaders} from './owner.ts';
 import {Amount, Away, day, outside, SITES} from './Orders.tsx';
 import {markLoaded, useRefresh} from './refresh.ts';
@@ -10,6 +11,28 @@ import {markLoaded, useRefresh} from './refresh.ts';
 const KEPT = 'ads';
 
 type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
+
+type Sort = 'newest' | 'price' | 'views' | 'favourites';
+
+/** Newest: as the server lists them (by the day each was listed). The others: the most first, ties newest first. */
+const SORTS: {id: Sort; label: string}[] = [
+  {id: 'newest', label: 'Newest'},
+  {id: 'price', label: 'Price'},
+  {id: 'views', label: 'Views'},
+  {id: 'favourites', label: 'Favourites'},
+];
+
+const SORT_KEY = 'colisee.adsSort';
+
+const savedSort = (): Sort => {
+  try {
+    const saved = localStorage.getItem(SORT_KEY);
+
+    return SORTS.some(entry => entry.id === saved) ? (saved as Sort) : 'newest';
+  } catch {
+    return 'newest';
+  }
+};
 
 const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   offline: 'No connection. These are your ads from your last visit.',
@@ -21,52 +44,8 @@ const PROBLEMS: Record<Exclude<Problem, null>, string> = {
 const counted = (count: number | undefined, word: string) =>
   undefined === count ? null : `${count} ${word}${1 === count ? '' : 's'}`;
 
-/** The same item, as one ad on each site that lists it. */
-type Item = {key: string; ads: Ad[]};
-
-const wordsOf = (title: string) =>
-  new Set(
-    title
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter(Boolean),
-  );
-
-/**
- * Two ads name the same item when nearly all the words of the shorter title are in the longer one, and they share most
- * of their words ("verre miroir" and "verre Clarity miroir"). Accents and case do not count.
- */
-const sameItem = (one: Ad, other: Ad) => {
-  const first = wordsOf(one.title);
-  const second = wordsOf(other.title);
-  const shared = [...first].filter(word => second.has(word)).length;
-
-  return (
-    0 < shared && shared >= 0.9 * Math.min(first.size, second.size) && shared >= 0.6 * Math.max(first.size, second.size)
-  );
-};
-
-/** Ads by item: an ad joins the first item that names the same thing and has no ad on its site yet. */
-const itemsOf = (ads: Ad[]): Item[] => {
-  const items: Item[] = [];
-  for (const ad of ads) {
-    const item = items.find(
-      entry => entry.ads.every(other => other.site !== ad.site) && entry.ads.some(other => sameItem(other, ad)),
-    );
-    if (item) item.ads.push(ad);
-    else items.push({key: ad.key, ads: [ad]});
-  }
-
-  return items;
-};
-
-const isOpen = (item: Item) => item.ads.some(ad => ad.open);
 /** Closed with no sale on a site or in person: deleted, paused or expired. A sold item shows under Sales instead. */
 const isUnsold = (item: Item) => !isOpen(item) && !item.ads.some(ad => ad.sold);
-/** Sold on one site and still on sale on the other: a reminder to take that ad down before someone else buys it. */
-const isSoldStillUp = (item: Item) => isOpen(item) && item.ads.some(ad => ad.sold);
 /** On sale, and sold nowhere yet. */
 const isOnSale = (item: Item) => isOpen(item) && !isSoldStillUp(item);
 
@@ -290,6 +269,7 @@ const fetchAds = async (): Promise<{ads: Ad[]} | {problem: Exclude<Problem, null
 export function Ads({totals}: {totals: HTMLElement | null}) {
   const [ads, setAds] = useState<Ad[] | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
+  const [sort, setSort] = useState<Sort>(savedSort);
 
   useEffect(() => {
     let current = true;
@@ -365,14 +345,40 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   }
 
   const items = itemsOf(ads);
+  const value = (item: Item): number =>
+    ('price' === sort ? priceOf(item) : 'newest' === sort ? 0 : sum(item, sort)) ?? -1;
+  const shown = 'newest' === sort ? items : [...items].sort((one, other) => value(other) - value(one));
 
   return (
     <>
       {totals && createPortal(<Totals items={items} />, totals)}
       {notice}
-      <Section title="Sold, still on sale elsewhere" items={items.filter(isSoldStillUp)} onMark={mark} />
-      <Section title="On sale" items={items.filter(isOnSale)} onMark={mark} />
-      <Section title="Closed, not sold" items={items.filter(isUnsold)} onMark={mark} />
+      <div className="toolbar">
+        <label className="sort">
+          <span className="sort-label">Sort</span>
+          <select
+            value={sort}
+            onChange={event => {
+              const next = event.target.value as Sort;
+              setSort(next);
+              try {
+                localStorage.setItem(SORT_KEY, next);
+              } catch {
+                // Not kept: the next visit sorts by newest.
+              }
+            }}
+          >
+            {SORTS.map(entry => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <Section title="Sold, still on sale elsewhere" items={shown.filter(isSoldStillUp)} onMark={mark} />
+      <Section title="On sale" items={shown.filter(isOnSale)} onMark={mark} />
+      <Section title="Closed, not sold" items={shown.filter(isUnsold)} onMark={mark} />
     </>
   );
 }

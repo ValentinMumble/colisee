@@ -1,7 +1,17 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {type Order, type Side, type Site, type Stage, type Step} from '../api/_lib/orders.ts';
+import type {Ad} from '../api/_lib/ads.ts';
+import {
+  type Order,
+  type PickupPoint,
+  type ReadStatus,
+  type Side,
+  type Site,
+  type Stage,
+  type Step,
+} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
+import {duesOf, flipsOf, isSoldStillUp, itemsOf, matches, type Due, type Flip} from './items.ts';
 import {authHeaders} from './owner.ts';
 import {markLoaded, refreshNow, useRefresh} from './refresh.ts';
 import './orders.css';
@@ -257,6 +267,49 @@ const CopyNumber = ({number}: {number: string}) => {
   );
 };
 
+/** The other half of a flip: what an item you sold cost you, or what one you bought sold for, and the gain. */
+const FlipLine = ({order, flip}: {order: Order; flip: Flip}) => {
+  const other = 'sale' === order.side ? flip.purchase : flip.sale;
+
+  return (
+    <p className="flip">
+      {'sale' === order.side ? 'Bought for' : 'Sold for'} {rounded(eurosOf(other) ?? 0)} on {siteName(other)},{' '}
+      {day(other.createdAt)}
+      <b className={0 <= flip.gain ? 'gain' : 'loss'}>
+        {0 <= flip.gain ? '+' : '−'}
+        {moneyText(Math.abs(flip.gain))}
+      </b>
+    </p>
+  );
+};
+
+/**
+ * A pick-up point on Google Maps (its app where installed): searched by name and address, so the place itself opens
+ * with its hours and photos; by its coordinates when it has no address.
+ */
+const mapUrl = (point: PickupPoint): string => {
+  const named = point.address ? [point.name, point.address].filter(Boolean).join(', ') : '';
+  const where = undefined !== point.lat && undefined !== point.lng ? `${point.lat},${point.lng}` : (point.name ?? '');
+  const query = new URLSearchParams({api: '1', query: named || where});
+
+  return `https://www.google.com/maps/search/?${query}`;
+};
+
+/** Where a purchase waits for you: the point's name, address and hours, and a map. */
+const Point = ({point, ready}: {point: PickupPoint; ready: boolean}) => (
+  <div className="point">
+    <p>
+      <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span> {point.name && <b>{point.name}</b>}
+    </p>
+    {point.address && <p>{point.address}</p>}
+    {point.hours && 0 < point.hours.length && <p className="point-hours">{point.hours.join(' · ')}</p>}
+    <a href={mapUrl(point)} {...outside}>
+      Map
+      <Away />
+    </a>
+  </div>
+);
+
 /** Opening a row puts its order in the address (`/ebay/12-34567-89012`); one row is open at a time. */
 type Selection = {
   selected?: string;
@@ -265,6 +318,8 @@ type Selection = {
   onUnmark?: (keys: string[]) => void;
   /** Starts or stops following a purchase on 17TRACK. */
   onFollow?: (key: string, follow: boolean) => void;
+  /** Each flip by the key of its sale and of its purchase (items.ts). */
+  flips?: Map<string, Flip>;
 };
 
 /** Where the totals go: the title bar's slot, which App gives (null until it is drawn). */
@@ -273,8 +328,9 @@ type OrdersProps = Selection & {totals: HTMLElement | null; side: Filter};
 const rowId = (key: string) => `order-${key}`;
 
 /** An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. */
-const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & Selection) => {
+const Row = ({order, selected, onSelect, onUnmark, onFollow, flips}: {order: Order} & Selection) => {
   const isSelected = order.key === selected;
+  const flip = flips?.get(order.key);
   const note = noteOf(order);
   // The timeline, newest first, less its newest step when that only says again what the line under the title says.
   const steps = [...stepsOf(order)].reverse();
@@ -347,6 +403,13 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
         </ol>
       )}
       {0 < (order.scans?.length ?? 0) && <Sources order={order} />}
+      {flip && <FlipLine order={order} flip={flip} />}
+      {order.point &&
+        'purchase' === order.side &&
+        order.stage &&
+        ['paid', 'shipped', 'pickup'].includes(order.stage) && (
+          <Point point={order.point} ready={'pickup' === order.stage} />
+        )}
       {(order.carrier || order.trackingNumber) && (
         <p className="parcel">
           {order.carrier && <span>{order.carrier}</span>}
@@ -355,6 +418,12 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
       )}
       {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
       <p className="links">
+        {order.labelUrl && 'paid' === order.stage && (
+          <a href={order.labelUrl} {...outside}>
+            Label
+            <Away />
+          </a>
+        )}
         {order.trackingUrl && (
           <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
             Track
@@ -613,7 +682,10 @@ const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
               <span className={`badge ${entry.site}`} aria-hidden="true">
                 {SITES[entry.site].initial}
               </span>
-              <span className="picker-name">{SITES[entry.site].name}</span>
+              <span className="picker-name">
+                {SITES[entry.site].name}
+                {entry.readAt && <small>read {ago(entry.readAt)}</small>}
+              </span>
               <span className="picker-count">{entry.count}</span>
             </label>
           ))}
@@ -623,7 +695,11 @@ const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
   );
 };
 
-type SitePickerProps = {options: {site: Site; count: number}[]; chosen: Site[]; onChange: (sites: Site[]) => void};
+type SitePickerProps = {
+  options: {site: Site; count: number; readAt?: string}[];
+  chosen: Site[];
+  onChange: (sites: Site[]) => void;
+};
 
 /** Why the list may be old: no connection, no key (or a wrong one), or the server failed. */
 type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
@@ -635,7 +711,13 @@ const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   unsaved: "Couldn't save that. Try again in a moment.",
 };
 
-type Loaded = {orders: Order[]} | {problem: Exclude<Problem, null>};
+/** The server's answer: your orders, when each site was last read, and the sites whose pages it no longer reads. */
+type Answer = {orders: Order[]} & Partial<ReadStatus>;
+
+type Loaded = Answer | {problem: Exclude<Problem, null>};
+
+/** An answer as kept: an older Colisée kept the bare list. */
+const answerOf = (kept: Order[] | Answer): Answer => (Array.isArray(kept) ? {orders: kept} : kept);
 
 /** The server's orders (kept for the next visit), or why it could not give them. */
 const fetchOrders = async (): Promise<Loaded> => {
@@ -643,11 +725,11 @@ const fetchOrders = async (): Promise<Loaded> => {
     const response = await fetch('/api/orders', {cache: 'no-store', headers: authHeaders()});
     if (401 === response.status) return {problem: 'signed-out'};
     if (!response.ok) throw new Error(`Status ${response.status}`);
-    const fresh: Order[] = await response.json();
+    const fresh = answerOf(await response.json());
     await keep(KEPT, fresh);
     markLoaded();
 
-    return {orders: fresh};
+    return fresh;
   } catch {
     return {problem: navigator.onLine ? 'failed' : 'offline'};
   }
@@ -683,10 +765,157 @@ let refreshedOnLoad = false;
 
 /** IndexedDB key of the last list the server gave. */
 const KEPT = 'orders';
+/** The Ads tab's key: your ads, for the reminder to take down an ad whose item sold on the other site. */
+const KEPT_ADS = 'ads';
+
+/** Your ads, for that reminder (kept for the Ads tab too), or nothing when they did not come. */
+const fetchAds = async (): Promise<Ad[] | undefined> => {
+  try {
+    const response = await fetch('/api/ads', {cache: 'no-store', headers: authHeaders()});
+    if (!response.ok) return undefined;
+    const fresh: Ad[] = await response.json();
+    await keep(KEPT_ADS, fresh);
+
+    return fresh;
+  } catch {
+    return undefined;
+  }
+};
+
+/** How long ago, in a few words: "just now", "12 min ago", "3 h ago", "2 days ago". */
+const ago = (iso: string): string => {
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+
+  return `${days} day${1 === days ? '' : 's'} ago`;
+};
+
+/** A site with open orders not read for this long gets a word: the Mac (Chrome) may be off. */
+const STALE = 12 * 3600 * 1000;
+
+/**
+ * Colisée's word on each site: one whose order pages it could not read (the site changed them, its reader needs an
+ * update), or one with open orders last read long ago.
+ */
+const SiteNotices = ({orders, status}: {orders: Order[]; status: ReadStatus}) => (
+  <>
+    {Object.entries(status.missed).map(([site, missed]) => {
+      const name = SITES[site as Site]?.name ?? site;
+      const time = new Date(missed.at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+
+      return (
+        <p key={`missed-${site}`} className="notice alert">
+          Colisée could not read a {name} order on {day(missed.at)} at {time}: {name} may have changed its pages, and
+          Colisée needs an update to read them.
+        </p>
+      );
+    })}
+    {(['vinted', 'leboncoin'] as Site[]).map(site => {
+      const at = status.readAt[site];
+      const open = orders.some(order => order.site === site && order.stage && OPEN.includes(order.stage));
+      if (!at || !open || Date.now() - Date.parse(at) < STALE) return null;
+
+      return (
+        <p key={`stale-${site}`} className="notice">
+          {SITES[site].name} was last read {ago(at)}. Open Chrome on your Mac to bring its orders up to date.
+        </p>
+      );
+    })}
+  </>
+);
+
+/** Items sold on one site and still on sale on the other: take that ad down before someone else buys it. */
+const StillOnSale = ({ads}: {ads: Ad[]}) => (
+  <>
+    {itemsOf(ads)
+      .filter(isSoldStillUp)
+      .map(item => {
+        const sold = item.ads.find(ad => ad.sold) ?? item.ads[0];
+        const open = item.ads.filter(ad => ad.open);
+
+        return (
+          <p key={item.key} className="notice alert">
+            <b>{sold.title}</b> sold on {SITES[sold.site].name}, still on sale on{' '}
+            {open.map(ad => SITES[ad.site].name).join(' and ')}.{' '}
+            {open.map(ad =>
+              ad.url ? (
+                <a key={ad.key} href={ad.url} {...outside}>
+                  Take it down
+                  <Away />
+                </a>
+              ) : null,
+            )}
+          </p>
+        );
+      })}
+  </>
+);
+
+/** A day to send by: "Thu 11 Dec". */
+const weekday = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'});
+
+/** Two days or less to send, or waiting at the pick-up point for five days or more. */
+const isPressing = (due: Due) =>
+  due.by
+    ? Date.parse(due.by) - Date.now() < 2 * 24 * 3600 * 1000
+    : Boolean(due.since && Date.now() - Date.parse(due.since) > 5 * 24 * 3600 * 1000);
+
+/** What needs you: sales to send (by the day the site gives) and purchases to collect, the most pressing first. */
+const ToDo = ({dues, onOpen}: {dues: Due[]; onOpen: (key: string) => void}) =>
+  0 === dues.length ? null : (
+    <section className="section to-do">
+      <h2>
+        To do <span className="count">{dues.length}</span>
+      </h2>
+      <ul>
+        {dues.map(due => (
+          <li key={due.order.key} data-stage={due.order.stage}>
+            <button type="button" onClick={() => onOpen(due.order.key)}>
+              <span className="due-what">{'send' === due.action ? 'Send' : 'Collect'}</span>
+              <span className="due-title">{due.order.title}</span>
+              <span className={isPressing(due) ? 'due-when pressing' : 'due-when'}>
+                {due.by ? `by ${weekday(due.by)}` : due.since ? `since ${day(due.since)}` : ''}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
+/** On Sales: how many things you bought you sold again, and what they made over what you paid. */
+const FlipsTotal = ({flips}: {flips: Map<string, Flip>}) => {
+  const each = [...new Set(flips.values())];
+  if (0 === each.length) return null;
+  const gain = each.reduce((sum, flip) => sum + flip.gain, 0);
+
+  return (
+    <p className="flips-total">
+      Resold {each.length} thing{1 === each.length ? '' : 's'} you bought, for{' '}
+      <b className={0 <= gain ? 'gain' : 'loss'}>
+        {0 <= gain ? '+' : '−'}
+        {moneyText(Math.abs(gain), 'EUR', true)}
+      </b>{' '}
+      over what you paid (fees and postage left out).
+    </p>
+  );
+};
 
 /** Your orders: the ones kept from the last visit first, then the server's (Redis, filled by the extension). */
 export function Orders({totals, side, ...selection}: OrdersProps) {
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [status, setStatus] = useState<ReadStatus>({readAt: {}, missed: {}});
+  const take = (answer: Answer) => {
+    setOrders(answer.orders);
+    setStatus({readAt: answer.readAt ?? {}, missed: answer.missed ?? {}});
+  };
+  const [ads, setAds] = useState<Ad[]>([]);
+  const [query, setQuery] = useState('');
   // An order opened from its address is scrolled to once the list is there.
   const linked = useRef(selection.selected);
   useEffect(() => {
@@ -703,7 +932,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     setRefreshing(true);
     let said = await refreshTracking(follow);
     let loaded = await fetchOrders();
-    if ('orders' in loaded) setOrders(loaded.orders);
+    if ('orders' in loaded) take(loaded);
     // 17TRACK takes a few seconds to fetch a number it was just given: a parcel just followed, with no scans yet, is
     // read again a few times (reads cost nothing) until they come.
     for (const wait of follow?.follow ? FOLLOW_RETRIES : []) {
@@ -713,7 +942,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       await new Promise(resolve => setTimeout(resolve, wait));
       said = await refreshTracking();
       loaded = await fetchOrders();
-      if ('orders' in loaded) setOrders(loaded.orders);
+      if ('orders' in loaded) take(loaded);
     }
     setRefreshed(said);
     setRefreshing(false);
@@ -726,24 +955,29 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     if ('back' !== reason && orders?.some(order => order.followed && isFollowable(order))) return refresh();
     const loaded = await fetchOrders();
     if ('problem' in loaded) return setProblem(loaded.problem);
-    setOrders(loaded.orders);
+    take(loaded);
     setProblem(null);
+    setAds((await fetchAds()) ?? ads);
   });
 
   useEffect(() => {
     let current = true;
     const load = async () => {
-      const kept = await cached<Order[]>(KEPT);
-      if (current && kept) setOrders(kept);
+      const kept = await cached<Order[] | Answer>(KEPT);
+      if (current && kept) take(answerOf(kept));
+      const keptAds = await cached<Ad[]>(KEPT_ADS);
+      if (current && keptAds) setAds(keptAds);
       const loaded = await fetchOrders();
       if (!current) return;
       if ('problem' in loaded) {
         setProblem(loaded.problem);
-        setOrders(kept ?? []);
+        take(kept ? answerOf(kept) : {orders: []});
         return;
       }
-      setOrders(loaded.orders);
+      take(loaded);
       setProblem(null);
+      const freshAds = await fetchAds();
+      if (current && freshAds) setAds(freshAds);
       if (!refreshedOnLoad && loaded.orders.some(order => order.followed && isFollowable(order))) {
         refreshedOnLoad = true;
         void refresh();
@@ -764,7 +998,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       if (401 === response.status) return setProblem('signed-out');
       if (!response.ok) throw new Error(`Status ${response.status}`);
       const left = (orders ?? []).filter(order => !order.adKeys?.some(key => keys.includes(key)));
-      await keep(KEPT, left);
+      await keep(KEPT, {...status, orders: left});
       setOrders(left);
       setProblem(null);
     } catch {
@@ -803,18 +1037,29 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
   // another tab that has nothing here does not count.
   const onTab = orders.filter(order => 'all' === side || order.side === side);
   const sitesHere = (Object.keys(SITES) as Site[])
-    .map(entry => ({site: entry, count: onTab.filter(order => order.site === entry).length}))
+    .map(entry => ({
+      site: entry,
+      count: onTab.filter(order => order.site === entry).length,
+      readAt: status.readAt[entry],
+    }))
     .filter(entry => 0 < entry.count)
     .sort((one, other) => other.count - one.count);
   const chosen = sites.filter(site => sitesHere.some(entry => entry.site === site));
   const shown = sorted(
-    onTab.filter(order => 0 === chosen.length || chosen.includes(order.site)),
+    onTab.filter(order => (0 === chosen.length || chosen.includes(order.site)) && matches(order, query)),
     sort,
   );
+  const flips = flipsOf(orders, eurosOf);
+  const openOrder = (key: string) => {
+    selection.onSelect(key);
+    setTimeout(() => document.getElementById(rowId(key))?.scrollIntoView({block: 'center', behavior: 'smooth'}), 50);
+  };
 
   return (
     <>
       {notice}
+      <SiteNotices orders={orders} status={status} />
+      {'purchase' !== side && <StillOnSale ads={ads} />}
       {totals && createPortal(<Totals orders={orders} />, totals)}
       <div className="toolbar">
         <div className="pickers">
@@ -841,6 +1086,14 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
             </select>
           </label>
         </div>
+        <input
+          className="search"
+          type="search"
+          placeholder="Search"
+          aria-label="Search by title, person or tracking number"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+        />
         {/* The lists come again by themselves (opening, coming back, a pull); this asks for them now. */}
         <button
           type="button"
@@ -856,11 +1109,15 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         </button>
         {refreshed && 'signed-out' !== problem && <span className="refreshed">{refreshed}</span>}
       </div>
+      {'sale' === side && !query && <FlipsTotal flips={flips} />}
+      <ToDo dues={duesOf(shown, stepsOf)} onOpen={openOrder} />
+      {query && 0 === shown.length && <p className="no-match">Nothing matches "{query}".</p>}
       <Section
         title="Open"
         months={'newest' === sort}
         orders={shown.filter(order => order.stage && OPEN.includes(order.stage))}
         {...selection}
+        flips={flips}
         onUnmark={unmark}
         onFollow={(key, follow) => void refresh({key, follow})}
       />
@@ -870,6 +1127,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         months={'newest' === sort}
         orders={shown.filter(order => !order.stage)}
         {...selection}
+        flips={flips}
         onUnmark={unmark}
         onFollow={(key, follow) => void refresh({key, follow})}
       />
@@ -880,6 +1138,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         months={'newest' === sort}
         orders={shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage)}
         {...selection}
+        flips={flips}
         onUnmark={unmark}
         onFollow={(key, follow) => void refresh({key, follow})}
       />

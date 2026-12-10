@@ -182,6 +182,15 @@
       if (TOP) void askSweep();
       return;
     }
+    if ('member' === kind) {
+      if (/^\d+$/.test(String(event.data.id))) void tell({type: 'member', id: String(event.data.id)});
+      return;
+    }
+    if ('ad-list' === kind) {
+      const {call} = event.data;
+      if ('string' === typeof call && call.length < 8000) void tell({type: 'ad-list', call});
+      return;
+    }
     if ('headers' === kind) {
       const {host, headers} = event.data;
       if ('string' === typeof host && 'string' === typeof headers && headers.length < 8000) {
