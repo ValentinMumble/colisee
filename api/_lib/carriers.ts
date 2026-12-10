@@ -129,8 +129,8 @@ export const MONDIAL_RELAY_SCANS: [RegExp, string][] = [
   [/expédié depuis le site logistique$/i, 'Collected from the drop-off point'],
   [/prise en charge .* site logistique/i, 'Arrived at a depot'],
   [/expédié depuis le site/i, 'Left a depot'],
-  [/en cours de livraison|en cours d'acheminement/i, 'On its way'],
-  [/disponible|mis à disposition/i, 'Ready to collect'],
+  [/en cours de livraison|en cours d'acheminement|en route vers/i, 'On its way'],
+  [/disponible|mis à disposition|restants? pour retirer/i, 'Ready to collect'],
   [/livré|récupéré|remis au destinataire/i, 'Delivered'],
   [/retour/i, 'Sent back'],
 ];

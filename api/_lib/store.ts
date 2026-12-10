@@ -3,16 +3,17 @@ import type {Ad, AdsPage} from './ads.js';
 import {sameNumber, trackPageOf, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
 import {
-  applyFact,
   conversationKeys,
-  keyOf,
+  layFacts,
   listOrders,
+  planFacts,
   STAGES,
   type Fact,
   type Order,
   type ReadStatus,
   type ScanSource,
   type Step,
+  tiesOf,
 } from './orders.js';
 import {withShopPhoto} from './photos.js';
 import {withEuros} from './rates.js';
@@ -450,8 +451,7 @@ export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: 
   }
 
   // Vinted order numbers tied to their conversation by this page, then the ones known from earlier pages.
-  const tied = new Map<string, string>();
-  for (const fact of facts) if (fact.id && fact.orderId) tied.set(fact.orderId, fact.id);
+  const tied = tiesOf(facts);
   const conversationOf = new Map(tied);
   const untied = [
     ...new Set(facts.flatMap(fact => (!fact.id && fact.orderId && !tied.has(fact.orderId) ? [fact.orderId] : []))),
@@ -462,42 +462,15 @@ export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: 
       if (conversation) conversationOf.set(orderId, conversation);
   }
 
-  const keyed = facts.flatMap(fact => {
-    const key = keyOf(fact, conversationOf);
-
-    return key ? [{fact, key}] : [];
-  });
-  // An order saved under its number before its conversation was known moves to the conversation now.
-  const moves = [...tied].map(([orderId, conversation]) => ({
-    from: `vinted:order-${orderId}`,
-    to: `vinted:${conversation}`,
-  }));
-  const keys = [...new Set([...keyed.map(entry => entry.key), ...moves.map(move => move.from)])];
+  const plan = planFacts(facts, conversationOf);
   // A page with no orders on it (a conversation list) stops here: Redis refuses a read or write of no fields.
-  if (0 === keys.length) return {orders: 0, added: 0};
+  if (0 === plan.keys.length) return {orders: 0, added: 0};
 
   return alone(async () => {
-    const stored = (await store.hmget<Record<string, Order | null>>(ORDERS, ...keys)) ?? {};
+    const stored = (await store.hmget<Record<string, Order | null>>(ORDERS, ...plan.keys)) ?? {};
     const orders = new Map<string, Order>();
     for (const [key, order] of Object.entries(stored)) if (order) orders.set(key, order);
-
-    const moved: string[] = [];
-    for (const {from, to} of moves) {
-      const early = orders.get(from);
-      if (!early) continue;
-      const later = orders.get(to);
-      orders.set(to, later ? applyFact(early, to, {...later}) : {...early, key: to});
-      orders.delete(from);
-      moved.push(from);
-    }
-    // The orders Colisée already had: any other one this page brings is new (the extension's badge counts them).
-    const existed = new Set(orders.keys());
-    const changed = new Set<string>();
-    for (const {fact, key} of keyed) {
-      orders.set(key, applyFact(orders.get(key), key, fact));
-      changed.add(key);
-    }
-    for (const {to} of moves) if (orders.has(to)) changed.add(to);
+    const {changed, added, moved} = layFacts(orders, plan);
     // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day, and a Shopify
     // order with no picture gets one from the shop's search.
     await Promise.all(
@@ -513,6 +486,6 @@ export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: 
     if (0 < tied.size) pipeline.hset(VINTED_ORDERS, Object.fromEntries(tied));
     await pipeline.exec();
 
-    return {orders: changed.size, added: [...changed].filter(key => !existed.has(key)).length};
+    return {orders: changed.size, added: added.length};
   });
 }

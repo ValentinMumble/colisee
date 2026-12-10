@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {linkNames, mergeScans} from '../_lib/store.ts';
+import {linkNames, mergeScans} from '../_lib/store.js';
 
 // Made-up scans: a Shop2Shop parcel told by Chronopost's page (the extension) and by 17TRACK asking DPD Germany.
 const page = [

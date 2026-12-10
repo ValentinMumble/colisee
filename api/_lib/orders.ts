@@ -814,16 +814,68 @@ export function listOrders(orders: Iterable<Order>): Order[] {
   return [...orders].filter(order => order.title).sort((one, other) => latest(other).localeCompare(latest(one)));
 }
 
-/** One order per key, from facts in the order they were saved. */
-export function mergeFacts(facts: Fact[]): Order[] {
-  const conversationOf = new Map<string, string>();
-  for (const fact of facts) if (fact.id && fact.orderId) conversationOf.set(fact.orderId, fact.id);
+/** The Vinted order numbers some of these facts tie to their conversation. */
+export function tiesOf(facts: Fact[]): Map<string, string> {
+  const tied = new Map<string, string>();
+  for (const fact of facts) if (fact.id && fact.orderId) tied.set(fact.orderId, fact.id);
 
-  const orders = new Map<string, Order>();
-  for (const fact of facts) {
+  return tied;
+}
+
+/**
+ * What a page's facts touch: each fact with the key of its order, the orders saved under a Vinted order number that now
+ * move to their conversation, and so every stored order to read first.
+ */
+export type FactPlan = {keyed: {fact: Fact; key: string}[]; moves: {from: string; to: string}[]; keys: string[]};
+
+export function planFacts(facts: Fact[], conversationOf: Map<string, string>): FactPlan {
+  const keyed = facts.flatMap(fact => {
     const key = keyOf(fact, conversationOf);
-    if (key) orders.set(key, applyFact(orders.get(key), key, fact));
+
+    return key ? [{fact, key}] : [];
+  });
+  const moves = [...tiesOf(facts)].map(([orderId, conversation]) => ({
+    from: `vinted:order-${orderId}`,
+    to: `vinted:${conversation}`,
+  }));
+  const keys = [...new Set([...keyed.map(entry => entry.key), ...moves.map(move => move.from)])];
+
+  return {keyed, moves, keys};
+}
+
+/**
+ * Lays a page's facts over the stored orders, in place: an order saved under its Vinted order number before its
+ * conversation was known moves to the conversation, then each fact goes over its order. Gives the orders it changed,
+ * the ones it added (Colisée did not have them), and the keys it moved orders away from.
+ */
+export function layFacts(
+  orders: Map<string, Order>,
+  {keyed, moves}: FactPlan,
+): {changed: Set<string>; added: string[]; moved: string[]} {
+  const moved: string[] = [];
+  for (const {from, to} of moves) {
+    const early = orders.get(from);
+    if (!early) continue;
+    const later = orders.get(to);
+    orders.set(to, later ? applyFact(early, to, {...later}) : {...early, key: to});
+    orders.delete(from);
+    moved.push(from);
   }
+  const existed = new Set(orders.keys());
+  const changed = new Set<string>();
+  for (const {fact, key} of keyed) {
+    orders.set(key, applyFact(orders.get(key), key, fact));
+    changed.add(key);
+  }
+  for (const {to} of moves) if (orders.has(to)) changed.add(to);
+
+  return {changed, added: [...changed].filter(key => !existed.has(key)), moved};
+}
+
+/** One order per key, from facts in the order they were saved: the merge the server runs, over an empty store. */
+export function mergeFacts(facts: Fact[]): Order[] {
+  const orders = new Map<string, Order>();
+  layFacts(orders, planFacts(facts, tiesOf(facts)));
 
   return listOrders(orders.values());
 }

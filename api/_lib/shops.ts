@@ -85,7 +85,10 @@ export const stageOf = (status: string): Stage => {
   if (/(en )?cours de livraison|livraison en cours|en livraison|out for delivery|in delivery/i.test(status)) {
     return 'shipped';
   }
-  if (/r[ée]cup[ée]r[ée]|livr[ée]|deliver|re[çc]ue? par|colis re[çc]u|received by/i.test(status)) return 'delivered';
+  // "Reçue" alone is the parcel reaching you (Darty's marketplace); "Commande reçue" is the shop getting your order.
+  if (/r[ée]cup[ée]r[ée]|livr[ée]|deliver|re[çc]ue? par|colis re[çc]u|received by|^re[çc]ue?$/i.test(status.trim())) {
+    return 'delivered';
+  }
   if (/exp[ée]di[ée]|shipped|transit|en route|on its way|attente de r[ée]ception/i.test(status)) return 'shipped';
 
   return 'paid';
@@ -452,8 +455,10 @@ export const readAmazon = (host: string, html: string): Fact[] =>
       ) {
         stage = 'cancelled';
       } else if (
-        statuses.some(status =>
-          /arriving|dispatched|shipped|on the way|out for delivery|expédi|en cours|arrivée/i.test(status),
+        statuses.some(
+          status =>
+            !/not yet|pas encore/i.test(status) &&
+            /arriving|dispatched|shipped|on the way|out for delivery|expédi|en cours|arrivée/i.test(status),
         )
       ) {
         stage = 'shipped';

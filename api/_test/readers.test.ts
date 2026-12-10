@@ -1,6 +1,6 @@
 // The readers against small made-up pages, shaped like the sites' own (no real orders, names or numbers): a site that
 // changes its pages breaks one of these first, before a push.
-import {readdirSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {mergeFacts, type Site} from '../_lib/orders.js';
@@ -521,6 +521,20 @@ describe('Vercel', () => {
 
     expect(count(root)).toBeLessThanOrEqual(12);
   });
+
+  it('runs files that import each other by their .js name: a .ts import works in dev, and crashes every function there', () => {
+    const root = join(import.meta.dirname, '..');
+    const files = (readdirSync(root, {recursive: true}) as string[]).filter(file => file.endsWith('.ts'));
+    const wrong = files.flatMap(file =>
+      [...readFileSync(join(root, file), 'utf8').matchAll(/(?:from|import)\s*\(?\s*'(\.[^']*)'/g)]
+        .map(([, target]) => target)
+        .filter(target => !target.endsWith('.js'))
+        .map(target => `${file}: ${target}`),
+    );
+
+    expect(0 < files.length).toBe(true);
+    expect(wrong).toEqual([]);
+  });
 });
 
 describe('shop status words', () => {
@@ -542,6 +556,7 @@ describe('shop status words', () => {
     ['Livrée', 'delivered'],
     ['Delivered', 'delivered'],
     ['Colis reçu', 'delivered'],
+    ['Reçue', 'delivered'],
     ['Terminée', 'done'],
     ['Annulée', 'cancelled'],
     ['Remboursée', 'cancelled'],

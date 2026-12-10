@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {decodeEntities} from '../_lib/entities.ts';
+import {decodeEntities} from '../_lib/entities.js';
 
 describe('decodeEntities', () => {
   it('decodes numbered and named entities, and text encoded twice', () => {
