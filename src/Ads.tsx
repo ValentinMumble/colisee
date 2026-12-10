@@ -13,7 +13,7 @@ type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
 
 const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   offline: 'No connection. These are your ads from your last visit.',
-  'signed-out': 'This browser is not signed in. Paste your Colisée key in Setup.',
+  'signed-out': 'This browser is not signed in.',
   failed: "Couldn't load your ads. These are the ones from your last visit.",
   unsaved: "Couldn't save that. Try again in a moment.",
 };
@@ -253,17 +253,20 @@ const Totals = ({items}: {items: Item[]}) => {
   const asked = open.reduce((total, item) => total + (priceOf(item) ?? 0), 0);
   const ads = open.reduce((total, item) => total + item.ads.filter(ad => ad.open).length, 0);
 
+  // Laid out like the orders' totals (orders.css), with no bar: the amount in bold, how many beside it in grey.
   return (
-    <>
-      <span className="balance" title={`What your items on sale ask for in all, on ${ads} ads`}>
-        <Amount cents={asked} whole />
-      </span>
-      <span className="caption">
+    <span className="split" title={`What your items on sale ask for in all, on ${ads} ads`}>
+      <span className="ends asking">
         <span>
-          {open.length} {1 === open.length ? 'item' : 'items'} on sale
+          <b>
+            <Amount cents={asked} whole />
+          </b>{' '}
+          <span className="count">
+            {open.length} {1 === open.length ? 'item' : 'items'} on sale
+          </span>
         </span>
       </span>
-    </>
+    </span>
   );
 };
 
@@ -335,7 +338,17 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   };
 
   if (null === ads) return null;
-  const notice = problem && <p className={`notice ${problem}`}>{PROBLEMS[problem]}</p>;
+  const notice = problem && (
+    <p className={`notice ${problem}`}>
+      {PROBLEMS[problem]}
+      {'signed-out' === problem && (
+        <>
+          {' '}
+          <a href="/setup">Paste your Colisée key in Setup</a>
+        </>
+      )}
+    </p>
+  );
   if (0 === ads.length) {
     return (
       <>

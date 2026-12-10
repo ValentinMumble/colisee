@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {type Order, type Side, type Site, type Stage, type Step} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
 import {authHeaders} from './owner.ts';
-import {markLoaded, useRefresh} from './refresh.ts';
+import {markLoaded, refreshNow, useRefresh} from './refresh.ts';
 import './orders.css';
 
 type Filter = 'all' | Side;
@@ -229,7 +229,10 @@ const Sources = ({order}: {order: Order}) => {
   );
 };
 
-/** Copies the tracking number: Parcel, for one, offers to add a delivery for a number just copied when it opens. */
+/**
+ * The tracking number, which copies itself when tapped: Parcel, for one, offers to add a delivery for a number just
+ * copied when it opens.
+ */
 const CopyNumber = ({number}: {number: string}) => {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -243,8 +246,13 @@ const CopyNumber = ({number}: {number: string}) => {
   };
 
   return (
-    <button type="button" onClick={copy}>
-      {copied ? 'Copied' : 'Copy number'}
+    <button type="button" className="number" onClick={copy} title="Copy the tracking number">
+      {copied ? 'Copied' : number}
+      {!copied && (
+        <svg className="copy" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M4 4h6v6H4zM2 8V2h6" />
+        </svg>
+      )}
     </button>
   );
 };
@@ -268,6 +276,10 @@ const rowId = (key: string) => `order-${key}`;
 const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & Selection) => {
   const isSelected = order.key === selected;
   const note = noteOf(order);
+  // The timeline, newest first, less its newest step when that only says again what the line under the title says.
+  const steps = [...stepsOf(order)].reverse();
+  const [newest] = steps;
+  if (newest && newest.label === stageLabel(order) && (newest.detail ?? '') === (note ?? '')) steps.shift();
 
   return (
     <details
@@ -303,8 +315,9 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
               </span>
             )}
           </span>
+          {/* The disc on the photo names Vinted, Leboncoin, eBay and Amazon; a shop's initial is not enough. */}
           <span className="who">
-            <SiteName order={order} />
+            {order.shop && <SiteName order={order} />}
             {withWhom(order)}
           </span>
           <span className="state">
@@ -314,10 +327,10 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
           {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
         </span>
       </summary>
-      {0 < stepsOf(order).length && (
+      {0 < steps.length && (
         <ol className="timeline">
           {/* Newest first, where the parcel is now under the title; the day once, on the first step of each day. */}
-          {[...stepsOf(order)].reverse().map((step, index, steps) => (
+          {steps.map((step, index) => (
             <li
               key={`${step.at} ${step.label}`}
               className={`from-${step.scan ? (order.scansFrom ?? 'extension') : 'site'}`}
@@ -337,9 +350,10 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
       {(order.carrier || order.trackingNumber) && (
         <p className="parcel">
           {order.carrier && <span>{order.carrier}</span>}
-          {order.trackingNumber && <span className="number">{order.trackingNumber}</span>}
+          {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
         </p>
       )}
+      {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
       <p className="links">
         {order.trackingUrl && (
           <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
@@ -347,7 +361,12 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
             <Away />
           </a>
         )}
-        {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
+        {(order.conversationUrl ?? order.url) && (
+          <a href={order.conversationUrl ?? order.url} {...outside}>
+            Open on {siteName(order)}
+            <Away />
+          </a>
+        )}
         {onFollow && isFollowable(order) && (
           <button type="button" onClick={() => onFollow(order.key, !order.followed)}>
             {order.followed ? 'Stop following' : 'Follow on 17TRACK'}
@@ -357,12 +376,6 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow}: {order: Order} & S
           <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
             Not sold
           </button>
-        )}
-        {(order.conversationUrl ?? order.url) && (
-          <a href={order.conversationUrl ?? order.url} {...outside}>
-            Open on {siteName(order)}
-            <Away />
-          </a>
         )}
       </p>
     </details>
@@ -393,8 +406,9 @@ const totalsOf = (orders: Order[], side: Side) => {
 };
 
 /**
- * The totals, in the title bar, poster style: the balance in big type, and under it what you sold and bought (how many,
- * for how much in euros). Each one's tooltip says it in full, with the count per site and any amount with no euro rate.
+ * The totals, in the title bar: a thin bar split between what you sold and bought, in proportion, with each amount at
+ * its end and how many beside it (↑118, ↓574). The balance is in the tooltip; each amount's tooltip says it in full,
+ * with the count per site and any amount with no euro rate.
  */
 const Totals = ({orders}: {orders: Order[]}) => {
   const sold = totalsOf(orders, 'sale');
@@ -404,26 +418,38 @@ const Totals = ({orders}: {orders: Order[]}) => {
     const sites = totals.sites.map(entry => `${SITES[entry.site].name} ${entry.count}`).join(', ');
     const apart = totals.apart ? `, and ${totals.apart}` : '';
 
+    const amount = (
+      <b>
+        <Amount cents={totals.euros} whole />
+      </b>
+    );
+    // An arrow before each count (up for sold, down for bought), so "↓9 252 €" never reads as 9,252 €; the tooltip
+    // says it in words.
+    const count = (
+      <span className="count">
+        {'sale' === side ? '↑' : '↓'}
+        {totals.count}
+      </span>
+    );
+
     return (
       <span className={side} title={`${label} ${totals.count} for ${rounded(totals.euros)}${apart} (${sites})`}>
-        {label} {totals.count}{' '}
-        <b>
-          <Amount cents={totals.euros} whole />
-        </b>
+        {'sale' === side ? amount : count} {'sale' === side ? count : amount}
       </span>
     );
   };
 
   return (
-    <>
-      <span className={`balance ${0 <= balance ? 'up' : 'down'}`} title="Balance: sales minus purchases">
-        <Amount cents={balance} sign={0 <= balance ? '+' : '−'} whole />
+    <span className="split" title={`Balance: ${0 <= balance ? '+' : '−'}${rounded(Math.abs(balance))}`}>
+      <span className="bar" aria-hidden="true">
+        <i className="sale" style={{flexGrow: sold.euros}} />
+        <i className="purchase" style={{flexGrow: bought.euros}} />
       </span>
-      <span className="caption">
+      <span className="ends">
         {total('Sold', sold, 'sale')}
         {total('Bought', bought, 'purchase')}
       </span>
-    </>
+    </span>
   );
 };
 
@@ -604,7 +630,7 @@ type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
 
 const PROBLEMS: Record<Exclude<Problem, null>, string> = {
   offline: 'No connection. These are your orders from your last visit.',
-  'signed-out': 'This browser is not signed in. Paste your Colisée key in Setup.',
+  'signed-out': 'This browser is not signed in.',
   failed: "Couldn't load your orders. These are the ones from your last visit.",
   unsaved: "Couldn't save that. Try again in a moment.",
 };
@@ -636,9 +662,9 @@ const isFollowable = (order: Order) =>
 
 /**
  * Has the server read the purchases you follow from 17TRACK, after starting or stopping to follow one if asked; says
- * how it went, in a few words.
+ * what went wrong, in a few words, or nothing when it went fine.
  */
-const refreshTracking = async (follow?: {key: string; follow: boolean}): Promise<string> => {
+const refreshTracking = async (follow?: {key: string; follow: boolean}): Promise<string | undefined> => {
   try {
     const headers = new Headers(authHeaders());
     headers.set('content-type', 'application/json');
@@ -646,9 +672,7 @@ const refreshTracking = async (follow?: {key: string; follow: boolean}): Promise
     const answer: {parcels?: number; updated?: number; error?: string} = await response.json();
     if (!response.ok) return answer.error ?? `Couldn't refresh the tracking (${response.status})`;
 
-    return 0 === answer.parcels
-      ? 'No purchase followed on its way'
-      : `Read ${answer.updated} of ${answer.parcels} purchases followed`;
+    return undefined;
   } catch {
     return navigator.onLine ? "Couldn't refresh the tracking" : 'No connection';
   }
@@ -749,7 +773,17 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
   };
 
   if (null === orders) return null;
-  const notice = problem && <p className={`notice ${problem}`}>{PROBLEMS[problem]}</p>;
+  const notice = problem && (
+    <p className={`notice ${problem}`}>
+      {PROBLEMS[problem]}
+      {'signed-out' === problem && (
+        <>
+          {' '}
+          <a href="/setup">Paste your Colisée key in Setup</a>
+        </>
+      )}
+    </p>
+  );
   if (0 === orders.length) {
     return (
       <>
@@ -807,14 +841,20 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
             </select>
           </label>
         </div>
-        {'signed-out' !== problem && (refreshed || orders.some(order => order.followed && isFollowable(order))) && (
-          <div className="refresh">
-            {refreshed && !refreshing && <span className="refreshed">{refreshed}</span>}
-            <button type="button" onClick={() => void refresh()} disabled={refreshing}>
-              {refreshing ? 'Refreshing…' : 'Refresh tracking'}
-            </button>
-          </div>
-        )}
+        {/* The lists come again by themselves (opening, coming back, a pull); this asks for them now. */}
+        <button
+          type="button"
+          className="reload"
+          onClick={() => void refreshNow()}
+          disabled={refreshing}
+          title="Refresh the orders and the tracking"
+          aria-label="Refresh"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" />
+          </svg>
+        </button>
+        {refreshed && 'signed-out' !== problem && <span className="refreshed">{refreshed}</span>}
       </div>
       <Section
         title="Open"

@@ -67,16 +67,6 @@ const TABS: {id: Tab; label: string; icon: ReactNode}[] = [
       </>,
     ),
   },
-  {
-    id: 'setup',
-    label: 'Setup',
-    icon: icon(
-      <>
-        <path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z" />
-        <path d="M12 17v4" />
-      </>,
-    ),
-  },
 ];
 
 /** The last of All, Sales, Purchases and Ads you picked, opened again when Colisée opens at `/`. */
@@ -243,8 +233,9 @@ export function App() {
         )}
         {'setup' === tab && <Setup />}
       </main>
+      {/* Setup is not in the dock: it is at /setup, and the "not signed in" notice links to it. */}
       <nav
-        className="dock"
+        className={index < 0 ? 'dock no-tab' : 'dock'}
         aria-label="Views"
         style={{['--count' as string]: TABS.length, ['--index' as string]: index}}
       >

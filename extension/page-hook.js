@@ -5,7 +5,8 @@
 // order and tab; on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory);
 // after you take an ad down on Leboncoin or Vinted, your list of ads, as its page would load it (see readAdsAgain); and
 // on any Vinted or Leboncoin page, every 15 minutes at most, your open orders there, each as its own page would load
-// it, so you need not open them one by one (see sweep).
+// it, so you need not open them one by one (see sweep). It also hands background.js the headers the page sends to
+// those sites' servers, which its own reads every 30 minutes send too (see noteHeaders).
 //
 // It also notes every data call the page makes (from the browser's own timing list), so relay.js can tell when a call
 // went past the copy: the notice then says "couldn't read".
@@ -242,11 +243,20 @@
 
   const headersOf = (input, init) => new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
 
-  /** The last headers the page sent to each of the sites' servers with a GET, which Colisée's own calls send too. */
+  /**
+   * The last headers the page sent to each of the sites' servers with a GET, which Colisée's own calls send too: here,
+   * and (handed to background.js through relay.js when they change) in the extension's reads with no page open.
+   */
   const sentHeaders = new Map();
+  const handedHeaders = new Map();
   const noteHeaders = (url, method, headers) => {
     const {hostname} = addressOf(url);
-    if ('GET' === method && DATA_HOSTS.includes(hostname)) sentHeaders.set(hostname, headers);
+    if ('GET' !== method || !DATA_HOSTS.includes(hostname)) return;
+    sentHeaders.set(hostname, headers);
+    const kept = JSON.stringify(Object.fromEntries(headers));
+    if (handedHeaders.get(hostname) === kept) return;
+    handedHeaders.set(hostname, kept);
+    post({kind: 'headers', url: location.href, host: hostname, headers: kept});
   };
 
   /** Leboncoin's "Mes annonces" list, api.leboncoin.fr/api/dashboard/v1/search (a POST saying which ads it wants). */

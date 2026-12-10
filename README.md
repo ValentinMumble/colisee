@@ -8,7 +8,7 @@ None of the sites has an API for private sellers, so a Chrome extension reads wh
 order shows on its site, plus the carrier's scans: from the carrier's Track page when you open it from the order with
 the extension, and for a purchase on its way you choose to "Follow on 17TRACK", from
 [17TRACK](https://api.17track.net) (Mondial Relay, Vinted Go, Chronopost, Orange Connex and most others), read when
-the app opens or on "Refresh tracking", on the phone too. Following one registers its number with 17TRACK (the
+the app opens, on a pull or the refresh button, on the phone too. Following one registers its number with 17TRACK (the
 account's 200 free numbers are a one-off).
 
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
@@ -53,6 +53,8 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 - On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
   shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation.
+  In Chrome it also does so every 30 minutes with no page open, sending the headers those sites' pages last sent
+  (kept in the extension's storage); the sites may refuse such calls, and the popup's log then says so.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go, Orange Connex). Where the site and the carrier tell the same moment, the
@@ -71,12 +73,12 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 ## Orders
 
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
-(IndexedDB) for offline use: totals sold, bought and the balance in euros (in the title bar, beside the name), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its site, where it
-stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in red
+(IndexedDB) for offline use: totals sold and bought in euros (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
+stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
 for a purchase); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when the scans
-were read), its carrier and tracking number, a Track ↗ link and a button that copies the number
-(Parcel offers to add a number just copied), and the address names the open order (`/ebay/12-34567-89012`). Coming back
+were read), then one line with the carrier and the tracking number in monospace (tap to copy it: Parcel offers to add a number
+just copied), then Track ↗ and Open on <site> ↗, and the address names the open order (`/ebay/12-34567-89012`). Coming back
 to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling down at the top of the home-screen app.
 The look is a Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a
 bar down each order in its stage's colour, with four dashes for where the parcel is.

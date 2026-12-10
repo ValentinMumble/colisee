@@ -9,7 +9,6 @@
   --muted: #8c8c88;
   --line: rgba(255, 255, 255, 0.16);
   --rule: #f4f4f2;
-  --accent: #ff5a1f;
   --system: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --text: 'Inter Tight Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --dock-height: 62px;
@@ -133,13 +132,15 @@ code {
   letter-spacing: -0.03em;
 }
 
-/* The totals: the balance in big type, what you sold and bought under it. */
+/* The totals: what you sold and bought, as a split bar, in the room beside the name. */
 .topbar .totals {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   min-width: 0;
   margin-left: auto;
+  padding-left: clamp(16px, 6vw, 48px);
 }
 
 .topbar .totals:empty {
@@ -289,6 +290,11 @@ code {
   transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* On Setup, which has no tab: no lens. */
+.dock.no-tab .dock-lens {
+  opacity: 0;
+}
+
 .dock-tab {
   position: relative;
   flex: 1;
@@ -300,7 +306,7 @@ code {
   border: 0;
   border-radius: 999px;
   background: none;
-  color: var(--ink);
+  color: var(--muted);
   font-family: var(--system);
   font-size: 10px;
   font-weight: 600;
@@ -313,8 +319,9 @@ code {
   transform: scale(0.95);
 }
 
+/* No colour in the dock (orange is for purchases): the other tabs in grey, the chosen one in white on the lens. */
 .dock-tab[aria-current='page'] {
-  color: var(--accent);
+  color: var(--ink);
 }
 
 @media (prefers-reduced-transparency: reduce) {

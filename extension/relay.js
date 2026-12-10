@@ -182,6 +182,13 @@
       if (TOP) void askSweep();
       return;
     }
+    if ('headers' === kind) {
+      const {host, headers} = event.data;
+      if ('string' === typeof host && 'string' === typeof headers && headers.length < 8000) {
+        void tell({type: 'headers', host, headers});
+      }
+      return;
+    }
     if (!['api', 'page'].includes(kind) || 'string' !== typeof body) return;
     if (TOP) notice.handled(url);
     const asked = 'string' === typeof request && request.length < 20000 ? {request} : {};

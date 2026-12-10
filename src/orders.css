@@ -1,7 +1,7 @@
-/* Orders, as a Swiss poster: the balance in big type (in the title bar), a filter, then sections under big headings
+/* Orders, as a Swiss poster: what you sold and bought (in the title bar), a filter, then sections under big headings
    and a heavy white rule, one order per row between thin rules. Each order has a thick bar down its left edge in its
    stage's colour: orange to send, blue on its way, yellow at a pick-up point, green delivered, grey done, red
-   cancelled. Then the photo, the title, the site in small capitals and who, where it stands (in the same colour), and
+   cancelled. Then the photo, the title, who (and the shop, which the disc on the photo cannot name), where it stands (in the same colour), and
    the price in big bold type with its currency sign set small; an open order also has its four dashes, filled up to
    its step. Finished orders get smaller rows with grey photos. */
 :root {
@@ -15,8 +15,9 @@
   --done: #3a3a38;
   --cancelled: #ff2d2d;
   --unread: #5c5c58;
-  --money-in: #8cc4a0;
-  --money-out: #e0928a;
+  --money-in: #2ee27a;
+  /* Purchases in plain white (with their minus sign): green is the only money colour, and no stage colour repeats. */
+  --money-out: var(--ink);
 }
 
 @media (max-width: 480px) {
@@ -69,6 +70,11 @@
   --tone: var(--unread);
 }
 
+.notice a {
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .notice {
   margin: 0 0 20px;
   padding: 10px 14px;
@@ -79,50 +85,91 @@
   padding-left: calc(var(--bar) + 12px);
 }
 
-/* The balance, in big type, green when you made money and red when you spent more, and under it what you sold (in
-   green) and bought (in red). */
-.totals .balance {
-  font-size: 36px;
-  font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 1;
-  white-space: nowrap;
+/* What you sold and bought: a thin bar split in proportion (green, a 2px gap, red), and under it each amount in bold
+   at its own end, how many beside it in grey. */
+/* At least 260px, wider when the amounts need it, never past the title bar's own margin. */
+.totals .split {
+  display: grid;
+  gap: 5px;
+  width: max-content;
+  min-width: min(260px, 100%);
+  max-width: 100%;
 }
 
-.totals .caption {
+.totals .bar {
   display: flex;
+  gap: 2px;
+  height: 3px;
+}
+
+.totals .bar i {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.totals .bar .sale {
+  background: var(--money-in);
+}
+
+.totals .bar .purchase {
+  background: var(--money-out);
+}
+
+.totals .ends {
+  display: flex;
+  justify-content: space-between;
   gap: 12px;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--muted);
+  font-size: 16px;
   white-space: nowrap;
 }
 
-.totals .balance.up,
-.totals .sale b {
+.totals .ends b {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.totals .ends .count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The Ads tab's: one amount, on the right. */
+.totals .ends.asking {
+  justify-content: flex-end;
+}
+
+.totals .ends .sale b {
   color: var(--money-in);
 }
 
-.totals .balance.down,
-.totals .purchase b {
+.totals .ends .purchase b {
   color: var(--money-out);
 }
 
-.totals .caption b {
-  font-weight: 700;
-}
-
-/* On a phone: a smaller balance, and Bought drops under Sold when the line does not fit beside the name. */
+/* On a phone: the bar takes the room beside the name, with smaller amounts; on a very narrow one the purchases go
+   under the sales, on the right. */
 @media (max-width: 560px) {
-  .totals .balance {
-    font-size: 24px;
+  .totals .split {
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    max-width: 200px;
   }
 
-  .totals .caption {
+  .totals .ends {
+    font-size: 13px;
+  }
+
+  .totals .ends {
     flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 1px 8px;
-    margin-top: 3px;
+    gap: 0 10px;
+  }
+
+  .totals .ends .purchase {
+    margin-left: auto;
+  }
+
+  .totals .ends .count {
     font-size: 11px;
   }
 }
@@ -131,9 +178,42 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 28px;
+}
+
+/* The sites menu, the sort menu and the refresh button: one row of the same squares, 36px high, thin grey border,
+   bold label, the menus with the same grey chevron. */
+.picker-button,
+.sort select,
+.reload {
+  height: 36px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background-color: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.picker-button,
+.sort select {
+  padding: 0 30px 0 12px;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238c8c88' stroke-width='1.6'/%3E%3C/svg%3E")
+    no-repeat right 11px center / 10px 6px;
+  appearance: none;
+}
+
+.sort select option {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+:is(.picker-button, .sort select, .reload):hover {
+  border-color: var(--muted);
 }
 
 .sort {
@@ -147,7 +227,7 @@
 /* The site and sort menus, side by side. */
 .pickers {
   display: flex;
-  gap: 12px;
+  gap: 8px;
 }
 
 @media (max-width: 560px) {
@@ -166,44 +246,55 @@
   }
 }
 
-.refresh {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.refresh button {
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-  background: var(--page);
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 5px 8px;
-  cursor: pointer;
-}
-
-.refresh button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.refreshed {
-  font-size: 13px;
+/* A square with a turning arrow, after the menus: the lists again now. */
+.reload {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  padding: 0;
   color: var(--muted);
 }
 
-.sort select {
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
+.reload svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: square;
+}
+
+.reload:hover {
   color: var(--ink);
-  background: var(--page);
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 5px 8px;
-  cursor: pointer;
+}
+
+/* The arrow turns while the lists load. */
+.is-refreshing .reload svg {
+  animation: turning 0.9s linear infinite;
+}
+
+@keyframes turning {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-refreshing .reload svg {
+    animation: none;
+  }
+}
+
+.reload:disabled,
+.is-refreshing .reload {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* What went wrong with the tracking, or that 17TRACK is still fetching a number. */
+.refreshed {
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .section + .section {
@@ -291,23 +382,6 @@
   gap: 8px;
 }
 
-.picker-button {
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 5px 8px;
-  cursor: pointer;
-}
-
-.picker-button::after {
-  content: ' ▾';
-  color: var(--muted);
-}
-
 .picker-menu {
   position: absolute;
   top: calc(100% + 4px);
@@ -390,6 +464,8 @@
   display: block;
 }
 
+/* Photos are squircles, as app icons: a true superellipse where the browser draws one (corner-shape), else rounded
+   corners close to it. */
 .order img,
 .order .no-photo {
   display: block;
@@ -397,6 +473,15 @@
   height: var(--photo);
   object-fit: cover;
   background: var(--surface);
+  border-radius: 23%;
+}
+
+@supports (corner-shape: squircle) {
+  .order img,
+  .order .no-photo {
+    border-radius: 42%;
+    corner-shape: squircle;
+  }
 }
 
 /* A site's initial on a disc of its colour: on a photo's corner, and in the sites menu. */
@@ -749,10 +834,11 @@
   color: var(--muted);
 }
 
-/* The carrier and its tracking number, over a thin rule, then the buttons. */
+/* One line over a thin rule: the carrier and its number (tap to copy). */
 .order .parcel {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 2px 12px;
   margin: 14px var(--row-x) 0 var(--detail-x);
   padding-top: 10px;
@@ -761,53 +847,55 @@
   color: var(--muted);
 }
 
+/* The number in the system's monospace (none to download), so its digits and letters line up as on the label. */
 .order .parcel .number {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
+  padding: 0;
+  font: inherit;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  letter-spacing: 0;
   color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: copy;
 }
 
-/* Tracking, copying the number and the site, as square buttons in a row. */
+.order .parcel .copy {
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 0.4em;
+  vertical-align: -0.05em;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+}
+
+/* Then plain words in a row: Track and the site's page, then following on 17TRACK or "Not sold" in grey. */
 .order .links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
-  margin: 10px 0 0;
-  padding: 0 var(--row-x) 16px var(--detail-x);
+  gap: 0 22px;
+  margin: 4px 0 0;
+  padding: 0 var(--row-x) 10px var(--detail-x);
   font-size: 13px;
 }
 
 .order .links a,
 .order .links button {
-  padding: 6px 11px;
+  padding: 8px 0;
   font: inherit;
   font-weight: 700;
   color: var(--ink);
-  text-align: center;
   text-decoration: none;
   background: none;
-  border: 1px solid var(--ink);
+  border: 0;
   border-radius: 0;
   cursor: pointer;
 }
 
-/* On a phone the buttons fill the width, two by two, and the site's own (the last) takes a row of its own when it is
-   left alone. */
-@media (max-width: 480px) {
-  .order .links {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .order .links a,
-  .order .links button {
-    padding: 11px 8px;
-  }
-
-  .order .links > :last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
+.order .links button {
+  color: var(--muted);
 }
 
 .away {
@@ -819,11 +907,6 @@
   stroke: currentColor;
   stroke-width: 2.2;
   stroke-linecap: square;
-}
-
-.order .links a:last-child {
-  color: var(--page);
-  background: var(--ink);
 }
 
 /* Finished orders: smaller rows, grey photos, so what is still moving stands out. */

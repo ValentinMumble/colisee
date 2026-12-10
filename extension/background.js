@@ -194,6 +194,7 @@ const forward = async ({tabId, capture}) => {
     else if (0 < (answer.added ?? 0)) await showFresh(answer.added);
     else await showState();
   }
+  if (!tabId) return;
   try {
     await chrome.tabs.sendMessage(tabId, {type: 'read', url: capture.url, label, state}, {frameId: 0});
   } catch {
@@ -242,20 +243,130 @@ const openOrders = async site => {
   return ownerKey ? ask(LIVE_URL, ownerKey) : null;
 };
 
+/** The servers each site's pages load your orders from, and whose headers a page hands over. */
+const READ_HOSTS = {vinted: ['api.vinted.fr', 'core.vinted.fr'], leboncoin: ['api.leboncoin.fr']};
+
+/** Takes a site's turn to read its open orders again, if it is time: a page's sweep and the background read share it. */
+const takeTurn = async site => {
+  const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
+  if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return null;
+  // Taken at once, so two tabs opening together do not both read.
+  await chrome.storage.local.set({sweptAt: {...sweptAt, [site]: Date.now()}}).catch(() => {});
+  const ids = await openOrders(site);
+  if (!ids) await chrome.storage.local.set({sweptAt}).catch(() => {});
+
+  return ids;
+};
+
+/**
+ * A Vinted or Leboncoin page hands over the headers it sends to its servers (page-hook.js's noteHeaders), kept in the
+ * extension's storage on this Mac for the background read. They can hold your sign-in to that site, so they go nowhere
+ * else, and only from that site's own pages.
+ */
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if ('headers' !== message?.type || !sender.tab?.url) return false;
+  const hosts = READ_HOSTS[siteOf(sender.tab.url)] ?? [];
+  if (!hosts.includes(message.host)) return false;
+  void (async () => {
+    try {
+      const headers = JSON.parse(message.headers);
+      if (!headers || 'object' !== typeof headers || Object.values(headers).some(value => 'string' !== typeof value))
+        return;
+      const {siteHeaders = {}} = await chrome.storage.local.get('siteHeaders');
+      await chrome.storage.local.set({siteHeaders: {...siteHeaders, [message.host]: headers}});
+    } catch {
+      // Not headers, or storage full: the next page call tries again.
+    }
+  })();
+
+  return false;
+});
+
+/** Between two of the background read's calls, about the pace you would click. */
+const READ_PAUSE = 1500;
+const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+/** The lists of your orders on a site, which bring in the ones started since. */
+const orderLists = site =>
+  'vinted' === site
+    ? ['https://api.vinted.fr/messaging/main/inbox']
+    : ['seller', 'buyer'].map(
+        side =>
+          `https://api.leboncoin.fr/api/consumergoods/proxy/v3/pages/transactions?created_at%5Blt%5D=${encodeURIComponent(
+            new Date().toISOString(),
+          )}&limit=25&user_kind=${side}`,
+      );
+
+/**
+ * Your open orders on a site, read with no page open: the same calls page-hook.js's sweep makes from a page, sent from
+ * here with your cookies for that site and the headers its pages last sent. The site may refuse them (it sees they do
+ * not come from its pages, or the sign-in in those headers has expired): the read then stops at the first refusal and
+ * says so in the popup's log, and the next visit to the site brings fresh headers.
+ */
+const readInBackground = async site => {
+  const ids = await takeTurn(site);
+  if (!ids) return;
+  const {siteHeaders = {}} = await chrome.storage.local.get('siteHeaders');
+  const read = async url => {
+    const response = await fetch(url, {credentials: 'include', headers: siteHeaders[new URL(url).hostname] ?? {}});
+    const body = await response.text();
+    await pause(READ_PAUSE);
+    if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) {
+      await remember({site, url, label: `Background read refused (${response.status})`, state: 'unsaved'});
+      throw new Error(`${site} refused ${response.status}`);
+    }
+    await queue(() => forward({tabId: null, capture: {site, kind: 'api', url, status: response.status, body}}));
+
+    return body;
+  };
+  const json = text => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+  try {
+    for (const list of orderLists(site)) await read(list);
+    for (const id of ids) {
+      if ('leboncoin' === site) {
+        await read(`https://api.leboncoin.fr/api/consumergoods/proxy/v2/pages/transactions/${id}`);
+        continue;
+      }
+      const conversation = json(await read(`https://api.vinted.fr/messaging/main/conversations/${id}`));
+      const order = conversation?.data?.order_id ?? conversation?.data?.escrow_order_id;
+      if (!/^\d+$/.test(String(order ?? ''))) continue;
+      const shipment = json(await read(`https://core.vinted.fr/api/v2/escrow_orders/${order}/shipment`));
+      const status = Number(shipment?.status);
+      if (300 <= status && status < 500) {
+        await read(`https://core.vinted.fr/api/v2/transactions/${order}/shipment/journey_summary`);
+      }
+    }
+  } catch (error) {
+    console.warn('Colisée background read stopped', error);
+  }
+};
+
+/** Every 30 minutes while the browser runs: Vinted, then Leboncoin. */
+const READ_ALARM = 'read-open-orders';
+const keepReading = async () => {
+  if (!chrome.alarms) return;
+  // Made again only when missing: making it again on every wake would push it back each time.
+  if (!(await chrome.alarms.get(READ_ALARM))) await chrome.alarms.create(READ_ALARM, {periodInMinutes: 30});
+};
+chrome.alarms?.onAlarm.addListener(async alarm => {
+  if (READ_ALARM !== alarm.name) return;
+  await readInBackground('vinted');
+  await readInBackground('leboncoin');
+});
+void keepReading();
+
 /** A Vinted or Leboncoin page asks whether to read your open orders there again: yes, with their ids, when it is time. */
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if ('sweep' !== message?.type || !sender.tab?.url) return false;
   const site = siteOf(sender.tab.url);
   if ('vinted' !== site && 'leboncoin' !== site) return false;
-  void (async () => {
-    const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
-    if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return reply({ids: null});
-    // Taken at once, so two tabs opening together do not both read.
-    await chrome.storage.local.set({sweptAt: {...sweptAt, [site]: Date.now()}}).catch(() => {});
-    const ids = await openOrders(site);
-    if (!ids) await chrome.storage.local.set({sweptAt}).catch(() => {});
-    reply({ids});
-  })();
+  void (async () => reply({ids: await takeTurn(site)}))();
 
   return true;
 });
