@@ -68,8 +68,9 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   shipment, tracking, and the label of a sale to send; Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
   their pages also reads your ads (at most every 5 minutes): Vinted's profile page, Leboncoin's "Mes annonces" call
   (kept from the last visit to that page).
-  In Chrome it also does so every 30 minutes with no page open, sending the headers those sites' pages last sent
-  (kept in the extension's storage); the sites may refuse such calls, and the popup's log then says so.
+  In Chrome and Safari it also does so every 30 minutes with no page open, sending the headers those sites' pages last
+  sent (kept in the extension's storage); the sites may refuse such calls, and the popup's log then says so. Leboncoin
+  answers them; Vinted refuses them (403), so its open orders update when you open one of its pages.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, Orange Connex). Where the site and the carrier tell the same moment, the
@@ -121,9 +122,10 @@ year's sales and purchases as bars, each site's, your resales (things you bought
 a short resale ad matching the start of a shop's long name, or the same model code ("Bf 109", "BF109") opening
 the shop's name and followed by its specs, bought before, Vinted's "Lot 2 articles" bundles left
 out; what each made or lost, fees and postage left out; a tap
-opens the sale), To check (pairs Colisée is unsure of: three shared words or more, a spelling aside, never two
-different model numbers; "Same item" counts one in Resales, "Not the same" never pairs those two again; Redis
-`colisee:pairs`, POST `/api/orders` `{key, pair, same}`), and the average and biggest sale and purchase. Ignored and
+opens the sale), To check (first while it has pairs, with a yellow "n to check" tag under the title bar's totals:
+pairs Colisée is unsure of, three shared words or more, a spelling aside, never two different model numbers; "Same
+item" counts one in Resales, "Not the same" never pairs those two again; Redis `colisee:pairs`, POST `/api/orders`
+`{key, pair, same}`), and the average and biggest sale and purchase. Ignored and
 cancelled orders count nowhere.
 
 Coming back

@@ -363,16 +363,19 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
   }
   const paired = [...new Set(flipsOf(counted, eurosOf).values())];
   const flips = paired.filter(flip => flip.sure);
+  const unsure = paired.filter(flip => !flip.sure);
 
   return (
     <>
-      {totals && createPortal(<Totals orders={orders.filter(order => !order.ignored)} />, totals)}
+      {totals &&
+        createPortal(<Totals orders={orders.filter(order => !order.ignored)} toCheck={unsure.length} />, totals)}
+      {/* First while it has pairs: the tag under the totals brings you here. */}
+      <ProblemNotice problem={problem} what="orders" />
+      <ToCheck flips={unsure} onAnswer={answer} />
       <Balance sales={sales} purchases={purchases} />
       <ByYear sales={sales} purchases={purchases} />
       <BySite sales={sales} purchases={purchases} />
       <Resales flips={flips} onOpen={onOpen} />
-      <ProblemNotice problem={problem} what="orders" />
-      <ToCheck flips={paired.filter(flip => !flip.sure)} onAnswer={answer} />
       <InNumbers sales={sales} purchases={purchases} />
     </>
   );

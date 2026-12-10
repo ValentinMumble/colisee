@@ -189,8 +189,10 @@ export function Orders({totals, side, selected, onSelect}: OrdersProps) {
   // sums, flips, To do or the notices.
   const counted = useMemo(() => (orders ?? []).filter(order => !order.ignored), [orders]);
   // Pairing sales with purchases reads every title against hundreds of others: done again only when the orders change,
-  // not each time a row opens. The pairs Colisée is unsure of wait in Stats for your answer.
-  const flips = useMemo(() => new Map([...flipsOf(counted, eurosOf)].filter(([, flip]) => flip.sure)), [counted]);
+  // not each time a row opens. The pairs Colisée is unsure of wait in Stats for your answer (a tag under the totals).
+  const paired = useMemo(() => flipsOf(counted, eurosOf), [counted]);
+  const flips = useMemo(() => new Map([...paired].filter(([, flip]) => flip.sure)), [paired]);
+  const toCheck = useMemo(() => new Set([...paired.values()].filter(flip => !flip.sure)).size, [paired]);
   // The sites with orders on this tab (on Sales, only the sites you sell on), most orders first. A site ticked on
   // another tab that has nothing here does not count.
   const onTab = useMemo(() => (orders ?? []).filter(order => 'all' === side || order.side === side), [orders, side]);
@@ -246,7 +248,7 @@ export function Orders({totals, side, selected, onSelect}: OrdersProps) {
 
   return (
     <>
-      {totals && createPortal(<Totals orders={counted} />, totals)}
+      {totals && createPortal(<Totals orders={counted} toCheck={toCheck} />, totals)}
       <div className="toolbar" ref={toolbar}>
         <div className="pickers">
           <SitePicker options={sitesHere} chosen={chosen} onChange={setSites} />

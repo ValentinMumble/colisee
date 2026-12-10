@@ -144,6 +144,17 @@
   color: var(--muted);
 }
 
+/* Pairs waiting in Stats' To check: a small yellow tag under the totals, on the right. */
+.totals .to-check {
+  justify-self: end;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+  color: var(--page);
+  background: var(--pickup);
+}
+
 /* The Ads tab's: one amount, on the right. */
 .totals .ends.asking {
   justify-content: flex-end;

@@ -8,9 +8,10 @@ import {SITES} from './sites.ts';
 /**
  * The totals, in the title bar: a thin bar split between what you sold and bought, in proportion, with each amount at
  * its end and how many beside it (↑118, ↓574). The balance is in the tooltip; each amount's tooltip says it in full,
- * with the count per site and any amount with no euro rate. Worked out again only when the orders change.
+ * with the count per site and any amount with no euro rate. Under them, a small yellow tag while some pairs wait for
+ * you in Stats' To check (`toCheck`). Worked out again only when the orders change.
  */
-export const Totals = memo(function Totals({orders}: {orders: Order[]}) {
+export const Totals = memo(function Totals({orders, toCheck = 0}: {orders: Order[]; toCheck?: number}) {
   const sold = totalsOf(orders, 'sale');
   const bought = totalsOf(orders, 'purchase');
   const balance = sold.euros - bought.euros;
@@ -49,6 +50,11 @@ export const Totals = memo(function Totals({orders}: {orders: Order[]}) {
         {total('Sold', sold, 'sale')}
         {total('Bought', bought, 'purchase')}
       </span>
+      {0 < toCheck && (
+        <span className="to-check" title={`${toCheck} ${1 === toCheck ? 'pair' : 'pairs'} to check in Stats`}>
+          {toCheck} to check
+        </span>
+      )}
     </span>
   );
 });
