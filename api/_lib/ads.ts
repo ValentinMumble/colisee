@@ -59,7 +59,7 @@ const wholeLeboncoinList = (body: Json, request: unknown, listed: number): boole
 };
 
 /** Leboncoin's "Mes annonces": api.leboncoin.fr/api/dashboard/v1/search, your account's ads with their numbers. */
-const readLeboncoin = (body: Json, request: unknown): AdsPage | undefined => {
+export const readLeboncoin = (body: Json, request: unknown): AdsPage | undefined => {
   if (!Array.isArray(body.ads)) return undefined;
   const ads = body.ads.filter(isObject).flatMap((ad): Ad[] => {
     const id = ad.list_id;
@@ -94,7 +94,7 @@ const readLeboncoin = (body: Json, request: unknown): AdsPage | undefined => {
  * ad, and gives its title and photo when it is yours (`owner_id` is you). Your ads deleted since, gone from "Mes
  * annonces", are found here.
  */
-const readLeboncoinConversations = (body: Json): AdsPage | undefined => {
+export const readLeboncoinConversations = (body: Json): AdsPage | undefined => {
   const me = isObject(body.metadata) ? text(body.metadata.current_user) : undefined;
   if (!me || !Array.isArray(body.conversations)) return undefined;
   const ads = new Map<string, Ad>();
@@ -124,7 +124,7 @@ const readLeboncoinConversations = (body: Json): AdsPage | undefined => {
  * One Leboncoin conversation's page (api.leboncoin.fr/api/messaging-items-api/v3/conversations/<id>): its ad with its
  * price, which the list leaves out. It does not say whose ad it is, so it only fills in a stored ad's price.
  */
-const readLeboncoinConversation = (body: Json): AdsPage | undefined => {
+export const readLeboncoinConversation = (body: Json): AdsPage | undefined => {
   const item = isObject(body.item) ? body.item : {};
   const id = text(item.id);
   const price = count(item.price_cents);
@@ -189,7 +189,7 @@ const vintedMember = (stream: string): string | undefined => {
   return reference ? stream.match(new RegExp(`(?:^|\\n)${reference}:\\{"id":(\\d+)`))?.[1] : undefined;
 };
 
-const readVinted = (url: URL, html: string): AdsPage | undefined => {
+export const readVinted = (url: URL, html: string): AdsPage | undefined => {
   const member = url.pathname.match(/^\/member\/(\d+)/)?.[1];
   const stream = nextStream(html);
   const signedIn = vintedMember(stream);
@@ -232,34 +232,3 @@ const readVinted = (url: URL, html: string): AdsPage | undefined => {
 
   return {site: 'vinted', ads, complete: items.length >= Number(pagination.totalEntries ?? Infinity) || roomLeft};
 };
-
-/** The ads a copied page lists, if it is one of your ads pages. */
-export function readAds({
-  site,
-  url,
-  body,
-  request,
-}: {
-  site: Site;
-  url: string;
-  body: unknown;
-  /** What the page asked for, when the extension sent it (Leboncoin's list of your ads). */
-  request?: unknown;
-}): AdsPage | undefined {
-  const address = new URL(url);
-  const {hostname, pathname} = address;
-  if ('leboncoin' === site && 'api.leboncoin.fr' === hostname && '/api/dashboard/v1/search' === pathname) {
-    return isObject(body) ? readLeboncoin(body, request) : undefined;
-  }
-  if ('leboncoin' === site && 'api.leboncoin.fr' === hostname) {
-    if ('/api/messaging-items-api/v3/conversations' === pathname && isObject(body)) {
-      return readLeboncoinConversations(body);
-    }
-    if (/^\/api\/messaging-items-api\/v3\/conversations\/[^/]+$/.test(pathname) && isObject(body)) {
-      return readLeboncoinConversation(body);
-    }
-  }
-  if ('vinted' === site && 'www.vinted.fr' === hostname && 'string' === typeof body) return readVinted(address, body);
-
-  return undefined;
-}

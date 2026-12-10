@@ -1,5 +1,6 @@
 import {jsonAt, nextStream} from './ads.js';
 import type {Stage, Step} from './orders.js';
+import {textOf} from './parse.js';
 
 /**
  * What a carrier's Track page says about one parcel: its scans, and how far it got. The extension copies the Track page
@@ -33,18 +34,6 @@ export const CARRIER_HOSTS =
 /** A tracking number as carriers write it in links and pages: no spaces, capitals. */
 export const sameNumber = (one: string | undefined, other: string | undefined): boolean =>
   Boolean(one && other && one.replace(/\s+/g, '').toUpperCase() === other.replace(/\s+/g, '').toUpperCase());
-
-const ENTITIES: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' '};
-
-/** Text out of a bit of HTML: tags gone, entities read, spaces collapsed. */
-const textOf = (html: string): string =>
-  html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&([a-z]+);/gi, (entity, name: string) => ENTITIES[name.toLowerCase()] ?? entity)
-    .replace(/\s+/g, ' ')
-    .trim();
 
 /** Chronopost's scan names in English; one not listed stays in French. */
 export const CHRONOPOST_SCANS: [RegExp, string][] = [
@@ -106,7 +95,7 @@ const stageOfScan = (label: string): Scans['stage'] =>
  * whose `tab` is the table of scans: "mercredi 09/12/2026<br>01:04", "CHRONOPOST NETWORKS<br>Colis non connecté",
  * "Lieu : Mörsdorf - DE (depot 0010)".
  */
-const readChronopost = (url: URL, body: unknown): Scans[] => {
+export const readChronopost = (url: URL, body: unknown): Scans[] => {
   const trackingNumber = url.searchParams.get('listeNumerosLT');
   if (!url.pathname.endsWith('/suivi-colis') || !trackingNumber) return [];
   const table = 'object' === typeof body && null !== body ? (body as {tab?: unknown}).tab : undefined;
@@ -152,7 +141,7 @@ type MondialRelayEvent = {Date?: unknown; Libelle?: unknown};
  * Mondial Relay: its Track page loads `/api/tracking?shipment=<n>`, whose `Expedition.Evenements` are the scans
  * ("Colis en cours de traitement sur le site HUB LEMANS"), timed in Paris time with no zone.
  */
-const readMondialRelay = (url: URL, body: unknown): Scans[] => {
+export const readMondialRelay = (url: URL, body: unknown): Scans[] => {
   const shipment = (body as {Expedition?: {Numero?: unknown; Evenements?: unknown}} | null)?.Expedition;
   const trackingNumber = String(shipment?.Numero ?? url.searchParams.get('shipment') ?? '');
   if (!url.pathname.endsWith('/api/tracking') || !trackingNumber || !Array.isArray(shipment?.Evenements)) return [];
@@ -213,7 +202,7 @@ type VintedGoEvent = {message?: unknown; timestamp?: unknown; group?: unknown};
  * Vinted Go: its Track page (`/<lang>/tracking/<n>`) streams its scans as `"trackingEvents":[{message, timestamp:
  * "$D2026-12-08T17:35:03.116Z", group: "shipped"}]` in the Next.js data.
  */
-const readVintedGo = (url: URL, body: unknown): Scans[] => {
+export const readVintedGo = (url: URL, body: unknown): Scans[] => {
   const trackingNumber = url.pathname.match(/\/tracking\/([^/]+)$/)?.[1];
   if (!trackingNumber || 'string' !== typeof body) return [];
   const stream = nextStream(body);
@@ -248,7 +237,7 @@ export const ORANGE_CONNEX_SCANS: [RegExp, string][] = [
  * each number's block lists its scans as "2026/12/09 11:35", "Package Received", "ShenZhen, CN". The page gives no time
  * zone: the times are read as Paris time, the zone the page is drawn in.
  */
-const readOrangeConnex = (url: URL, body: unknown): Scans[] => {
+export const readOrangeConnex = (url: URL, body: unknown): Scans[] => {
   if (!url.pathname.startsWith('/tracking') || 'string' !== typeof body) return [];
 
   return body
@@ -314,7 +303,7 @@ type LaPosteEvent = {code?: unknown; label?: unknown; date?: unknown};
  * La Poste and Colissimo: its Track page loads `/ssu/sun/back/suivi-unifie/<n>`, a list of shipments whose `event`s are
  * the scans, each with a code (DR1, PC1, DI1...), French words and a time with its zone.
  */
-const readLaPoste = (url: URL, body: unknown): Scans[] => {
+export const readLaPoste = (url: URL, body: unknown): Scans[] => {
   if (!url.pathname.includes('/suivi-unifie/') || !Array.isArray(body)) return [];
 
   return body.flatMap((entry): Scans[] => {
@@ -341,27 +330,3 @@ const readLaPoste = (url: URL, body: unknown): Scans[] => {
     return 0 < steps.length ? [{trackingNumber, steps, ...(stage ? {stage} : {})}] : [];
   });
 };
-
-/** The scans one copied Track page holds (each carrier's reader comes from its saved pages, in captures/carrier/). */
-export function readCarrier(url: string, body: unknown): Scans[] {
-  const address = new URL(url);
-  const host = address.hostname;
-  if (!CARRIER_HOSTS.test(host) || undefined === body) return [];
-  const read = /(^|\.)chronopost\.fr$/.test(host)
-    ? readChronopost
-    : /(^|\.)mondialrelay\.(com|fr)$/.test(host)
-      ? readMondialRelay
-      : /(^|\.)vintedgo\.com$/.test(host)
-        ? readVintedGo
-        : /(^|\.)orangeconnex\.com$/.test(host)
-          ? readOrangeConnex
-          : /(^|\.)laposte\.fr$/.test(host)
-            ? readLaPoste
-            : undefined;
-
-  return (read?.(address, body) ?? []).map(scans => {
-    const page = trackPageOf(host, scans.trackingNumber);
-
-    return page ? {...scans, page} : scans;
-  });
-}

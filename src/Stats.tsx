@@ -3,20 +3,12 @@ import {createPortal} from 'react-dom';
 import type {Order, Site} from '../api/_lib/orders.ts';
 import {cached} from './cache.ts';
 import {flipsOf, type Flip} from './items.ts';
-import {
-  Amount,
-  answerOf,
-  counts,
-  day,
-  eurosOf,
-  fetchOrders,
-  KEPT,
-  moneyText,
-  siteName,
-  SITES,
-  Totals,
-  type Answer,
-} from './Orders.tsx';
+import {answerOf, fetchOrders, KEPT, type Answer} from './api.ts';
+import {day, moneyText} from './format.ts';
+import {Amount} from './marks.tsx';
+import {counts, eurosOf} from './order.ts';
+import {siteName, SITES} from './sites.ts';
+import {Totals} from './Totals.tsx';
 import {useRefresh} from './refresh.ts';
 import './stats.css';
 
@@ -66,7 +58,7 @@ const Balance = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
 
 /** The two series' key, once, above the bars. */
 const Key = () => (
-  <p className="key">
+  <p className="legend">
     <span>
       <i className="swatch sale" /> Sold
     </span>
@@ -108,7 +100,7 @@ const ByYear = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
             <span className="bars">
               <span className="bar-line">
                 <span className="track">
-                  <i className="bar sale" style={{width: `${(row.soldEuros / most) * 100}%`}} />
+                  <i className="year-bar sale" style={{width: `${(row.soldEuros / most) * 100}%`}} />
                 </span>
                 <span className="sale">
                   <Amount cents={row.soldEuros} sign="+" whole />
@@ -116,7 +108,7 @@ const ByYear = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
               </span>
               <span className="bar-line">
                 <span className="track">
-                  <i className="bar purchase" style={{width: `${(row.boughtEuros / most) * 100}%`}} />
+                  <i className="year-bar purchase" style={{width: `${(row.boughtEuros / most) * 100}%`}} />
                 </span>
                 <span className="purchase">
                   <Amount cents={row.boughtEuros} sign="−" whole />

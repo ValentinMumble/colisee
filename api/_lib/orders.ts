@@ -1,9 +1,9 @@
-// Turns what the extension saved from Vinted, Leboncoin, eBay and the shops (their readers are in shops.ts) into one
-// list of orders, in English whatever the site's language. Pure: no DOM, no Node, so the dev server and the app can
-// both use it.
+// Turns what the extension saved from Vinted, Leboncoin and eBay (the shops' readers are in shops.ts, and readers.ts
+// says which reader reads which page) into one list of orders, in English whatever the site's language. Pure: no DOM,
+// no Node, so the dev server and the app can both use it.
 
 import {decodeEntities} from './entities.js';
-import {readShop} from './shops.js';
+import {cents, isObject, moneyOf, ONE_DAY, type Json} from './parse.js';
 
 export type Site =
   | 'vinted'
@@ -152,18 +152,6 @@ export const conversationKeys = (match: {itemId?: string; personId?: string; tit
     : []),
 ];
 
-export type Capture = {site: Site; url: string; body: unknown};
-
-type Json = Record<string, any>;
-
-const isObject = (value: unknown): value is Json => 'object' === typeof value && null !== value;
-
-const cents = (amount: unknown): number | undefined => {
-  const value = 'string' === typeof amount ? Number(amount) : amount;
-
-  return 'number' === typeof value && Number.isFinite(value) ? Math.round(value * 100) : undefined;
-};
-
 const plainText = (html: unknown): string | undefined => {
   if ('string' !== typeof html) return undefined;
   const text = html
@@ -259,7 +247,7 @@ const vintedDetailOf = (message: Json): string | undefined => {
 const vintedUrl = (conversationId: string) => `https://www.vinted.fr/inbox/${conversationId}`;
 
 /** The inbox: one line per order, with its item and the other person, but not where it is. */
-const readVintedInbox = (body: Json): Fact[] =>
+export const readVintedInbox = (body: Json): Fact[] =>
   (body.conversations ?? [])
     .filter((conversation: Json) => 'order' === conversation.conversation_type)
     .map((conversation: Json): Fact => {
@@ -281,7 +269,7 @@ const readVintedInbox = (body: Json): Fact[] =>
     });
 
 /** One conversation: its status messages are the order's timeline (sold, sent, delivered, finished). */
-const readVintedConversation = (body: Json): Fact[] => {
+export const readVintedConversation = (body: Json): Fact[] => {
   if ('order' !== body.conversation_type) return [];
   const events = (body.messages ?? [])
     .filter((message: Json) => ['status_message', 'action_message'].includes(message.data?.entity_type))
@@ -319,7 +307,7 @@ const VINTED_ORDER_STAGES: Record<string, Stage> = {
 };
 
 /** The order itself: which side you are on, the price and the item. */
-const readVintedOrder = (body: Json): Fact[] => {
+export const readVintedOrder = (body: Json): Fact[] => {
   const order = body.escrow_order;
   if (!isObject(order)) return [];
   const side: Side | undefined =
@@ -346,7 +334,7 @@ const readVintedOrder = (body: Json): Fact[] => {
 };
 
 /** The shipment: the carrier, and the pick-up point the parcel goes to; its status is a bare number. */
-const readVintedShipment = (url: URL, body: Json): Fact[] => {
+export const readVintedShipment = (url: URL, body: Json): Fact[] => {
   const orderId = url.pathname.match(/escrow_orders\/(\d+)\/shipment$/)?.[1];
   if (!orderId || !body.carrier?.name) return [];
   const point =
@@ -396,7 +384,7 @@ const vintedJourneyOf = (status: string): {label: string; stage?: Stage} => {
  * An order's tracking window (`/transactions/<order>/shipment/journey_summary`), which Vinted loads only when you click
  * "informations de suivi": the tracking number and link, and the parcel's events.
  */
-const readVintedJourney = (url: URL, body: Json): Fact[] => {
+export const readVintedJourney = (url: URL, body: Json): Fact[] => {
   const orderId = url.pathname.match(/transactions\/(\d+)\/shipment\/journey_summary$/)?.[1];
   const journey = body.journey_summary;
   if (!orderId || !isObject(journey)) return [];
@@ -438,7 +426,7 @@ const LEBONCOIN_STAGES: Record<string, Stage> = {
 };
 
 /** Your purchases (`user_kind=buyer`) or sales (`user_kind=seller`), 25 at a time. */
-const readLeboncoinTransactions = (url: URL, body: unknown): Fact[] => {
+export const readLeboncoinTransactions = (url: URL, body: unknown): Fact[] => {
   if (!Array.isArray(body)) return [];
   const side: Side = 'seller' === url.searchParams.get('user_kind') ? 'sale' : 'purchase';
 
@@ -483,7 +471,7 @@ const leboncoinParcelOf = (event: string): {label: string; stage?: Stage} => {
  * One transaction's page (`/pages/transactions/<purchase id>`, loaded when you open it): the carrier, its tracking
  * number and link, the parcel's last event, and the ad and person ids that tie it to its conversation.
  */
-const readLeboncoinTransaction = (body: Json): Fact[] => {
+export const readLeboncoinTransaction = (body: Json): Fact[] => {
   if (!body.id) return [];
   const shipping = isObject(body[body.delivery_method]) ? body[body.delivery_method] : {};
   const label = shipping.label_information ?? {};
@@ -533,7 +521,7 @@ const readLeboncoinTransaction = (body: Json): Fact[] => {
 };
 
 /** Your conversations (the list, 50 at a time, or one opened): each ties to an order by its ad and the other person. */
-const readLeboncoinConversations = (body: Json): Fact[] => {
+export const readLeboncoinConversations = (body: Json): Fact[] => {
   const conversations: Json[] = Array.isArray(body.conversations)
     ? body.conversations
     : body.conversation_id
@@ -562,8 +550,6 @@ const ebayText = (value: unknown): string => {
 
   return '';
 };
-
-const ONE_DAY = 24 * 60 * 60 * 1000;
 
 /** Month numbers from French ("déc") and English ("Dec") abbreviations. */
 const MONTHS: Record<string, number> = Object.fromEntries([
@@ -598,19 +584,6 @@ const ebayDate = (text: string, after?: string): string | undefined => {
   const sameYear = at(start.getUTCFullYear());
 
   return (sameYear.getTime() < start.getTime() - ONE_DAY ? at(start.getUTCFullYear() + 1) : sameYear).toISOString();
-};
-
-const CURRENCY_SIGNS: Record<string, string> = {'€': 'EUR', '£': 'GBP', $: 'USD'};
-
-/** An eBay amount, "62,76 USD", "1 234,50 EUR" or "£16.82", in cents with its currency. */
-const ebayMoney = (text: string): {price?: number; currency?: string} => {
-  const currency = /\b[A-Z]{3}\b/.exec(text)?.[0] ?? CURRENCY_SIGNS[/[€£$]/.exec(text)?.[0] ?? ''];
-  const digits = text.replace(/[^\d,.]/g, '');
-  if (!/\d/.test(digits)) return {};
-  const decimalComma = /,\d{1,2}$/.test(digits);
-  const amount = Number(decimalComma ? digits.replace(/\./g, '').replace(',', '.') : digits.replace(/,/g, ''));
-
-  return {price: cents(amount), currency};
 };
 
 type EbayStatus = {label: string; stage?: Stage};
@@ -708,7 +681,7 @@ const readEbayPurchase = (host: string, item: Json): Fact | undefined => {
   const id = details.orderId ?? valueOf(/num[ée]ro|number/i);
   if (!id) return undefined;
   const createdAt = ebayDate(valueOf(/date/i) ?? '');
-  const {price, currency} = ebayMoney(valueOf(/total/i) ?? ebayText(first.additionalPrice));
+  const {price, currency} = moneyOf(valueOf(/total/i) ?? ebayText(first.additionalPrice));
 
   const delivery = details.deliveryMessage ?? details.deliveryEstimateMessage ?? {};
   const deliveryText = ebayText(delivery.title);
@@ -760,7 +733,7 @@ const readEbayPurchase = (host: string, item: Json): Fact | undefined => {
  * eBay's purchase history: the page's HTML (its orders are in the page's own JSON), or the JSON a next page loads.
  * Orders are keyed by their eBay order number.
  */
-const readEbayPurchases = (url: URL, body: unknown): Fact[] => {
+export const readEbayPurchases = (url: URL, body: unknown): Fact[] => {
   const host = url.hostname.replace(/^www\./, '');
   let sources: unknown[] = [body];
   if ('string' === typeof body) {
@@ -778,32 +751,6 @@ const readEbayPurchases = (url: URL, body: unknown): Fact[] => {
     return fact ? [fact] : [];
   });
 };
-
-/** What one saved page says about orders. Pages that hold none give nothing. */
-export function readCapture(capture: Capture): Fact[] {
-  if ('ebay' === capture.site) return readEbayPurchases(new URL(capture.url), capture.body);
-  const shopFacts = readShop(capture);
-  if (shopFacts) return shopFacts;
-  if (!isObject(capture.body) && !Array.isArray(capture.body)) return [];
-  const url = new URL(capture.url);
-  const path = url.pathname;
-  const body = capture.body as Json;
-
-  if ('vinted' === capture.site) {
-    if (path.endsWith('/messaging/main/inbox')) return readVintedInbox(body);
-    if (/\/messaging\/main\/conversations\/[^/]+$/.test(path)) return readVintedConversation(body);
-    if (/\/escrow-orders\/api\/v2\/escrow-orders\/\d+$/.test(path)) return readVintedOrder(body);
-    if (/\/escrow_orders\/\d+\/shipment$/.test(path)) return readVintedShipment(url, body);
-    if (/\/transactions\/\d+\/shipment\/journey_summary$/.test(path)) return readVintedJourney(url, body);
-  }
-  if ('leboncoin' === capture.site) {
-    if (path.endsWith('/pages/transactions')) return readLeboncoinTransactions(url, capture.body);
-    if (/\/pages\/transactions\/\d+$/.test(path)) return readLeboncoinTransaction(body);
-    if (/\/messaging-items-api\/v3\/conversations(\/[^/]+)?$/.test(path)) return readLeboncoinConversations(body);
-  }
-
-  return [];
-}
 
 /** Fields that only tie facts together, or merge their own way. */
 const LINKS = ['key', 'id', 'orderId', 'timeline', 'stage', 'conversation', 'untitled'];

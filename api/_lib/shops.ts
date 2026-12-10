@@ -5,11 +5,8 @@
 
 import {fromParis} from './carriers.js';
 import {decodeEntities} from './entities.js';
-import type {Capture, Fact, Site, Stage, Step} from './orders.js';
-
-type Json = Record<string, any>;
-
-const ONE_DAY = 24 * 60 * 60 * 1000;
+import type {Fact, Site, Stage, Step} from './orders.js';
+import {cents, moneyOf, ONE_DAY, textOf, type Json} from './parse.js';
 
 /**
  * Shops leave orders open long after they are over (a 2022 parcel still "shipped"): a delivered order counts as done a
@@ -23,22 +20,8 @@ const settle = (stage: Stage, at: string | undefined): Stage => {
   return stage;
 };
 
-const cents = (amount: unknown): number | undefined => {
-  const value = 'string' === typeof amount ? Number(amount) : amount;
-
-  return 'number' === typeof value && Number.isFinite(value) ? Math.round(value * 100) : undefined;
-};
-
-/** A price as a shop prints it, "40,70€", "€16.24", "US$1.79" or "1 234,56 €": in cents, with its currency. */
-const moneyOf = (text: string | undefined): {price?: number; currency?: string} => {
-  const number = text?.replace(/[\s\u00a0\u202f]/g, '').match(/\d[\d.,]*/)?.[0];
-  if (!text || !number) return {};
-  const decimals = number.match(/[.,](\d{1,2})$/);
-  const whole = (decimals ? number.slice(0, -decimals[0].length) : number).replace(/\D/g, '');
-  const currency = text.includes('$') ? 'USD' : text.includes('£') ? 'GBP' : 'EUR';
-
-  return {price: Number(whole) * 100 + Number((decimals?.[1] ?? '0').padEnd(2, '0')), currency};
-};
+/** A shop's price: in euros unless it says otherwise. */
+const priceOf = (text: string | undefined) => moneyOf(text, 'EUR');
 
 /** A price with its cents in a superscript, "522€ TTC<sup>90</sup>" (Materiel.net): in cents. */
 const supPrice = (html: string | undefined): number | undefined => {
@@ -85,11 +68,6 @@ const titleOf = (names: string[], count = names.length): string | undefined =>
 
 const decode = decodeEntities;
 
-const textOf = (html: string | undefined): string =>
-  decode((html ?? '').replace(/<[^>]+>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
-
 /**
  * An order's stage from a shop's own words (French or English). Waiting for you ("Prête à être récupérée", "À récupérer")
  * and on its way ("En cours de livraison", "Out for delivery") are told apart before the words of a parcel you have
@@ -108,7 +86,7 @@ export const stageOf = (status: string): Stage => {
     return 'shipped';
   }
   if (/r[ée]cup[ée]r[ée]|livr[ée]|deliver|re[çc]ue? par|colis re[çc]u|received by/i.test(status)) return 'delivered';
-  if (/exp[ée]di[ée]|shipped|transit|en route|attente de r[ée]ception/i.test(status)) return 'shipped';
+  if (/exp[ée]di[ée]|shipped|transit|en route|on its way|attente de r[ée]ception/i.test(status)) return 'shipped';
 
   return 'paid';
 };
@@ -124,7 +102,7 @@ const purchase = (site: Site, fact: Omit<Fact, 'site' | 'side'> & {stage: Stage}
 });
 
 /** Cdiscount: a year of orders, as its history page's year filter loads them. */
-const readCdiscount = (body: Json): Fact[] =>
+export const readCdiscount = (body: Json): Fact[] =>
   (body.SaleFolders ?? []).map((folder: Json) => {
     const createdAt: string = folder.CreationDate;
     const stage =
@@ -161,7 +139,7 @@ const readCdiscount = (body: Json): Fact[] =>
   });
 
 /** AliExpress: ten orders per load of its orders page (`pc_om_list_order_<id>` blocks). */
-const readAliexpress = (body: Json): Fact[] =>
+export const readAliexpress = (body: Json): Fact[] =>
   Object.entries((body.data?.data ?? {}) as Json)
     .filter(([key]) => key.startsWith('pc_om_list_order_'))
     .map(([, block]) => {
@@ -208,7 +186,7 @@ const DECATHLON_STAGES: Record<string, Stage> = {
   Suspended: 'cancelled',
 };
 
-const readDecathlon = (body: Json): Fact[] =>
+export const readDecathlon = (body: Json): Fact[] =>
   (body.items ?? []).map((item: Json) => {
     const products: Json[] = item.orderProducts ?? [];
     const createdAt = String(item.orderDate ?? '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2') || undefined;
@@ -229,7 +207,7 @@ const readDecathlon = (body: Json): Fact[] =>
   });
 
 /** Darty: its orders, each in groups by seller (Darty itself, or marketplace sellers). */
-const readDarty = (body: Json): Fact[] =>
+export const readDarty = (body: Json): Fact[] =>
   (body.orders ?? []).map((order: Json) => {
     const groups: Json[] = order.orderLinesGrouped ?? [];
     const lines = groups.flatMap(group => group.orderLines ?? []);
@@ -297,7 +275,7 @@ const FNAC_CARRIERS: Record<string, string> = {
  * a page): each with its parcels, their status and dates, and their articles with pictures. An order stands where its
  * least advanced parcel does (all of them cancelled or refunded: cancelled). Totals are in euros.
  */
-const readFnac = (body: Json): Fact[] =>
+export const readFnac = (body: Json): Fact[] =>
   (body.items ?? []).map((order: Json) => {
     const parcels: Json[] = order.parcels ?? [];
     const articles: Json[] = parcels.flatMap(parcel => parcel.articles ?? []);
@@ -354,7 +332,7 @@ const readFnac = (body: Json): Fact[] =>
  * IKEA: its purchases page lists each one as a link whose label says it all: "Date d’achat- 18/11/2026 mercredi,
  * Commande récupérée, 94,93 €, Cliquez & emportez, HELMER, caisson… . IKEA 365+, poêle…".
  */
-const readIkea = (html: string): Fact[] =>
+export const readIkea = (html: string): Fact[] =>
   html
     .split('<li id="purchase-')
     .slice(1)
@@ -376,7 +354,7 @@ const readIkea = (html: string): Fact[] =>
         id,
         title: titleOf(names),
         photo: chunk.match(/<img[^>]+src="([^"]+)"/)?.[1],
-        price: moneyOf(priceText).price,
+        price: priceOf(priceText).price,
         createdAt,
         stage: stageOf(status),
         timeline: createdAt ? [{at: createdAt, label: 'Paid'}] : [],
@@ -386,7 +364,7 @@ const readIkea = (html: string): Fact[] =>
     .filter(fact => fact.id && fact.title);
 
 /** Banggood: its orders page, one block per order; the payment column says where it stands ("Refunded"). */
-const readBanggood = (html: string): Fact[] =>
+export const readBanggood = (html: string): Fact[] =>
   html
     .split('<li id="order-list')
     .slice(1)
@@ -406,7 +384,7 @@ const readBanggood = (html: string): Fact[] =>
         id,
         title: titleOf(names),
         photo: image,
-        ...moneyOf(textOf(chunk.match(/<li class="amount">([\s\S]*?)<\/li>/)?.[1])),
+        ...priceOf(textOf(chunk.match(/<li class="amount">([\s\S]*?)<\/li>/)?.[1])),
         createdAt,
         stage: stageOf(status),
         timeline: createdAt ? [{at: createdAt, label: 'Paid'}] : [],
@@ -440,7 +418,7 @@ const dayOf = (text: string | undefined, after?: string): string | undefined => 
  * Amazon: a year of orders, ten a page, one card each. A card has a status line per parcel ("Delivered 5 December",
  * "Cancelled", "Return complete", "Return received" for a parcel sent back and refunded); none on an order long over.
  */
-const readAmazon = (host: string, html: string): Fact[] =>
+export const readAmazon = (host: string, html: string): Fact[] =>
   html
     .split('class="order-card js-order-card"')
     .slice(1)
@@ -496,7 +474,7 @@ const readAmazon = (host: string, html: string): Fact[] =>
         id,
         title: titleOf(names),
         photo: card.match(/class="product-image">[\s\S]*?<img[^>]+src="([^"]+)"/)?.[1],
-        ...moneyOf(header('Total')),
+        ...priceOf(header('Total')),
         createdAt,
         updatedAt: deliveredAt,
         stage,
@@ -506,8 +484,6 @@ const readAmazon = (host: string, html: string): Fact[] =>
       });
     })
     .filter(fact => fact.id && fact.title);
-
-const isObject = (value: unknown): value is Json => 'object' === typeof value && null !== value;
 
 /** A table's body rows, each as its cells: their attributes (a theme's `data-label`) and inner HTML. */
 const rowsOf = (table: string): {attributes: string; html: string}[][] =>
@@ -541,7 +517,7 @@ const historicCell = (row: string, name: string): string | undefined =>
  * and status, but not the items, which load with each order's details. Keyed by the inner order id its "Détails" link
  * carries, which the details are asked with.
  */
-const readMaterielNetRows = (html: string): Fact[] =>
+export const readMaterielNetRows = (html: string): Fact[] =>
   html
     .split('historic__head')
     .slice(1)
@@ -572,7 +548,7 @@ const readMaterielNetRows = (html: string): Fact[] =>
  * One Materiel.net order's details, loaded when its "Détails" opens: the items (name, picture, "Produit retourné" under
  * one sent back) and the total. An order whose items all went back counts as cancelled.
  */
-const readMaterielNetOrder = (url: URL, html: string): Fact[] => {
+export const readMaterielNetOrder = (url: URL, html: string): Fact[] => {
   const id = url.searchParams.get('orderId');
   const names = [...html.matchAll(/order-cell--designation[^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/g)]
     .map(match => textOf(match[1]))
@@ -656,7 +632,7 @@ const readPrestaShop = (url: URL, html: string, site: Site): Fact[] => {
       title: titleOf(names),
       // The first item's picture, which the extension looks up on the shop when it saves the page (none on it).
       photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
-      ...moneyOf(textOf(total)),
+      ...priceOf(textOf(total)),
       createdAt: slashDate(textOf(html.slice(html.indexOf('id="order-infos"')).slice(0, 2000))) ?? timeline[0]?.at,
       updatedAt: latest?.at,
       stage,
@@ -719,7 +695,7 @@ const readPrestaShopCard = (url: URL, card: string, site: Site): Fact | undefine
     title: titleOf(names, names.length + more),
     untitled: reference && `Order ${reference}`,
     photo: pictures[0] && decode(pictures[0][1]),
-    ...moneyOf(after('Montant total')),
+    ...priceOf(after('Montant total')),
     createdAt: slashDate(after('Date')),
     stage: prestaShopStatus(textOf(card.match(/c-history__data-status[^>]*>([\s\S]*?)<\/span>/)?.[1])).stage,
     trackingUrl,
@@ -757,7 +733,7 @@ const readPrestaShopHistory = (url: URL, html: string, site: Site): Fact[] => {
       purchase(site, {
         id: prestaShopId(site, url, orderId),
         untitled: `Order ${reference || orderId}`,
-        ...moneyOf(cells.map(textOf).find(text => /\d\s*€|€\s*\d/.test(text))),
+        ...priceOf(cells.map(textOf).find(text => /\d\s*€|€\s*\d/.test(text))),
         createdAt: slashDate(textOf(row)),
         stage: prestaShopStatus(said).stage,
         url: prestaShopPage(orderLink),
@@ -767,7 +743,7 @@ const readPrestaShopHistory = (url: URL, html: string, site: Site): Fact[] => {
 };
 
 /** Any page of a PrestaShop shop: an order's page, or the list of your orders. */
-const readPrestaShopPage = (url: URL, html: string, site: Site): Fact[] => {
+export const readPrestaShopPage = (url: URL, html: string, site: Site): Fact[] => {
   if (!/var prestashop\s*=/.test(html)) return [];
   if (url.searchParams.has('id_order')) return readPrestaShop(url, html, site);
 
@@ -816,7 +792,7 @@ const readWooCommerceList = (url: URL, html: string, site: Site): Fact[] =>
       purchase(site, {
         id: wooCommerceId(site, url, number),
         untitled: `Order #${number}`,
-        ...moneyOf(textOf(total.replace(/<del[\s\S]*?<\/del>/g, ''))),
+        ...priceOf(textOf(total.replace(/<del[\s\S]*?<\/del>/g, ''))),
         createdAt: cell('date')?.match(/datetime="([^"]+)"/)?.[1],
         stage: wooCommerceStage(textOf(cell('status')) || (row.match(/__row--status-([\w-]+)/)?.[1] ?? '')),
         url: new URL(link, url).href.replace(/[?#].*$/, ''),
@@ -847,7 +823,7 @@ const readWooCommerceOrder = (url: URL, html: string, site: Site): Fact[] => {
       shop: 'shop' === site ? name || url.hostname.replace(/^www\./, '') : undefined,
       title: titleOf(names),
       photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
-      ...moneyOf(textOf(totalRow?.match(/<td[^>]*>([\s\S]*?)<\/td>/)?.[1])),
+      ...priceOf(textOf(totalRow?.match(/<td[^>]*>([\s\S]*?)<\/td>/)?.[1])),
       createdAt: wordPressDay(mark('date')),
       stage: wooCommerceStage(mark('status')),
       url: url.origin + url.pathname,
@@ -869,7 +845,7 @@ const alltricksStage = (status: string, parcel: string): Stage => {
  * `data-months`): one `<tbody>` per order, with its number (linking to `details-commandes/<n>`), date, status ("Validée",
  * then "Votre colis a été livré le 27/02/2026"), the parcel's tracking link and the total in `data-price`. No items.
  */
-const readAlltricksList = (url: URL, html: string): Fact[] =>
+export const readAlltricksList = (url: URL, html: string): Fact[] =>
   html
     .split(/<tbody[^>]+table--seller-orders__card/)
     .slice(1)
@@ -902,7 +878,7 @@ const readAlltricksList = (url: URL, html: string): Fact[] =>
  * An Alltricks order's page (`details-commandes/<n>`): its items with their pictures, the carrier ("Mode de livraison"),
  * and "Livré le" once delivered (no year: the list gives the day).
  */
-const readAlltricksOrder = (url: URL, html: string): Fact[] => {
+export const readAlltricksOrder = (url: URL, html: string): Fact[] => {
   const number = url.pathname.match(/\/details-commandes\/([\w-]+)/)?.[1];
   const rows = html.match(/<tr class="box-tunnel__tr"[\s\S]*?<\/tr>/g) ?? [];
   const names = rows
@@ -936,7 +912,7 @@ const capitalized = (text: string): string =>
  * holds the order's number, day, total, its steps with the one reached shown (the others hidden by `-novisibility`),
  * the carrier's logo once sent, and its items with their pictures. No page of its own per order.
  */
-const readTradeinn = (url: URL, html: string): Fact[] =>
+export const readTradeinn = (url: URL, html: string): Fact[] =>
   html
     .split(/class="cuenta-pedido-wrapper/)
     .slice(1)
@@ -973,7 +949,7 @@ const readTradeinn = (url: URL, html: string): Fact[] =>
           id: number,
           title: titleOf(items.map(item => textOf(item[2])).filter(Boolean)) ?? `Order ${number}`,
           photo: items[0] && new URL(decode(items[0][1]), url).href,
-          ...moneyOf(textOf(card.match(/Prix Total\s*<span[^>]*>([^<]+)</)?.[1])),
+          ...priceOf(textOf(card.match(/Prix Total\s*<span[^>]*>([^<]+)</)?.[1])),
           createdAt: day(card.match(/Commande r[ée]alis[ée]e le\s*<span[^>]*>([\d-]+)</)?.[1]),
           updatedAt: 'paid' === stage ? undefined : day(sent?.[2]),
           stage,
@@ -1004,7 +980,7 @@ const TRADEINN_STEPS: [RegExp, string, Stage][] = [
  * loaded by the extension): the carrier's steps, newest first, each a time in Spanish time ("2026-12-07 18:30:00") and a
  * bold label ("Entregado"), plus a link to the carrier's Track page.
  */
-const readTradeinnTracking = (url: URL, html: string): Fact[] => {
+export const readTradeinnTracking = (url: URL, html: string): Fact[] => {
   const orderId = url.searchParams.get('id_comanda');
   if (!orderId || 'shipping_info' !== url.searchParams.get('action')) return [];
   const steps = [
@@ -1041,21 +1017,10 @@ const readTradeinnTracking = (url: URL, html: string): Fact[] => {
 };
 
 /** Any page of a WooCommerce shop: an order's page, or the list of your orders. */
-const readWooCommercePage = (url: URL, html: string, site: Site): Fact[] =>
+export const readWooCommercePage = (url: URL, html: string, site: Site): Fact[] =>
   /\/(view-order|voir-commande)\/\d+/.test(url.pathname)
     ? readWooCommerceOrder(url, html, site)
     : readWooCommerceList(url, html, site);
-
-/** A Shopify order's stage, from its status line ("Confirmé", "En transit", "Livré", "Delivered"...). */
-const shopifyStage = (said: string): Stage => {
-  if (/annul|cancel|rembours|refund/i.test(said)) return 'cancelled';
-  if (/en cours de livraison|out for delivery|transit|exp[ée]di|shipped|on its way|en route/i.test(said))
-    return 'shipped';
-  if (/retrait|pick.?up/i.test(said)) return 'pickup';
-  if (/livr[ée]|delivered/i.test(said)) return 'delivered';
-
-  return 'paid';
-};
 
 /**
  * A Shopify shop's order page in its customer accounts (`account.<shop>/orders/<id>`), as the page draws it (its classes
@@ -1085,9 +1050,9 @@ const readShopifyOrder = (url: URL, html: string): Fact[] => {
       id: `${url.hostname.replace(/^(www|account)\./, '')}/${orderId}`,
       shop: title.split(/\s+[–-]\s+/)[1] || url.hostname.replace(/^(www|account)\./, ''),
       title: titleOf(names),
-      ...moneyOf(total),
+      ...priceOf(total),
       createdAt: placed ? wordPressDay(placed) : undefined,
-      stage: shopifyStage(said),
+      stage: stageOf(said),
       url: url.origin + url.pathname,
     }),
   ];
@@ -1098,7 +1063,7 @@ const readShopifyOrder = (url: URL, html: string): Fact[] => {
  * software it runs on (PrestaShop, WooCommerce, Shopify's customer accounts); a page none of them reads gives nothing,
  * and stays in captures/shop/ for a reader.
  */
-const readAnyShop = (url: URL, html: string): Fact[] => {
+export const readAnyShop = (url: URL, html: string): Fact[] => {
   if (/var prestashop\s*=/.test(html)) return readPrestaShopPage(url, html, 'shop');
   if (/woocommerce/.test(html)) return readWooCommercePage(url, html, 'shop');
   if (/cdn\.shopify\.com|shopify\/serialized-data/.test(html) && /\/orders\/\d+/.test(url.pathname))
@@ -1106,52 +1071,3 @@ const readAnyShop = (url: URL, html: string): Fact[] => {
 
   return [];
 };
-
-/** What one saved shop page says about orders; undefined for a page that is not a shop's. */
-export function readShop(capture: Capture): Fact[] | undefined {
-  const url = new URL(capture.url);
-  const path = url.pathname;
-  const {body} = capture;
-  switch (capture.site) {
-    case 'cdiscount':
-      return isObject(body) && path.startsWith('/order/history/filter/') ? readCdiscount(body) : [];
-    case 'aliexpress':
-      return isObject(body) && path.includes('mtop.aliexpress.trade.buyer.order.list') ? readAliexpress(body) : [];
-    case 'decathlon':
-      return isObject(body) && path.endsWith('/web-engage/ajax/myPurchase') ? readDecathlon(body) : [];
-    case 'darty':
-      return isObject(body) && path.endsWith('/care/api/orders/v1/orders') ? readDarty(body) : [];
-    case 'ikea':
-      return 'string' === typeof body && /\/purchases\/?$/.test(path) ? readIkea(body) : [];
-    case 'banggood':
-      return 'string' === typeof body && 'ordersList' === url.searchParams.get('t') ? readBanggood(body) : [];
-    case 'amazon':
-      return 'string' === typeof body && /your-orders\/orders|order-history/.test(path)
-        ? readAmazon(url.hostname, body)
-        : [];
-    case 'fnac':
-      return isObject(body) && /\/customercareapi\/[^/]+\/accounts\/[^/]+\/orders$/.test(path) ? readFnac(body) : [];
-    case 'materielnet':
-      if ('string' !== typeof body) return [];
-      return path.endsWith('/PartialCompletedOrderContent')
-        ? readMaterielNetOrder(url, body)
-        : readMaterielNetRows(body);
-    case 'materielvelo':
-    case 'helidigital':
-      return 'string' === typeof body ? readPrestaShopPage(url, body, capture.site) : [];
-    case 'originhobbies':
-      return 'string' === typeof body ? readWooCommercePage(url, body, capture.site) : [];
-    case 'tradeinn':
-      if ('string' !== typeof body) return [];
-      return '/calls.php' === url.pathname ? readTradeinnTracking(url, body) : readTradeinn(url, body);
-    case 'alltricks':
-      if ('string' !== typeof body) return [];
-      return url.pathname.includes('/details-commandes/')
-        ? readAlltricksOrder(url, body)
-        : readAlltricksList(url, body);
-    case 'shop':
-      return 'string' === typeof body ? readAnyShop(url, body) : [];
-    default:
-      return undefined;
-  }
-}

@@ -3,9 +3,13 @@
 import {readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {readCarrier} from '../_lib/carriers.js';
-import {mergeFacts, readCapture} from '../_lib/orders.js';
+import {mergeFacts, type Site} from '../_lib/orders.js';
+import {readPage} from '../_lib/readers.js';
 import {stageOf} from '../_lib/shops.js';
+
+// The made-up pages go through the readers' table, as api/capture.ts sends a copied page.
+const readCapture = (page: {site: Site; url: string; body: unknown}) => readPage(page).facts;
+const readCarrier = (url: string, body: unknown) => readPage({site: 'carrier', url, body}).scans;
 
 describe('Vinted', () => {
   it('reads an order conversation: its steps in English, where it stands, the day to send by', () => {

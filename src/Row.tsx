@@ -1,0 +1,278 @@
+import {useState} from 'react';
+import type {Order, PickupPoint, ScanSource, Stage} from '../api/_lib/orders.ts';
+import {clock, day, moment, moneyText, rounded} from './format.ts';
+import {foldRepeats, type Flip} from './items.ts';
+import {Amount, Away} from './marks.tsx';
+import {eurosOf, isFollowable, noteOf, rowId, signOf, sourceOf, stageLabel, STEPS, stepsOf, withWhom} from './order.ts';
+import {outside, siteName, SITES} from './sites.ts';
+
+/** The site, in small capitals: colour is kept for the stage. */
+const SiteName = ({order}: {order: Order}) => <span className="site">{siteName(order)}</span>;
+
+/** Four lamps, one per step, lit up to where the parcel is, in that stage's colour. */
+const Progress = ({stage}: {stage: Stage}) => {
+  const reached = STEPS.indexOf(stage);
+
+  return (
+    <span className="progress" aria-hidden="true">
+      {STEPS.map((step, index) => (
+        <i key={step} className={index <= reached ? 'reached' : undefined} />
+      ))}
+    </span>
+  );
+};
+
+/**
+ * Under a timeline with carrier scans, what each mark stands for: the site, and each source the scans came from (a
+ * Track page, 17TRACK) with when it was last read.
+ */
+const Sources = ({order}: {order: Order}) => {
+  const sources = [...new Set((order.scans ?? []).map(step => sourceOf(order, step)))];
+  const readAt = (from: ScanSource) =>
+    order.scansRead?.[from] ?? (from === order.scansFrom ? order.scansReadAt : undefined);
+
+  return (
+    <p className="sources">
+      <span className="from-site">{siteName(order)}</span>
+      {sources.map(from => (
+        <span key={from} className={`from-${from}`}>
+          {'17track' === from ? '17TRACK' : 'Track page'}
+          {readAt(from) && `, read ${moment(readAt(from) ?? '')}`}
+        </span>
+      ))}
+    </p>
+  );
+};
+
+/**
+ * The tracking number, which copies itself when tapped: Parcel, for one, offers to add a delivery for a number just
+ * copied when it opens.
+ */
+const CopyNumber = ({number}: {number: string}) => {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // The browser refused the clipboard: the number stays readable on the carrier's line.
+    }
+  };
+
+  return (
+    <button type="button" className="number" onClick={copy} title="Copy the tracking number">
+      {copied ? 'Copied' : number}
+      {!copied && (
+        <svg className="copy" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M4 4h6v6H4zM2 8V2h6" />
+        </svg>
+      )}
+    </button>
+  );
+};
+
+/** The other half of a flip: what an item you sold cost you, or what one you bought sold for, and the gain. */
+const FlipLine = ({order, flip}: {order: Order; flip: Flip}) => {
+  const other = 'sale' === order.side ? flip.purchase : flip.sale;
+
+  return (
+    <p className="flip">
+      {'sale' === order.side ? 'Bought for' : 'Sold for'} {rounded(eurosOf(other) ?? 0)} on {siteName(other)},{' '}
+      {day(other.createdAt)}
+      <b className={0 <= flip.gain ? 'gain' : 'loss'}>
+        {0 <= flip.gain ? '+' : '−'}
+        {moneyText(Math.abs(flip.gain))}
+      </b>
+    </p>
+  );
+};
+
+/**
+ * A pick-up point on Google Maps (its app where installed): searched by name and address, so the place itself opens
+ * with its hours and photos; by its coordinates when it has no address.
+ */
+const mapUrl = (point: PickupPoint): string => {
+  const named = point.address ? [point.name, point.address].filter(Boolean).join(', ') : '';
+  const where = undefined !== point.lat && undefined !== point.lng ? `${point.lat},${point.lng}` : (point.name ?? '');
+  const query = new URLSearchParams({api: '1', query: named || where});
+
+  return `https://www.google.com/maps/search/?${query}`;
+};
+
+/** Where a purchase waits for you: the point's name and hours, and a map (which finds it by its address). */
+const Point = ({point, ready}: {point: PickupPoint; ready: boolean}) => (
+  <div className="point">
+    <p>
+      <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span> {point.name && <b>{point.name}</b>}
+    </p>
+    {point.hours && 0 < point.hours.length && <p className="point-hours">{point.hours.join(' · ')}</p>}
+    <a href={mapUrl(point)} {...outside}>
+      Map
+      <Away />
+    </a>
+  </div>
+);
+
+/** Opening a row puts its order in the address (`/ebay/12-34567-89012`); one row is open at a time. */
+export type Selection = {
+  selected?: string;
+  onSelect: (order: string | null) => void;
+  /** Takes back a sale you marked in person (its ads go back under the Ads tab's Closed). */
+  onUnmark?: (keys: string[]) => void;
+  /** Starts or stops following a purchase on 17TRACK. */
+  onFollow?: (key: string, follow: boolean) => void;
+  /** Leaves an order out (bought for someone else), or counts it again. */
+  onIgnore?: (key: string, ignore: boolean) => void;
+  /** Each flip by the key of its sale and of its purchase (items.ts). */
+  flips?: Map<string, Flip>;
+};
+
+/** An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. */
+export const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {order: Order} & Selection) => {
+  const isSelected = order.key === selected;
+  const flip = flips?.get(order.key);
+  const note = noteOf(order);
+  // The timeline, newest first, a carrier's repeated scans told once. With scans, a site step that only says again the
+  // note under the title ("Expected 11 Dec to 15 Dec") goes, and so does the newest step when it repeats that line.
+  const scanned = 0 < (order.scans?.length ?? 0);
+  const steps = foldRepeats(stepsOf(order))
+    .filter(step => !scanned || step.scan || !step.detail || step.detail !== note)
+    .reverse();
+  const [newest] = steps;
+  if (newest && newest.label === stageLabel(order) && (newest.detail ?? '') === (note ?? '')) steps.shift();
+
+  return (
+    <details
+      id={rowId(order.key)}
+      className={`order ${order.side ?? 'unknown'}`}
+      data-stage={order.stage ?? 'none'}
+      data-ignored={order.ignored || undefined}
+      // One row open at a time, closed by the browser itself the moment another opens; the one it closes then leaves
+      // the choice to the one that opened.
+      name="order"
+      open={isSelected}
+      onToggle={event => {
+        const nowOpen = event.currentTarget.open;
+        if (!nowOpen && document.querySelector('details.order[open]')) return;
+        if (nowOpen !== isSelected) onSelect(nowOpen ? order.key : null);
+      }}
+    >
+      <summary>
+        <span className="thumb">
+          {order.photo ? (
+            <img src={order.photo} alt="" loading="lazy" referrerPolicy="no-referrer" />
+          ) : (
+            <span className="no-photo" />
+          )}
+          <span className={`badge ${order.site}`} aria-hidden="true">
+            {order.shop ? order.shop.charAt(0).toUpperCase() : SITES[order.site].initial}
+          </span>
+        </span>
+        <span className="body">
+          <span className="head">
+            <span className="title">{order.title}</span>
+            {undefined !== order.price && (
+              <span
+                className={order.side ? `price ${order.side}` : 'price'}
+                title={order.ignored ? 'Ignored: not counted in the totals' : undefined}
+              >
+                <Amount cents={order.price} currency={order.currency} sign={signOf(order)} />
+                {undefined !== order.euros && order.currency && 'EUR' !== order.currency && (
+                  <small>≈ {rounded(order.euros)}</small>
+                )}
+              </span>
+            )}
+          </span>
+          {/* The disc on the photo names Vinted, Leboncoin, eBay and Amazon; a shop's initial is not enough. */}
+          <span className="who">
+            {order.shop && <SiteName order={order} />}
+            {withWhom(order)}
+          </span>
+          <span className="state">
+            <span className="stage">{stageLabel(order)}</span>
+            {note && <span className="note">{note}</span>}
+            {order.ignored && <span className="ignored">Ignored</span>}
+          </span>
+          {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
+        </span>
+      </summary>
+      {0 < steps.length && (
+        <ol className="timeline">
+          {/* Newest first, where the parcel is now under the title; each step's time, its day on the first of each day. */}
+          {steps.map((step, index) => (
+            <li key={`${step.at} ${step.label}`} className={`from-${step.scan ? sourceOf(order, step) : 'site'}`}>
+              <span className="what">
+                {step.label}
+                {step.detail && <span className="detail">{step.detail}</span>}
+              </span>
+              <time dateTime={step.at}>
+                {[0 === index || day(steps[index - 1].at) !== day(step.at) ? day(step.at) : '', clock(step.at)]
+                  .filter(Boolean)
+                  .join(' ')}
+              </time>
+            </li>
+          ))}
+        </ol>
+      )}
+      {0 < (order.scans?.length ?? 0) && <Sources order={order} />}
+      {flip && <FlipLine order={order} flip={flip} />}
+      {order.point &&
+        'purchase' === order.side &&
+        order.stage &&
+        ['paid', 'shipped', 'pickup'].includes(order.stage) && (
+          <Point point={order.point} ready={'pickup' === order.stage} />
+        )}
+      {(order.carrier || order.trackingNumber) && (
+        <p className="parcel">
+          {order.carrier && <span>{order.carrier}</span>}
+          {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
+        </p>
+      )}
+      {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
+      <p className="links">
+        {order.labelUrl && 'paid' === order.stage && (
+          <a href={order.labelUrl} {...outside}>
+            Label
+            <Away />
+          </a>
+        )}
+        {order.trackingUrl && (
+          <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
+            Track
+            <Away />
+          </a>
+        )}
+        {(order.conversationUrl ?? order.url) && (
+          <a href={order.conversationUrl ?? order.url} {...outside}>
+            Open on {siteName(order)}
+            <Away />
+          </a>
+        )}
+        {onFollow && isFollowable(order) && (
+          <button type="button" onClick={() => onFollow(order.key, !order.followed)}>
+            {order.followed ? 'Stop following' : 'Follow on 17TRACK'}
+          </button>
+        )}
+        {order.adKeys && onUnmark && (
+          <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
+            Not sold
+          </button>
+        )}
+        {onIgnore && !order.adKeys && (
+          <button
+            type="button"
+            onClick={() => onIgnore(order.key, !order.ignored)}
+            title={
+              order.ignored
+                ? 'Count it in the totals, flips and To do again'
+                : 'Not yours (bought for someone else): leave it out of the totals, flips and To do'
+            }
+          >
+            {order.ignored ? 'Count it again' : 'Ignore'}
+          </button>
+        )}
+      </p>
+    </details>
+  );
+};

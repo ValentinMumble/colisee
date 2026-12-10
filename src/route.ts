@@ -1,3 +1,5 @@
+import {SITES} from './sites.ts';
+
 export type Tab = 'all' | 'sales' | 'purchases' | 'ads' | 'stats' | 'setup';
 
 const TABS: Tab[] = ['sales', 'purchases', 'ads', 'stats', 'setup'];
@@ -10,28 +12,6 @@ const TABS: Tab[] = ['sales', 'purchases', 'ads', 'stats', 'setup'];
  */
 export type Route = {tab: Tab; order?: string};
 
-const SITES = [
-  'vinted',
-  'leboncoin',
-  'ebay',
-  'amazon',
-  'cdiscount',
-  'fnac',
-  'aliexpress',
-  'banggood',
-  'decathlon',
-  'darty',
-  'ikea',
-  'materielnet',
-  'materielvelo',
-  'helidigital',
-  'originhobbies',
-  'alltricks',
-  'tradeinn',
-  'person',
-  'shop',
-];
-
 export function routeOf(pathname: string): Route {
   let parts: string[];
   try {
@@ -41,7 +21,7 @@ export function routeOf(pathname: string): Route {
   }
   const [first, ...rest] = parts;
   if (TABS.includes(first as Tab) && 0 === rest.length) return {tab: first as Tab};
-  if (SITES.includes(first) && 0 < rest.length) return {tab: 'all', order: `${first}:${rest.join('/')}`};
+  if (Object.hasOwn(SITES, first) && 0 < rest.length) return {tab: 'all', order: `${first}:${rest.join('/')}`};
 
   return {tab: 'all'};
 }

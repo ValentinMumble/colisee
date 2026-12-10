@@ -1,25 +1,8 @@
-import {readAds} from './_lib/ads.js';
-import {readCarrier} from './_lib/carriers.js';
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {readCapture, SITES, type Site} from './_lib/orders.js';
+import {SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
+import {readPage} from './_lib/readers.js';
 import {noteRead, openOrderIds, saveAds, saveFacts, saveScans} from './_lib/store.js';
-
-/**
- * The order a page always speaks of, when it is one: a Vinted conversation, a Leboncoin transaction. Such a page that
- * gives no order, for an order Colisée knows, means the site changed it and its reader needs an update.
- */
-const orderNamedBy = (site: string, url: string): string | undefined => {
-  const {pathname} = new URL(url);
-  const id =
-    'vinted' === site
-      ? pathname.match(/^\/messaging\/main\/conversations\/([0-9a-f-]{36})$/)?.[1]
-      : 'leboncoin' === site
-        ? pathname.match(/\/pages\/transactions\/(\d+)$/)?.[1]
-        : undefined;
-
-  return id && `${site}:${id}`;
-};
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -93,21 +76,17 @@ const read = (request: Request) =>
         // A page that is not JSON (eBay's) stays as text.
       }
     }
-    // A carrier's Track page: its scans join the order with that tracking number.
-    if ('carrier' === site) {
-      const scans = readCarrier(url, parsed);
-
-      return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
-    }
-    // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
-    // order's buyer or seller is.
     let askedFor: unknown;
     try {
       askedFor = 'string' === typeof asked ? JSON.parse(asked) : undefined;
     } catch {
       // Not JSON: nothing to tell from it.
     }
-    const ads = readAds({site: site as Site, url, body: parsed, request: askedFor});
+    const {facts, scans, ads, order} = readPage({site: site as Site | 'carrier', url, body: parsed, request: askedFor});
+    // A carrier's Track page: its scans join the order with that tracking number.
+    if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
+    // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
+    // order's buyer or seller is.
     const savedAds = ads ? await saveAds(ads) : 0;
     // A conversation's own page fills in its ad's price and also ties the conversation to its order, below.
     if (ads && !ads.merge && !ads.fill) {
@@ -115,9 +94,9 @@ const read = (request: Request) =>
 
       return json({read: savedAds, orders: 0, added: 0});
     }
-    const facts = readCapture({site: site as Site, url, body: parsed});
-    const named = orderNamedBy(site as Site, url);
-    const missed = await noteRead(site as Site, 0 < savedAds + facts.length, named ? {key: named, url} : undefined);
+    // A page that always speaks of one order (a Vinted conversation, a Leboncoin transaction) and gives no facts for
+    // an order Colisée knows means the site changed it and its reader needs an update.
+    const missed = await noteRead(site as Site, 0 < savedAds + facts.length, order ? {key: order, url} : undefined);
 
     return json({read: savedAds + facts.length, ...(await saveFacts(facts)), ...(missed ? {missed} : {})});
   });

@@ -52,7 +52,7 @@
 }
 
 /* What the two bars stand for, once above them. */
-.key {
+.legend {
   display: flex;
   gap: 16px;
   margin: 0 0 10px;
@@ -60,7 +60,7 @@
   color: var(--muted);
 }
 
-.key span {
+.legend span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -72,12 +72,12 @@
 }
 
 .swatch.sale,
-.bar.sale {
+.year-bar.sale {
   background: var(--money-in);
 }
 
 .swatch.purchase,
-.bar.purchase {
+.year-bar.purchase {
   background: var(--money-out);
 }
 
@@ -121,7 +121,7 @@
   min-width: 0;
 }
 
-.bar {
+.year-bar {
   display: block;
   min-width: 2px;
   height: 8px;

@@ -6,7 +6,8 @@ import {loadEnv, type Plugin, type ViteDevServer} from 'vite';
 
 /**
  * `npm run dev` serves the routes of api/ itself, with the variables of .env.local (the shared Redis), so Colisée runs
- * without `vercel dev`. Every request counts as the owner's (COLISEE_LOCAL): only this Mac can reach it.
+ * without `vercel dev`. A request needs no key (COLISEE_LOCAL): only this Mac can reach it, though a web page from
+ * another site is refused (owner.ts).
  *
  * It also keeps each page the extension sends in captures/<site>/, to write the readers from. That folder holds orders,
  * messages and buyers' names: it never leaves this Mac (gitignored, .vercelignored, and the live site has no such step).

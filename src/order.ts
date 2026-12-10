@@ -1,0 +1,160 @@
+import type {Order, ScanSource, Side, Site, Stage, Step} from '../api/_lib/orders.ts';
+import {day, rounded} from './format.ts';
+import {SITES} from './sites.ts';
+
+/** What a tab lists: everything, or one side. */
+export type Filter = 'all' | Side;
+
+/** The stages of a parcel still travelling. */
+export const OPEN: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered'];
+/** The steps the status bar shows. An order only known as "ongoing" has none. */
+export const STEPS: Stage[] = ['paid', 'shipped', 'pickup', 'delivered'];
+
+export const stageLabel = (order: Order): string => {
+  switch (order.stage) {
+    case 'ongoing':
+      return 'In progress';
+    case 'paid':
+      return 'sale' === order.side ? 'To send' : 'purchase' === order.side ? 'Waiting to be sent' : 'Paid';
+    case 'shipped':
+      return 'On its way';
+    case 'pickup':
+      return 'purchase' === order.side ? 'Ready to collect' : 'At the pick-up point';
+    case 'delivered':
+      return 'Delivered';
+    case 'done':
+      return 'Done';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return 'Not opened yet';
+  }
+};
+
+export const withWhom = (order: Order): string => {
+  if (!order.person) return '';
+  if ('sale' === order.side) return `Sold to ${order.person}`;
+  if ('purchase' === order.side) return `Bought from ${order.person}`;
+
+  return order.person;
+};
+
+/** Money in for a sale, out for a purchase, like a bank statement. */
+export const signOf = (order: Order): string =>
+  !order.price ? '' : 'sale' === order.side ? '+' : 'purchase' === order.side ? '−' : '';
+
+/** Chronopost gives its scans to the minute: a site step this close to the first or last scan is in their span. */
+const SAME_MOMENT = 60 * 1000;
+
+/**
+ * An order's timeline: the site's own steps and the carrier's scans (from its Track page) by time. While the carrier's
+ * scans run, a plain site step ("In depot") only relays them in fewer words, so the carrier's, with its place, are kept;
+ * a site step with a note of its own ("Expected 11 Dec to 16 Dec"), or before or after the scans (paid, done), stays.
+ */
+export const stepsOf = (order: Order): (Step & {scan?: boolean})[] => {
+  const scans = (order.scans ?? []).map(step => ({...step, scan: true}));
+  if (0 === scans.length) return order.timeline;
+  const first = Date.parse(scans[0].at) - SAME_MOMENT;
+  const last = Date.parse(scans[scans.length - 1].at) + SAME_MOMENT;
+  const own = order.timeline.filter(step => {
+    const time = Date.parse(step.at);
+
+    return step.detail || time < first || last < time;
+  });
+
+  return [...own, ...scans].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+};
+
+/**
+ * What to say next to the stage: while the parcel travels, the site's latest note (send by, expected; a carrier's depot
+ * stays in the timeline); after, the day.
+ */
+export const noteOf = (order: Order): string => {
+  const latest = stepsOf(order).at(-1);
+  if (order.stage && OPEN.includes(order.stage)) {
+    const note = [...order.timeline].reverse().find(step => step.detail)?.detail;
+    // "Send by" is over once the parcel is sent, "Expected" once it has come.
+    const over =
+      (note?.startsWith('Send by ') && 'paid' !== order.stage) ||
+      (note?.startsWith('Expected ') && 'paid' !== order.stage && 'shipped' !== order.stage);
+    if (note && !over) return note;
+  }
+
+  return day(latest?.at ?? order.updatedAt ?? order.createdAt);
+};
+
+/** Where a scan came from: its own mark, or (kept from before scans were marked) the order's. */
+export const sourceOf = (order: Order, step: Step): ScanSource => step.from ?? order.scansFrom ?? 'extension';
+
+/** A purchase still on its way, with a tracking number: one you can follow on 17TRACK. */
+export const isFollowable = (order: Order) =>
+  'purchase' === order.side &&
+  Boolean(order.trackingNumber) &&
+  Boolean(order.stage) &&
+  !['delivered', 'done', 'cancelled'].includes(order.stage ?? '');
+
+/** An order's price in euro cents: its own, or the converted one for another currency (undefined if no rate yet). */
+export const eurosOf = (order: Order): number | undefined =>
+  !order.currency || 'EUR' === order.currency ? order.price : order.euros;
+
+/**
+ * What the totals count, in the title bar and on Stats alike: an order not ignored, not cancelled, with a price in euros
+ * (one known only from a site's list has none yet; one in pounds waits for its rate).
+ */
+export const counts = (order: Order): boolean =>
+  !order.ignored && 'cancelled' !== order.stage && undefined !== eurosOf(order);
+
+/** What you sold or bought: how many, for how much in euros, and on which site; prices with no rate yet apart. */
+export const totalsOf = (orders: Order[], side: Side) => {
+  const counted = orders.filter(order => order.side === side && counts(order));
+  const sites = (Object.keys(SITES) as Site[])
+    .map(site => ({site, count: counted.filter(order => order.site === site).length}))
+    .filter(entry => 0 < entry.count);
+  // Prices in another currency with no rate yet (the rate service did not answer): shown apart, never guessed.
+  const apart = orders.filter(
+    order =>
+      order.side === side && 'cancelled' !== order.stage && undefined !== order.price && undefined === eurosOf(order),
+  );
+
+  return {
+    count: counted.length,
+    euros: counted.reduce((sum, order) => sum + (eurosOf(order) ?? 0), 0),
+    apart: apart.map(order => rounded(order.price ?? 0, order.currency)).join(' · '),
+    sites,
+  };
+};
+
+/** The month an order was placed in: "2025-12" (none for an order with no day). */
+export const monthOf = (order: Order): string => order.createdAt?.slice(0, 7) ?? '';
+
+/** How the orders can be sorted. */
+export const ORDER_SORTS = [
+  {id: 'newest', label: 'Newest'},
+  {id: 'price', label: 'Price'},
+  {id: 'status', label: 'Status'},
+] as const;
+
+export type OrderSort = (typeof ORDER_SORTS)[number]['id'];
+
+/** Sorting by status: what needs you first (to send), then parcels on their way, then the rest; not opened last. */
+const BY_STATUS: Stage[] = ['paid', 'ongoing', 'shipped', 'pickup', 'delivered', 'done', 'cancelled'];
+
+/**
+ * The list in the chosen order, within each section: newest first (by the day it was placed; with no day, last), by
+ * price in euros, or by status (newest first within one status).
+ */
+export const sorted = (orders: Order[], sort: OrderSort): Order[] => {
+  const newest = [...orders].sort((one, other) => (other.createdAt ?? '').localeCompare(one.createdAt ?? ''));
+  if ('newest' === sort) return newest;
+  if ('status' === sort) {
+    const rank = (order: Order) => (order.stage ? BY_STATUS.indexOf(order.stage) : BY_STATUS.length);
+
+    return newest.sort((one, other) => rank(one) - rank(other));
+  }
+  const value = (order: Order) => eurosOf(order) ?? order.price ?? 0;
+
+  return [...orders].sort((one, other) => value(other) - value(one));
+};
+
+/** The id of an order's row on the page, to scroll to it. */
+export const rowId = (key: string) => `order-${key}`;

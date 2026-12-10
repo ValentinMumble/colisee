@@ -2,46 +2,25 @@ import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Site} from '../api/_lib/orders.ts';
+import {fetchAds, KEPT_ADS, postJson, type Problem} from './api.ts';
 import {cached, keep} from './cache.ts';
+import {day} from './format.ts';
 import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
-import {authHeaders} from './owner.ts';
-import {Amount, Away, day, outside, SitePicker, SITES} from './Orders.tsx';
-import {markLoaded, useRefresh} from './refresh.ts';
+import {Amount, Away} from './marks.tsx';
+import {ProblemNotice} from './Notices.tsx';
+import {useRefresh} from './refresh.ts';
+import {outside, SITES} from './sites.ts';
+import {useSavedSort} from './sort.ts';
+import {SitePicker, SortMenu} from './Toolbar.tsx';
 import {useTuckedToolbar} from './tuck.ts';
 
-/** IndexedDB key of the last list of ads the server gave. */
-const KEPT = 'ads';
-
-type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved' | null;
-
-type Sort = 'newest' | 'price' | 'views' | 'favourites';
-
 /** Newest: as the server lists them (by the day each was listed). The others: the most first, ties newest first. */
-const SORTS: {id: Sort; label: string}[] = [
+const SORTS = [
   {id: 'newest', label: 'Newest'},
   {id: 'price', label: 'Price'},
   {id: 'views', label: 'Views'},
   {id: 'favourites', label: 'Favourites'},
-];
-
-const SORT_KEY = 'colisee.adsSort';
-
-const savedSort = (): Sort => {
-  try {
-    const saved = localStorage.getItem(SORT_KEY);
-
-    return SORTS.some(entry => entry.id === saved) ? (saved as Sort) : 'newest';
-  } catch {
-    return 'newest';
-  }
-};
-
-const PROBLEMS: Record<Exclude<Problem, null>, string> = {
-  offline: 'No connection. These are your ads from your last visit.',
-  'signed-out': 'This browser is not signed in.',
-  failed: "Couldn't load your ads. These are the ones from your last visit.",
-  unsaved: "Couldn't save that. Try again in a moment.",
-};
+] as const;
 
 const counted = (count: number | undefined, word: string) =>
   undefined === count ? null : `${count} ${word}${1 === count ? '' : 's'}`;
@@ -251,27 +230,11 @@ const Totals = ({items}: {items: Item[]}) => {
   );
 };
 
-/** The server's ads (kept for the next visit), or why it could not give them. */
-const fetchAds = async (): Promise<{ads: Ad[]} | {problem: Exclude<Problem, null>}> => {
-  try {
-    const response = await fetch('/api/ads', {cache: 'no-store', headers: authHeaders()});
-    if (401 === response.status) return {problem: 'signed-out'};
-    if (!response.ok) throw new Error(`Status ${response.status}`);
-    const fresh: Ad[] = await response.json();
-    await keep(KEPT, fresh);
-    markLoaded();
-
-    return {ads: fresh};
-  } catch {
-    return {problem: navigator.onLine ? 'failed' : 'offline'};
-  }
-};
-
 /** Your own ads (Leboncoin's "Mes annonces", your Vinted profile), as the extension last read them: on sale first. */
 export function Ads({totals}: {totals: HTMLElement | null}) {
   const [ads, setAds] = useState<Ad[] | null>(null);
-  const [problem, setProblem] = useState<Problem>(null);
-  const [sort, setSort] = useState<Sort>(savedSort);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [sort, setSort] = useSavedSort('colisee.adsSort', SORTS);
   const [sites, setSites] = useState<Site[]>([]);
   // On a phone the list opens just past the sort menu: a little scroll up shows it.
   const toolbar = useRef<HTMLDivElement>(null);
@@ -280,7 +243,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   useEffect(() => {
     let current = true;
     const load = async () => {
-      const kept = await cached<Ad[]>(KEPT);
+      const kept = await cached<Ad[]>(KEPT_ADS);
       if (current && kept) setAds(kept);
       const loaded = await fetchAds();
       if (!current) return;
@@ -308,33 +271,15 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   });
 
   const mark: Mark = async (keys, sold) => {
-    try {
-      const headers = new Headers(authHeaders());
-      headers.set('content-type', 'application/json');
-      const response = await fetch('/api/ads', {method: 'POST', headers, body: JSON.stringify({keys, sold})});
-      if (401 === response.status) return setProblem('signed-out');
-      if (!response.ok) throw new Error(`Status ${response.status}`);
-      const fresh: Ad[] = await response.json();
-      await keep(KEPT, fresh);
-      setAds(fresh);
-      setProblem(null);
-    } catch {
-      setProblem(navigator.onLine ? 'unsaved' : 'offline');
-    }
+    const saved = await postJson<Ad[]>('/api/ads', {keys, sold});
+    if ('problem' in saved) return setProblem(saved.problem);
+    await keep(KEPT_ADS, saved.value);
+    setAds(saved.value);
+    setProblem(null);
   };
 
   if (null === ads) return null;
-  const notice = problem && (
-    <p className={`notice ${problem}`}>
-      {PROBLEMS[problem]}
-      {'signed-out' === problem && (
-        <>
-          {' '}
-          <a href="/setup">Paste your Colisée key in Setup</a>
-        </>
-      )}
-    </p>
-  );
+  const notice = <ProblemNotice problem={problem} what="ads" />;
   if (0 === ads.length) {
     return (
       <>
@@ -368,27 +313,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
       <div className="toolbar" ref={toolbar}>
         <div className="pickers">
           <SitePicker options={sitesHere} chosen={chosen} onChange={setSites} />
-          <label className="sort">
-            <span className="sort-label">Sort</span>
-            <select
-              value={sort}
-              onChange={event => {
-                const next = event.target.value as Sort;
-                setSort(next);
-                try {
-                  localStorage.setItem(SORT_KEY, next);
-                } catch {
-                  // Not kept: the next visit sorts by newest.
-                }
-              }}
-            >
-              {SORTS.map(entry => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SortMenu sorts={SORTS} sort={sort} onChange={setSort} />
         </div>
       </div>
       {notice}

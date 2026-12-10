@@ -29,7 +29,7 @@ and answers the app's API with sample orders).
 ```sh
 npm install
 npm run dev   # http://127.0.0.1:5195, with the shared Redis from .env.local (no key needed, other sites' pages refused)
-npm test      # the readers against made-up pages (api/_test/), flips, due days and search (src/items.test.ts)
+npm test      # the readers against made-up pages (api/_test/), the extension's site lists against the server's, flips, due days and search
 ```
 
 Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one person's orders: the API answers only to
