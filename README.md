@@ -50,6 +50,9 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 - On an Amazon orders page it reads the rest of your order history itself (Amazon shows one year at a time, ten a
   page): every year once, the current and last year again on a later day, one page every 2 s. The page's notice
   says which year it reads: keep the tab open until it says it read them all.
+- On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
+  itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
+  shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost, Mondial Relay, Vinted Go, Orange Connex). Where the site and the carrier tell the same moment, the

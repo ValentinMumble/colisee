@@ -30,6 +30,19 @@
     }
   };
 
+  /** page-hook.js asks for this site's open orders to read again: background.js says which, when it is time. */
+  const askSweep = async () => {
+    if (!connected()) return;
+    try {
+      const answer = await chrome.runtime.sendMessage({type: 'sweep'});
+      if (Array.isArray(answer?.ids)) {
+        window.postMessage({source: 'colisee-relay', kind: 'sweep-ids', ids: answer.ids}, window.origin);
+      }
+    } catch {
+      // The extension was reloaded: no sweep from this page.
+    }
+  };
+
   const notice = (() => {
     const reads = new Map();
     const handled = new Set();
@@ -163,6 +176,10 @@
     }
     if ('progress' === kind) {
       if (TOP && 'string' === typeof event.data.text) notice.progress(event.data.text, Boolean(event.data.ongoing));
+      return;
+    }
+    if ('sweep-ask' === kind) {
+      if (TOP) void askSweep();
       return;
     }
     if (!['api', 'page'].includes(kind) || 'string' !== typeof body) return;

@@ -2,8 +2,10 @@
 // every frame. It copies the data those pages already receive while you browse (your orders, parcels, listings) and hands
 // the copy to relay.js. It changes nothing the page does, and makes requests of its own in three places only: when a
 // Vinted order's parcel has been sent, the tracking that the order's "informations de suivi" link would load, once per
-// order and tab; on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory); and
-// after you take an ad down on Leboncoin or Vinted, your list of ads, as its page would load it (see readAdsAgain).
+// order and tab; on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory);
+// after you take an ad down on Leboncoin or Vinted, your list of ads, as its page would load it (see readAdsAgain); and
+// on any Vinted or Leboncoin page, every 15 minutes at most, your open orders there, each as its own page would load
+// it, so you need not open them one by one (see sweep).
 //
 // It also notes every data call the page makes (from the browser's own timing list), so relay.js can tell when a call
 // went past the copy: the notice then says "couldn't read".
@@ -240,6 +242,13 @@
 
   const headersOf = (input, init) => new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
 
+  /** The last headers the page sent to each of the sites' servers with a GET, which Colisée's own calls send too. */
+  const sentHeaders = new Map();
+  const noteHeaders = (url, method, headers) => {
+    const {hostname} = addressOf(url);
+    if ('GET' === method && DATA_HOSTS.includes(hostname)) sentHeaders.set(hostname, headers);
+  };
+
   /** Leboncoin's "Mes annonces" list, api.leboncoin.fr/api/dashboard/v1/search (a POST saying which ads it wants). */
   const isAdList = url => {
     const address = addressOf(url);
@@ -330,6 +339,7 @@
       const request = 'string' === typeof init?.body ? init.body : undefined;
       const credentials = init?.credentials ?? (input instanceof Request ? input.credentials : 'same-origin');
       noteAdList(url, method, request, headers, credentials);
+      noteHeaders(url, method, headers);
       call = {url, method, headers, request};
     } catch {
       // A call the copy cannot follow: it goes out all the same.
@@ -373,6 +383,7 @@
       try {
         const credentials = this.withCredentials ? 'include' : 'same-origin';
         noteAdList(url, method, request, requestHeaders.get(this) ?? new Headers(), credentials);
+        noteHeaders(url, method, requestHeaders.get(this) ?? new Headers());
       } catch {
         // A call the copy cannot follow: it goes out all the same.
       }
@@ -465,6 +476,98 @@
     setInterval(check, 2000);
   };
 
+  /** Between two of Colisée's own calls in a sweep, so it reads at about the pace you would click. */
+  const SWEEP_PAUSE = 1500;
+
+  /** The lists of your orders, which bring in the ones started since (a sale made, a purchase paid). */
+  const sweepLists = site =>
+    'vinted' === site
+      ? ['https://api.vinted.fr/messaging/main/inbox']
+      : ['seller', 'buyer'].map(
+          side =>
+            `https://api.leboncoin.fr/api/consumergoods/proxy/v3/pages/transactions?created_at%5Blt%5D=${encodeURIComponent(
+              new Date().toISOString(),
+            )}&limit=25&user_kind=${side}`,
+        );
+
+  /**
+   * Your open orders on this site, brought up to date without opening each one: their ids come from Colisée (through
+   * relay.js and background.js, which let a site's sweep run every 15 minutes at most), and each is read with the calls
+   * its own page makes, with the page's own headers, one at a time. On Vinted: the conversation (its steps), the
+   * shipment, and once the parcel is sent its tracking. On Leboncoin: the transaction (carrier, tracking, parcel step).
+   * The notice on the page says how far it got.
+   */
+  const sweep = async (site, ids) => {
+    const progress = (text, ongoing) => post({kind: 'progress', url: location.href, text, ongoing});
+    let refused = 0;
+    const read = async url => {
+      const response = await nativeFetch(url, {
+        credentials: 'include',
+        headers: sentHeaders.get(addressOf(url).hostname) ?? {},
+      });
+      const body = await response.text();
+      if (response.ok && (response.headers.get('content-type') ?? '').includes('json')) {
+        send('api', url, response.status, body);
+      } else {
+        refused += 1;
+        skip(url);
+      }
+      await pause(SWEEP_PAUSE);
+
+      return response.ok ? body : null;
+    };
+    const json = text => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return null;
+      }
+    };
+    try {
+      for (const list of sweepLists(site)) await read(list);
+      for (const [index, id] of ids.entries()) {
+        progress(`Bringing your open orders up to date: ${index + 1} of ${ids.length}`, true);
+        if ('leboncoin' === site) {
+          await read(`https://api.leboncoin.fr/api/consumergoods/proxy/v2/pages/transactions/${id}`);
+          continue;
+        }
+        const conversation = json(await read(`https://api.vinted.fr/messaging/main/conversations/${id}`));
+        const order = conversation?.data?.order_id ?? conversation?.data?.escrow_order_id;
+        if (!/^\d+$/.test(String(order ?? ''))) continue;
+        const shipment = json(await read(`https://core.vinted.fr/api/v2/escrow_orders/${order}/shipment`));
+        if (wasSent(shipment?.status)) {
+          await read(`https://core.vinted.fr/api/v2/transactions/${order}/shipment/journey_summary`);
+        }
+      }
+      const count = `${ids.length} open ${1 === ids.length ? 'order' : 'orders'}`;
+      const done = 0 < ids.length ? `${count} brought up to date` : 'New orders read: none open';
+      progress(
+        0 < refused ? `${done}, but the site refused ${refused} ${1 === refused ? 'call' : 'calls'}` : done,
+        false,
+      );
+    } catch {
+      progress('Stopped bringing your open orders up to date', false);
+    }
+  };
+
+  /** Asks Colisée (through relay.js) for this site's open orders a few seconds in, once the page's own calls went out. */
+  const startSweep = () => {
+    const site = /(^|\.)vinted\.fr$/.test(location.hostname)
+      ? 'vinted'
+      : /(^|\.)leboncoin\.fr$/.test(location.hostname)
+        ? 'leboncoin'
+        : null;
+    if (!site) return;
+    const onAnswer = event => {
+      if (event.source !== window || 'colisee-relay' !== event.data?.source || 'sweep-ids' !== event.data.kind) return;
+      window.removeEventListener('message', onAnswer);
+      const ids = Array.isArray(event.data.ids) ? event.data.ids.filter(id => /^[\w-]+$/.test(String(id))) : [];
+      void sweep(site, ids);
+    };
+    window.addEventListener('message', onAnswer);
+    setTimeout(() => post({kind: 'sweep-ask', url: location.href}), 4000);
+  };
+
   // The data a page arrives with: Next.js puts it in __NEXT_DATA__, or streams it in self.__next_f (app router). eBay's
   // order pages are the page itself, and so are the shops'.
   const copyPage = () => {
@@ -473,6 +576,7 @@
       loadAmazonHistory();
       return copyDrawnPages(onShopPage);
     }
+    startSweep();
     if (/(^|\.)vinted\.fr$/.test(location.hostname)) {
       copyDrawnPages(() => VINTED_MEMBER.test(location.pathname));
       const member = vintedMember();

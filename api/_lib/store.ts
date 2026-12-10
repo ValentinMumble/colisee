@@ -100,6 +100,25 @@ export async function readOrders(): Promise<Order[]> {
   return listOrders([...orders, ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
 }
 
+/** The order ids a site's pages use: Vinted's conversation, Leboncoin's transaction (keys made another way are left). */
+const SITE_IDS = {vinted: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, leboncoin: /^\d+$/};
+
+/**
+ * A site's orders still under way (or not opened yet), the last to move first, by their ids on the site: the extension
+ * reads each one again from any of that site's pages, so you need not open them one by one.
+ */
+export async function openOrderIds(site: keyof typeof SITE_IDS, limit = 25): Promise<string[]> {
+  const stored = Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {});
+  const when = (order: Order) => String(order.updatedAt ?? order.createdAt ?? '');
+
+  return stored
+    .filter(order => order.site === site && 'done' !== order.stage && 'cancelled' !== order.stage)
+    .sort((one, other) => when(other).localeCompare(when(one)))
+    .map(order => order.key.slice(site.length + 1))
+    .filter(id => SITE_IDS[site].test(id))
+    .slice(0, limit);
+}
+
 /**
  * Your ads, newest first: by the day they were listed, then (Vinted gives no day) by their number, newer ones higher.
  * An ad with a sale under way counts as sold: Leboncoin keeps it on sale in its dashboard until the sale is over, but

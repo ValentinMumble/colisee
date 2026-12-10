@@ -3,7 +3,7 @@ import {readCarrier} from './_lib/carriers.js';
 import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {readCapture, SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
-import {saveAds, saveFacts, saveScans} from './_lib/store.js';
+import {openOrderIds, saveAds, saveFacts, saveScans} from './_lib/store.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -32,8 +32,23 @@ export function OPTIONS(request: Request) {
 }
 
 /** GET /api/capture: the extension's popup asks whether Colisée answers. */
-export function GET(request: Request) {
-  return allowExtension(request, json({running: true}));
+/**
+ * Answers the extension: that Colisée runs, or (`?open=vinted`, `?open=leboncoin`, owner only) which of that site's
+ * orders are still under way, for it to read again.
+ */
+export async function GET(request: Request) {
+  const site = new URL(request.url).searchParams.get('open');
+  if (!site) return allowExtension(request, json({running: true}));
+
+  return allowExtension(
+    request,
+    await handle(async () => {
+      if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
+      if ('vinted' !== site && 'leboncoin' !== site) throw new HttpError(400, 'Expected vinted or leboncoin');
+
+      return json({ids: await openOrderIds(site)});
+    }),
+  );
 }
 
 /**

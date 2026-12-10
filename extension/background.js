@@ -219,6 +219,47 @@ const queue = async task => {
   working = false;
 };
 
+/** A site's open orders are read again from its pages (page-hook.js's sweep) at most this often. */
+const SWEEP_EVERY = 15 * 60 * 1000;
+
+/** The site's open orders, by their ids there, from `npm run dev` or else the live site with your key. */
+const openOrders = async site => {
+  const ask = async (url, key) => {
+    try {
+      const headers = key ? {authorization: `Bearer ${key}`} : {};
+      const response = await fetch(`${url}?open=${site}`, {cache: 'no-store', headers});
+      const answer = response.ok ? await response.json() : null;
+
+      return Array.isArray(answer?.ids) ? answer.ids : null;
+    } catch {
+      return null;
+    }
+  };
+  const local = await ask(LOCAL_URL);
+  if (local) return local;
+  const {ownerKey} = await chrome.storage.local.get('ownerKey');
+
+  return ownerKey ? ask(LIVE_URL, ownerKey) : null;
+};
+
+/** A Vinted or Leboncoin page asks whether to read your open orders there again: yes, with their ids, when it is time. */
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if ('sweep' !== message?.type || !sender.tab?.url) return false;
+  const site = siteOf(sender.tab.url);
+  if ('vinted' !== site && 'leboncoin' !== site) return false;
+  void (async () => {
+    const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
+    if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return reply({ids: null});
+    // Taken at once, so two tabs opening together do not both read.
+    await chrome.storage.local.set({sweptAt: {...sweptAt, [site]: Date.now()}}).catch(() => {});
+    const ids = await openOrders(site);
+    if (!ids) await chrome.storage.local.set({sweptAt}).catch(() => {});
+    reply({ids});
+  })();
+
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((message, sender) => {
   // The popup saw `npm run dev` answer.
   if ('hand-over' === message?.type) return void queue(handOver);
