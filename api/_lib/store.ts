@@ -1,6 +1,6 @@
 import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
-import {sameNumber, type Scans} from './carriers.js';
+import {sameNumber, trackPageOf, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
 import {
   applyFact,
@@ -12,6 +12,7 @@ import {
   type Order,
   type ReadStatus,
   type ScanSource,
+  type Step,
 } from './orders.js';
 import {withEuros} from './rates.js';
 
@@ -116,6 +117,21 @@ const salesInPerson = (ads: Record<string, Ad>, marks: Record<string, string>, o
   });
 };
 
+/**
+ * Track ↗ goes to the carrier that has the parcel now: the Track page the extension last read with the latest scan, or,
+ * for a Shop2Shop by Chronopost parcel that Vinted links to DPD Germany (its first leg), Chronopost's page, which shows
+ * both legs.
+ */
+const withTrackLink = (order: Order): Order => {
+  const shop2shop =
+    order.trackingNumber && /chronopost/i.test(order.carrier ?? '') && /dpd\.de/i.test(order.trackingUrl ?? '')
+      ? trackPageOf('www.chronopost.fr', order.trackingNumber.replace(/\s+/g, ''))
+      : undefined;
+  const page = order.trackPage ?? shop2shop;
+
+  return page ? {...order, trackingUrl: page} : order;
+};
+
 export async function readOrders(): Promise<Order[]> {
   const [stored, conversations, ads, marks, followed, ignored] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
@@ -128,7 +144,9 @@ export async function readOrders(): Promise<Order[]> {
   const orders = Object.values(stored ?? {}).map(saved => {
     const kept = ignored?.[saved.key] ? {...saved, ignored: true} : saved;
     const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
-    const order = 'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept;
+    const order = withTrackLink(
+      'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept,
+    );
     if ('leboncoin' !== order.site) return order;
     const conversation = conversationKeys(order)
       .map(key => conversations?.[key])
@@ -278,6 +296,36 @@ export async function saveAds(page: AdsPage): Promise<number> {
  * its timeline, and the stage moves forward (on its way, at the pick-up point, delivered), never back and never past
  * done or cancelled. Gives how many orders it changed.
  */
+/** The latest moment among steps, in milliseconds (none: 0); sources write their zones differently, so as times. */
+const latestOf = (steps: Step[]): number => Math.max(0, ...steps.map(step => Date.parse(step.at) || 0));
+
+const minuteOf = (step: Step): string => {
+  const time = Date.parse(step.at);
+
+  return Number.isNaN(time) ? step.at : new Date(time).toISOString().slice(0, 16);
+};
+
+/**
+ * A parcel's scans after a read: each source's whole history (a Track page or 17TRACK gives all of it each time), side by
+ * side, so a sparse read (17TRACK asking DPD Germany: 2 scans, where Chronopost's page gave 11) adds its newest scan
+ * without wiping the rest. A source's new read replaces its own earlier steps unless it knows less (its latest scan is
+ * older). A 17TRACK scan at the same minute as a Track page's is the same moment, told twice: the page's, which names
+ * the place, is kept. Steps kept from before sources were marked count as `before` (the order's `scansFrom`).
+ */
+export const mergeScans = (kept: Step[], read: Step[], from: ScanSource, before: ScanSource): Step[] => {
+  const sourced = kept.map(step => ({...step, from: step.from ?? before}));
+  const own = sourced.filter(step => step.from === from);
+  const others = sourced.filter(step => step.from !== from);
+  const fresh = read.map(step => ({...step, from}));
+  const newer = latestOf(fresh) >= latestOf(own);
+  const all = [...others, ...(newer ? fresh : own)];
+  const onPages = new Set(all.filter(step => 'extension' === step.from).map(minuteOf));
+
+  return all
+    .filter(step => 'extension' === step.from || !onPages.has(minuteOf(step)))
+    .sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+};
+
 export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
   const read = scans.filter(scan => 0 < scan.steps.length || scan.stage);
   if (0 === read.length) return {orders: 0, added: 0};
@@ -290,21 +338,23 @@ export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orde
         Boolean(order.trackingUrl?.toUpperCase().includes(scan.trackingNumber.toUpperCase())),
     );
     if (!scan) continue;
-    // Each read gives the parcel's whole history (a Track page, or 17TRACK), so it replaces the kept scans rather than
-    // adding to them, unless it knows less (17TRACK asking DPD Germany: 2 scans, where Chronopost's page gave 7): it
-    // wins when its latest scan is later, or as late with at least as many scans.
     const kept = order.scans ?? [];
-    const [readUntil, keptUntil] = [scan.steps.at(-1)?.at ?? '', kept.at(-1)?.at ?? ''];
-    const better = readUntil > keptUntil || (readUntil === keptUntil && scan.steps.length >= kept.length);
-    const next =
-      0 < scan.steps.length && better
-        ? {...order, scans: scan.steps, scansFrom: from, scansReadAt: new Date().toISOString()}
+    const merged = mergeScans(kept, scan.steps, from, order.scansFrom ?? 'extension');
+    const now = new Date().toISOString();
+    const next: Order =
+      0 < scan.steps.length
+        ? {...order, scans: merged, scansFrom: from, scansReadAt: now, scansRead: {...order.scansRead, [from]: now}}
         : {...order, scans: kept};
+    // Track ↗ goes to the carrier whose page knows the latest scan (a Shop2Shop parcel: DPD Germany's, then
+    // Chronopost's).
+    if (scan.page && 'extension' === from && latestOf(scan.steps) >= latestOf(kept)) {
+      next.trackPage = scan.page;
+    }
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
     if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
       next.stage = scan.stage;
     }
-    const latest = next.scans.at(-1)?.at;
+    const latest = next.scans?.at(-1)?.at;
     if (latest && latest > (next.updatedAt ?? '')) next.updatedAt = latest;
     changed.push(next);
   }

@@ -5,6 +5,7 @@ import {
   type Order,
   type PickupPoint,
   type ReadStatus,
+  type ScanSource,
   type Side,
   type Site,
   type Stage,
@@ -55,6 +56,8 @@ export const SITES: Record<Site, {name: string; initial: string}> = {
   decathlon: {name: 'Decathlon', initial: 'D'},
   darty: {name: 'Darty', initial: 'd'},
   ikea: {name: 'IKEA', initial: 'I'},
+  materielnet: {name: 'Materiel.net', initial: 'M'},
+  materielvelo: {name: 'Matériel Vélo', initial: 'MV'},
   shop: {name: 'Other shops', initial: 'S'},
 };
 
@@ -225,17 +228,27 @@ export const Away = () => (
 const moment = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
 
-/** Under a timeline with carrier scans, what each mark stands for: the site, and where the scans came from and when. */
+/** Where a scan came from: its own mark, or (kept from before scans were marked) the order's. */
+const sourceOf = (order: Order, step: Step): ScanSource => step.from ?? order.scansFrom ?? 'extension';
+
+/**
+ * Under a timeline with carrier scans, what each mark stands for: the site, and each source the scans came from (a
+ * Track page, 17TRACK) with when it was last read.
+ */
 const Sources = ({order}: {order: Order}) => {
-  const from = order.scansFrom ?? 'extension';
+  const sources = [...new Set((order.scans ?? []).map(step => sourceOf(order, step)))];
+  const readAt = (from: ScanSource) =>
+    order.scansRead?.[from] ?? (from === order.scansFrom ? order.scansReadAt : undefined);
 
   return (
     <p className="sources">
       <span className="from-site">{siteName(order)}</span>
-      <span className={`from-${from}`}>
-        {'17track' === from ? '17TRACK' : 'Track page'}
-        {order.scansReadAt && `, read ${moment(order.scansReadAt)}`}
-      </span>
+      {sources.map(from => (
+        <span key={from} className={`from-${from}`}>
+          {'17track' === from ? '17TRACK' : 'Track page'}
+          {readAt(from) && `, read ${moment(readAt(from) ?? '')}`}
+        </span>
+      ))}
     </p>
   );
 };
@@ -395,10 +408,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {
         <ol className="timeline">
           {/* Newest first, where the parcel is now under the title; the day once, on the first step of each day. */}
           {steps.map((step, index) => (
-            <li
-              key={`${step.at} ${step.label}`}
-              className={`from-${step.scan ? (order.scansFrom ?? 'extension') : 'site'}`}
-            >
+            <li key={`${step.at} ${step.label}`} className={`from-${step.scan ? sourceOf(order, step) : 'site'}`}>
               <span className="what">
                 {step.label}
                 {step.detail && <span className="detail">{step.detail}</span>}

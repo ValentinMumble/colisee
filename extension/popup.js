@@ -44,6 +44,8 @@ const SITES = [
       {site: 'decathlon', id: 'orders', label: 'Decathlon'},
       {site: 'darty', id: 'orders', label: 'Darty'},
       {site: 'ikea', id: 'orders', label: 'IKEA'},
+      {site: 'materielnet', id: 'orders', label: 'Materiel.net'},
+      {site: 'materielvelo', id: 'orders', label: 'Matériel Vélo'},
       {site: 'shop', id: 'orders', label: 'Other shops (Save this order)'},
     ],
   },
@@ -166,51 +168,6 @@ const SAVED_NOTES = {
   unsaved: "Colisée didn't answer. Is the key saved?",
 };
 
-/**
- * Runs in the order's page: the first item's picture, looked up on the shop, as order pages often show none. The
- * shop's search, asked from its own page (PrestaShop's answers in JSON, each product with its cover picture), and the
- * first result's picture; null when there is no item or no answer.
- */
-const lookUpPhoto = async () => {
-  const cells = [...(document.querySelector('#order-products tbody tr')?.querySelectorAll('td') ?? [])];
-  const cell =
-    cells.find(one => /^(produit|product)$/i.test(one.dataset.label ?? '')) ??
-    cells.find(one => one.querySelector('strong'));
-  const name = (cell?.querySelector('strong') ?? cell)?.textContent
-    ?.replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\s+-\s+[^-:]+:\s*.+$/, '');
-  if (!name) return null;
-  const search = new URL('/index.php', location.origin);
-  const query = {controller: 'search', s: name, ajax: '1', 'from-xhr': '1', resultsPerPage: '1'};
-  for (const [key, value] of Object.entries(query)) search.searchParams.set(key, value);
-  try {
-    const response = await fetch(search, {
-      headers: {accept: 'application/json', 'x-requested-with': 'XMLHttpRequest'},
-      signal: AbortSignal.timeout(8000),
-    });
-    const text = await response.text();
-    try {
-      const cover = JSON.parse(text).products?.[0]?.cover;
-      const url = cover?.bySize?.home_default?.url ?? cover?.medium?.url ?? cover?.large?.url ?? cover?.small?.url;
-      if (url) return url;
-    } catch {
-      // A search page in HTML: its first product picture.
-    }
-
-    return text.match(/https?:[^"'\s]+-(home|medium|large)_default\/[^"'\s]+\.(jpe?g|png|webp)/)?.[0] ?? null;
-  } catch {
-    return null;
-  }
-};
-
-/** The copied page with the picture found for it, in a meta tag the reader looks for. */
-const withPhoto = (html, photo) => {
-  const meta = `<meta name="colisee:photo" content="${photo.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
-
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, head => head + meta) : meta + html;
-};
-
 document.getElementById('save-shop').addEventListener('click', async () => {
   const note = document.getElementById('save-shop-note');
   note.hidden = false;
@@ -225,8 +182,12 @@ document.getElementById('save-shop').addEventListener('click', async () => {
     });
     let body = page;
     try {
-      const [{result: photo}] = await chrome.scripting.executeScript({target: {tabId: tab.id}, func: lookUpPhoto});
-      if ('string' === typeof photo && /^https?:\/\//.test(photo)) body = withPhoto(page, photo);
+      await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['shop-photo.js']});
+      const [{result: photo}] = await chrome.scripting.executeScript({
+        target: {tabId: tab.id},
+        func: () => globalThis.coliseeShopPhoto(),
+      });
+      if ('string' === typeof photo && /^https?:\/\//.test(photo)) body = globalThis.coliseeWithPhoto(page, photo);
     } catch {
       // No picture: the order is saved without one.
     }

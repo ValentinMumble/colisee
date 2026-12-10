@@ -1,7 +1,8 @@
 # Colisée
 
 Your Vinted, Leboncoin and eBay sales, purchases and parcels in one place, plus your orders from Amazon,
-Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac and IKEA (their readers are in `api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
+Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net and Matériel Vélo (their readers are in
+`api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
 
 None of the sites has an API for private sellers, so a Chrome extension reads what their pages show you while you browse
 (your orders, parcels and ads). It never clicks, posts or buys anything there. Parcel tracking is the timeline each
@@ -53,6 +54,9 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 - On an Amazon orders page it reads the rest of your order history itself (Amazon shows one year at a time, ten a
   page): every year once, the current and last year again on a later day, one page every 2 s. The page's notice
   says which year it reads: keep the tab open until it says it read them all.
+- On Materiel.net, "Mes commandes" loads its orders a year at a time: pick each year, and open "Détails" once per
+  order for its item and photo (until then the order shows as "Order <number>"). On Matériel Vélo, the list of your
+  orders is enough: its cards name the items, with their pictures and the carrier's tracking link.
 - On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
   shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
@@ -81,10 +85,13 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 (IndexedDB) for offline use: totals sold and bought in euros (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
 for a purchase); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
-site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when the scans
-were read), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
+site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when each was
+last read; the two sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
+history, and a scan both give at the same minute shows once), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
 (name, address, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
-Parcel offers to add a number just copied), then Label ↗ (a Leboncoin sale to send), Track ↗ and Open on <site> ↗,
+Parcel offers to add a number just copied), then Label ↗ (a Leboncoin sale to send), Track ↗ (to the carrier that has
+the parcel now: the Track page with the latest scan, or Chronopost's for a Shop2Shop parcel Vinted links to DPD
+Germany) and Open on <site> ↗,
 and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
 leaves the totals, month sums, flips and To do, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
 address names the open order (`/ebay/12-34567-89012`). Above the lists:

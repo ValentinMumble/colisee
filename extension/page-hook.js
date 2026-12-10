@@ -46,7 +46,9 @@
   /**
    * The shops you buy from: their order pages (path and query), and the servers that answer those pages with your
    * orders. On an order page Colisée copies the page once it has drawn (some shops build it in the browser) and every
-   * JSON answer from those servers; AliExpress answers through script tags (JSONP), copied as they arrive.
+   * JSON answer from those servers (`calls`: only those paths); AliExpress answers through script tags (JSONP), copied
+   * as they arrive, and Materiel.net in HTML (`html`). On a PrestaShop shop (`photo`) an order's page is copied with its
+   * first item's picture, looked up on the shop (shop-photo.js), as the page shows none.
    */
   const SHOPS = [
     {
@@ -75,6 +77,22 @@
       host: /^www\.ikea\.com$/,
       pages: /^\/[a-z]{2}\/[a-z]{2}\/(purchases|profile\/(purchases|orders))/,
       data: /(^|\.)ikea\.com$/,
+    },
+    // Its order rows for a year, and each order's details, load in HTML when you pick the year and open "Détails".
+    {
+      host: /^secure\.materiel\.net$/,
+      pages: /^\/Account/i,
+      data: /^secure\.materiel\.net$/,
+      calls: /^\/Orders\/Partial/i,
+      html: true,
+    },
+    // PrestaShop: your orders' list and each order's page are the pages themselves, and it makes no calls worth copying.
+    {
+      host: /^www\.materiel-velo\.com$/,
+      pages: /^\/(historique-des-commandes|index\.php\?controller=(history|order-detail))/i,
+      data: /^www\.materiel-velo\.com$/,
+      calls: /(?!)/,
+      photo: true,
     },
   ];
   /**
@@ -121,7 +139,8 @@
   const kindOf = (url, contentType) => {
     const address = addressOf(url);
     if (address.origin === ORIGIN && contentType.includes('text/x-component')) return 'page';
-    if (!isData(url) || !contentType.includes('json')) return null;
+    const copied = contentType.includes('json') || (Boolean(SHOP?.html) && contentType.includes('text/html'));
+    if (!isData(url) || !copied) return null;
 
     return address.pathname.startsWith('/_next/data/') ? 'page' : 'api';
   };
@@ -546,8 +565,14 @@
       if (location.href === copied || !isWanted()) return;
       copied = location.href;
       const href = location.href;
-      setTimeout(() => {
-        if (location.href === href) send('page', href, 200, document.documentElement.outerHTML);
+      setTimeout(async () => {
+        if (location.href !== href) return;
+        let page = document.documentElement.outerHTML;
+        if (SHOP?.photo && /[?&]id_order=\d/.test(location.search) && window.coliseeShopPhoto) {
+          const photo = await window.coliseeShopPhoto().catch(() => null);
+          if ('string' === typeof photo && /^https?:\/\//.test(photo)) page = window.coliseeWithPhoto(page, photo);
+        }
+        send('page', href, 200, page);
       }, 4000);
     };
     check();

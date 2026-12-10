@@ -34,6 +34,8 @@ const SITE_HOSTS = [
   ['decathlon', /(^|\.)decathlon\.fr$/],
   ['darty', /(^|\.)darty\.com$/],
   ['ikea', /(^|\.)ikea\.com$/],
+  ['materielnet', /(^|\.)materiel\.net$/],
+  ['materielvelo', /(^|\.)materiel-velo\.com$/],
   [
     'carrier',
     /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn))$/,

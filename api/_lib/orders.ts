@@ -16,6 +16,8 @@ export type Site =
   | 'decathlon'
   | 'darty'
   | 'ikea'
+  | 'materielnet'
+  | 'materielvelo'
   | 'shop';
 
 /** Every site Colisée reads: the two where you sell, eBay, then the shops you buy from. */
@@ -31,6 +33,8 @@ export const SITES: Site[] = [
   'decathlon',
   'darty',
   'ikea',
+  'materielnet',
+  'materielvelo',
   // Any other shop: an order page you saved with the extension's "Save this order" (shops.ts, readAnyShop).
   'shop',
 ];
@@ -45,9 +49,10 @@ export type Stage = 'ongoing' | 'paid' | 'shipped' | 'pickup' | 'delivered' | 'd
 export const STAGES: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered', 'done', 'cancelled'];
 
 /** One step of an order's timeline, in English. */
-export type Step = {at: string; label: string; detail?: string};
-
 export type ScanSource = 'extension' | '17track';
+
+/** A step of an order's timeline; a carrier scan also says where it came from (a Track page or 17TRACK). */
+export type Step = {at: string; label: string; detail?: string; from?: ScanSource};
 
 export type Order = {
   /** `vinted:<conversation id>` or `leboncoin:<purchase id>`. */
@@ -78,10 +83,14 @@ export type Order = {
   timeline: Step[];
   /** The carrier's own scans, from its Track page (carriers.ts): shown in the timeline (src/Orders.tsx, stepsOf). */
   scans?: Step[];
-  /** Where the scans came from: the carrier's Track page copied by the extension, or 17TRACK (track17.ts). */
+  /** Where the latest scans came from: the carrier's Track page copied by the extension, or 17TRACK (track17.ts). */
   scansFrom?: ScanSource;
   /** When they were read. */
   scansReadAt?: string;
+  /** When each source was last read (the scans hold both, each step saying its own). */
+  scansRead?: Partial<Record<ScanSource, string>>;
+  /** The Track page of the carrier that has the parcel now, read by the extension: Track ↗ goes there. */
+  trackPage?: string;
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;
@@ -111,6 +120,11 @@ export type Fact = Partial<Omit<Order, 'key' | 'site' | 'timeline'>> & {
   /** Vinted's order number: its order and shipment pages name it, not the conversation. */
   orderId?: string;
   timeline?: Step[];
+  /**
+   * A name for an order this page lists without its items (a shop's order list): it stands in until a page that names
+   * them is read, and never replaces their name.
+   */
+  untitled?: string;
   /** Leboncoin: a conversation, which is no order but ties to one by its ad and the other person (no `id`). */
   conversation?: Conversation;
 };
@@ -811,7 +825,7 @@ export function readCapture(capture: Capture): Fact[] {
 }
 
 /** Fields that only tie facts together, or merge their own way. */
-const LINKS = ['key', 'id', 'orderId', 'timeline', 'stage', 'conversation'];
+const LINKS = ['key', 'id', 'orderId', 'timeline', 'stage', 'conversation', 'untitled'];
 
 export const mergeTimelines = (one: Step[], other: Step[]): Step[] => {
   const steps = new Map([...one, ...other].map(step => [`${step.at} ${step.label}`, step]));
@@ -840,6 +854,7 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
     if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;
     (next as Json)[field] = value;
   }
+  if (fact.untitled && !next.title) next.title = fact.untitled;
   if (fact.timeline) next.timeline = mergeTimelines(next.timeline, fact.timeline);
   if (fact.stage && (!next.stage || STAGES.indexOf(next.stage) < STAGES.indexOf(fact.stage))) next.stage = fact.stage;
   const first = [order?.createdAt, fact.createdAt, next.timeline[0]?.at].filter(Boolean).sort()[0];

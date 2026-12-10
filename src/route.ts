@@ -22,6 +22,8 @@ const SITES = [
   'decathlon',
   'darty',
   'ikea',
+  'materielnet',
+  'materielvelo',
   'shop',
 ];
 

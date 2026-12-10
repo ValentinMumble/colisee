@@ -4,7 +4,7 @@ import {readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {readCarrier} from '../_lib/carriers.js';
-import {readCapture} from '../_lib/orders.js';
+import {mergeFacts, readCapture} from '../_lib/orders.js';
 
 describe('Vinted', () => {
   it('reads an order conversation: its steps in English, where it stands, the day to send by', () => {
@@ -160,6 +160,109 @@ describe('Fnac', () => {
   });
 });
 
+describe('Materiel.net', () => {
+  const rows = `<div class="historic"><div class="historic__head"><div class="historic-table">
+    <div class="historic-cell historic-cell--ref">Nº 0000000000001X</div>
+    <div class="historic-cell historic-cell--seller d-none d-xl-table-cell">Materiel.Net<span class="d-xl-none">Vendue par :</span></div>
+    <div class="historic-cell historic-cell--price">1 234€ TTC<sup>90</sup></div>
+    <div class="historic-cell historic-cell--date">25/11/2025</div>
+    <div class="historic-cell historic-cell--track historic-cell--track-deliver">Expédiée<div class="tracking"> </div></div>
+    <div class="historic-cell historic-cell--details"><a href="/Orders/PartialCompletedOrderContent?orderId=C000000001&amp;orderDate=11%2F25%2F2025%2012%3A14%3A24&amp;orderType=Web">Détails</a></div>
+  </div></div><div class="historic__body collapse"></div></div>`;
+  const details = `<div class="order"><div class="order__body"><div class="order-table">
+    <div class="order-cell order-cell--pic"><img class="img-fluid" src="https://media.example.com/r80/products/A1.jpg"><span>Produit retourné</span></div>
+    <div class="order-cell order-cell--designation"><a href="/p/1">Un écran 27 pouces - Occasion</a></div>
+    <div class="order-cell order-cell--price">1 225€<sup>95</sup></div>
+  </div></div><div class="order__foot"><div class="order-table order-table--total">
+    <div class="order-cell">Total de la commande</div><div class="order-cell order-cell--total">1 234€<sup>90</sup></div>
+  </div></div></div>`;
+
+  it('reads a row: its number stands in for a title until the details name the item', () => {
+    const [row] = readCapture({
+      site: 'materielnet',
+      url: 'https://secure.materiel.net/Orders/PartialCompletedOrdersHeader',
+      body: rows,
+    });
+    expect(row).toMatchObject({
+      site: 'materielnet',
+      id: 'C000000001',
+      untitled: 'Order 0000000000001X',
+      price: 123490,
+      person: 'Materiel.Net',
+      createdAt: '2025-11-25T12:14:24',
+    });
+    const [order] = mergeFacts([row]);
+    expect(order.title).toBe('Order 0000000000001X');
+  });
+
+  it('reads the details: the item, its picture at 300px, and a return that cancels it; a row read again keeps the name', () => {
+    const url =
+      'https://secure.materiel.net/Orders/PartialCompletedOrderContent?orderId=C000000001&orderDate=11%2F25%2F2025%2012%3A14%3A24&orderType=Web';
+    const [detail] = readCapture({site: 'materielnet', url, body: details});
+    expect(detail).toMatchObject({
+      id: 'C000000001',
+      title: 'Un écran 27 pouces - Occasion',
+      photo: 'https://media.example.com/r300/products/A1.jpg',
+      price: 123490,
+      stage: 'cancelled',
+    });
+    const row = readCapture({site: 'materielnet', url: 'https://secure.materiel.net/Account', body: rows});
+    const [order] = mergeFacts([...row, detail, ...row]);
+    expect(order).toMatchObject({title: 'Un écran 27 pouces - Occasion', stage: 'cancelled'});
+  });
+});
+
+describe('PrestaShop', () => {
+  it('reads order cards: the items from their pictures, the ones not pictured, and the tracking link', () => {
+    const card = (reference: string, id: number, pictures: string, extra = '') =>
+      `<div class="c-history__item"><span class="u-txt-sm">Référence commande</span> <span class="u-font-weight-bold">${reference}</span>
+        <span class="u-txt-sm">Date</span> <span class="u-font-weight-bold">18/04/2025</span>
+        <span class="u-txt-sm">Montant total</span> <span class="u-font-weight-bold">143,70&nbsp;€</span>
+        <span class="c-history__data-status u-font-weight-bold">Expédiée</span>
+        ${pictures}
+        <a class="u-mt-2" href="https://shop.example/index.php?controller=order-detail&amp;id_order=${id}" data-link-action="view-order-details">Détails</a>
+        ${extra}</div>`;
+    const picture = (name: string, more = '') =>
+      `<div class="c-history__img"><a href="#"><img class="u-img-fluid" src="https://shop.example/${name}.jpg" alt="${name} (Coloris : noir)">${more}</a></div>`;
+    const page = `<script>var prestashop = {};</script><div class="c-history">
+      ${card('AAAAAAAAA', 1, picture('Un pneu') + picture('Une chambre', '<div class="c-history__img--watermark"> +2 </div>'), '<a class="c-btn--underline" href="https://carrier.example/traces_12345678901234">Suivre la commande</a>')}
+      ${card('BBBBBBBBB', 2, picture('Un cuissard'))}
+      </div><footer><img src="https://shop.example/logo.png" alt="Logo"></footer>`;
+    const facts = readCapture({site: 'materielvelo', url: 'https://shop.example/historique-des-commandes', body: page});
+    expect(facts.map(fact => [fact.id, fact.title, fact.price])).toEqual([
+      ['1', 'Un pneu + 3 more', 14370],
+      ['2', 'Un cuissard', 14370],
+    ]);
+    expect(facts[0]).toMatchObject({
+      photo: 'https://shop.example/Un pneu.jpg',
+      createdAt: '2025-04-18',
+      trackingNumber: '12345678901234',
+      trackingUrl: 'https://carrier.example/traces_12345678901234',
+    });
+  });
+
+  it('reads the list of your orders: reference, date, total and status, linked to each order page', () => {
+    const page = `<script>var prestashop = {};</script><table><thead><tr><th>Référence</th><th>Date</th></tr></thead><tbody>
+      <tr><th scope="row">ABCDEFGHI</th><td>03/11/2025</td><td class="text-xs-right">49,90 €</td><td>Carte bancaire</td>
+        <td><span class="label label-pill bright" style="background-color:#32CD32">Livré</span></td>
+        <td class="order-actions"><a href="https://shop.example/index.php?controller=order-detail&amp;id_order=42" data-link-action="view-order-details">Détails</a></td></tr>
+    </tbody></table>`;
+    const [fact] = readCapture({
+      site: 'materielvelo',
+      url: 'https://www.materiel-velo.com/historique-des-commandes',
+      body: page,
+    });
+    expect(fact).toMatchObject({
+      site: 'materielvelo',
+      id: '42',
+      untitled: 'Order ABCDEFGHI',
+      price: 4990,
+      createdAt: '2025-11-03',
+      url: 'https://shop.example/index.php?controller=order-detail&id_order=42',
+    });
+  });
+});
+
 describe('Carriers', () => {
   it('reads La Poste: each scan in English, by time, and where the parcel stands', () => {
     const [scans] = readCarrier('https://www.laposte.fr/ssu/sun/back/suivi-unifie/6C00000000001?lang=fr', [
@@ -176,6 +279,7 @@ describe('Carriers', () => {
     ]);
 
     expect(scans.trackingNumber).toBe('6C00000000001');
+    expect(scans.page).toBe('https://www.laposte.fr/outils/suivre-vos-envois?code=6C00000000001');
     expect(scans.stage).toBe('delivered');
     expect(scans.steps).toEqual([
       {at: '2026-12-07T09:00:00.000Z', label: 'Picked up by La Poste'},

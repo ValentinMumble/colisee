@@ -7,7 +7,24 @@ import type {Stage, Step} from './orders.js';
  * Orange Connex);
  * the scans join the timeline of the order with that tracking number (store.ts, saveScans).
  */
-export type Scans = {trackingNumber: string; steps: Step[]; stage?: Extract<Stage, 'shipped' | 'pickup' | 'delivered'>};
+export type Scans = {
+  trackingNumber: string;
+  steps: Step[];
+  stage?: Extract<Stage, 'shipped' | 'pickup' | 'delivered'>;
+  /** The carrier's own Track page for the number, for a person to open. */
+  page?: string;
+};
+
+/** The Track page a person opens, for the carriers whose address is known from the number alone. */
+export const trackPageOf = (host: string, number: string): string | undefined => {
+  const code = encodeURIComponent(number);
+  if (/(^|\.)chronopost\.fr$/.test(host))
+    return `https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=${code}`;
+  if (/(^|\.)vintedgo\.com$/.test(host)) return `https://vintedgo.com/fr/tracking/${code}`;
+  if (/(^|\.)laposte\.fr$/.test(host)) return `https://www.laposte.fr/outils/suivre-vos-envois?code=${code}`;
+
+  return undefined;
+};
 
 /** The carriers whose Track pages the extension copies, by address. */
 export const CARRIER_HOSTS =
@@ -314,12 +331,23 @@ const readLaPoste = (url: URL, body: unknown): Scans[] => {
 /** The scans one copied Track page holds (each carrier's reader comes from its saved pages, in captures/carrier/). */
 export function readCarrier(url: string, body: unknown): Scans[] {
   const address = new URL(url);
-  if (!CARRIER_HOSTS.test(address.hostname) || undefined === body) return [];
-  if (/(^|\.)chronopost\.fr$/.test(address.hostname)) return readChronopost(address, body);
-  if (/(^|\.)mondialrelay\.(com|fr)$/.test(address.hostname)) return readMondialRelay(address, body);
-  if (/(^|\.)vintedgo\.com$/.test(address.hostname)) return readVintedGo(address, body);
-  if (/(^|\.)orangeconnex\.com$/.test(address.hostname)) return readOrangeConnex(address, body);
-  if (/(^|\.)laposte\.fr$/.test(address.hostname)) return readLaPoste(address, body);
+  const host = address.hostname;
+  if (!CARRIER_HOSTS.test(host) || undefined === body) return [];
+  const read = /(^|\.)chronopost\.fr$/.test(host)
+    ? readChronopost
+    : /(^|\.)mondialrelay\.(com|fr)$/.test(host)
+      ? readMondialRelay
+      : /(^|\.)vintedgo\.com$/.test(host)
+        ? readVintedGo
+        : /(^|\.)orangeconnex\.com$/.test(host)
+          ? readOrangeConnex
+          : /(^|\.)laposte\.fr$/.test(host)
+            ? readLaPoste
+            : undefined;
 
-  return [];
+  return (read?.(address, body) ?? []).map(scans => {
+    const page = trackPageOf(host, scans.trackingNumber);
+
+    return page ? {...scans, page} : scans;
+  });
 }

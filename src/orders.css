@@ -713,6 +713,20 @@
   background: #0058a3;
 }
 
+.badge.materielnet {
+  background: #ef3240;
+}
+
+.badge.materielvelo {
+  font-size: 10px;
+  color: #0b0b0b;
+  background: #f7ea0b;
+}
+
+.compact .order .badge.materielvelo {
+  font-size: 8px;
+}
+
 .badge.shop {
   color: #0b0b0b;
   background: #f2f2f2;

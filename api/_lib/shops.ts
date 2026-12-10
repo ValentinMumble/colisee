@@ -1,4 +1,5 @@
-// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac and IKEA. Each one's saved
+// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net and
+// Matériel Vélo. Each one's saved
 // order pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's
 // order number. Pure: no DOM, no Node.
 
@@ -35,6 +36,22 @@ const moneyOf = (text: string | undefined): {price?: number; currency?: string} 
   const currency = text.includes('$') ? 'USD' : text.includes('£') ? 'GBP' : 'EUR';
 
   return {price: Number(whole) * 100 + Number((decimals?.[1] ?? '0').padEnd(2, '0')), currency};
+};
+
+/** A price with its cents in a superscript, "522€ TTC<sup>90</sup>" (Materiel.net): in cents. */
+const supPrice = (html: string | undefined): number | undefined => {
+  const euros = html?.match(/(\d[\d\s\u00a0\u202f.]*)€/)?.[1];
+  if (!euros) return undefined;
+
+  return Number(euros.replace(/\D/g, '')) * 100 + Number(html?.match(/<sup[^>]*>\s*(\d{1,2})\s*<\/sup>/)?.[1] ?? 0);
+};
+
+/** "11/25/2025 12:14:24", month first, as "2025-11-25T12:14:24". */
+const monthFirst = (text: string | null | undefined): string | undefined => {
+  const match = text?.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})/);
+  const two = (part: string) => part.padStart(2, '0');
+
+  return match ? `${match[3]}-${two(match[1])}-${two(match[2])}T${two(match[4])}:${match[5]}:${match[6]}` : undefined;
 };
 
 /** "18/11/2026" as "2026-11-18". */
@@ -500,6 +517,71 @@ const tableAt = (html: string, id: string): string => {
   return html.slice(start).match(/^[\s\S]*?<\/table>/)?.[0] ?? '';
 };
 
+const MATERIEL_NET_ORDERS = 'https://secure.materiel.net/Account';
+
+/** A Materiel.net order row's cell, by its name (`historic-cell--price`). */
+const historicCell = (row: string, name: string): string | undefined =>
+  row.match(new RegExp(`historic-cell--${name}[^"]*"[^>]*>([\\s\\S]*?)</div>`))?.[1];
+
+/**
+ * Materiel.net's order rows (its "Mes commandes" page, and the rows it loads for a year): number, seller, price, date
+ * and status, but not the items, which load with each order's details. Keyed by the inner order id its "Détails" link
+ * carries, which the details are asked with.
+ */
+const readMaterielNetRows = (html: string): Fact[] =>
+  html
+    .split('historic__head')
+    .slice(1)
+    .map(row => {
+      const link = decode(row.match(/href="([^"]*orderId=[^"]*)"/)?.[1] ?? '');
+      const query = new URLSearchParams(link.split('?')[1] ?? '');
+      const number = textOf(historicCell(row, 'ref')).replace(/^N[º°o]\s*/i, '');
+      const seller = textOf(historicCell(row, 'seller'))
+        .replace(/vendue? par\s*:?/i, '')
+        .trim();
+      const [status, tracking] = (historicCell(row, 'track') ?? '').split(/<div[^>]+class="tracking/);
+      const trackingUrl = tracking?.match(/href="(https?:[^"]+)"/)?.[1];
+
+      return purchase('materielnet', {
+        id: query.get('orderId') ?? (number || undefined),
+        untitled: number && `Order ${number}`,
+        person: seller || 'Materiel.net',
+        price: supPrice(historicCell(row, 'price')),
+        createdAt: monthFirst(query.get('orderDate')) ?? slashDate(textOf(historicCell(row, 'date'))),
+        stage: stageOf(textOf(status)),
+        trackingUrl: trackingUrl && decode(trackingUrl),
+        url: MATERIEL_NET_ORDERS,
+      });
+    })
+    .filter(fact => fact.id);
+
+/**
+ * One Materiel.net order's details, loaded when its "Détails" opens: the items (name, picture, "Produit retourné" under
+ * one sent back) and the total. An order whose items all went back counts as cancelled.
+ */
+const readMaterielNetOrder = (url: URL, html: string): Fact[] => {
+  const id = url.searchParams.get('orderId');
+  const names = [...html.matchAll(/order-cell--designation[^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/g)]
+    .map(match => textOf(match[1]))
+    .filter(Boolean);
+  if (!id || 0 === names.length) return [];
+  const picture = html.match(/order-cell--pic[^>]*>[\s\S]*?<img[^>]+?(?:data-src|src)="(https?:[^"]+)"/)?.[1];
+  const returned = (html.match(/Produit retourn/gi) ?? []).length;
+
+  return [
+    purchase('materielnet', {
+      id,
+      title: titleOf(names),
+      // The list's 80px picture; the shop's image server has the same at 300px.
+      photo: picture && decode(picture).replace(/\/r\d+\//, '/r300/'),
+      price: supPrice(html.match(/order-cell--total[^>]*>([\s\S]*?)<\/div>/)?.[1]),
+      createdAt: monthFirst(url.searchParams.get('orderDate')),
+      stage: returned >= names.length ? 'cancelled' : 'paid',
+      url: MATERIEL_NET_ORDERS,
+    }),
+  ];
+};
+
 /** A PrestaShop order status, in English (its default French and English names). */
 const PRESTASHOP_STATUSES: [RegExp, string][] = [
   [/paiement accept|payment accept/i, 'Payment accepted'],
@@ -516,7 +598,7 @@ const PRESTASHOP_STATUSES: [RegExp, string][] = [
  * `#order-history` table (newest first), the items in `#order-products`, the total on its `line-total` row, and the
  * carrier and tracking number in the table headed "Numéro de suivi". The shop's name is its `og:site_name`.
  */
-const readPrestaShop = (url: URL, html: string): Fact[] => {
+const readPrestaShop = (url: URL, html: string, site: Site): Fact[] => {
   const orderId = url.searchParams.get('id_order');
   if (!orderId) return [];
   const host = url.hostname.replace(/^www\./, '');
@@ -554,16 +636,10 @@ const readPrestaShop = (url: URL, html: string): Fact[] => {
   const stage = latest ? stageOf(latest.label) : 'paid';
   const due = slashDate(html.match(/Livraison pr[ée]vue le\s*(\d{2}\/\d{2}\/\d{4})/)?.[1]);
   if (latest && due && 'shipped' === stage) latest.detail = `Due ${shortDay(due)}`;
-  const page = new URL(url.origin + url.pathname);
-  for (const key of ['controller', 'id_order']) {
-    const value = url.searchParams.get(key);
-    if (value) page.searchParams.set(key, value);
-  }
-
   return [
-    purchase('shop', {
-      id: `${host}/${orderId}`,
-      shop: name,
+    purchase(site, {
+      id: prestaShopId(site, url, orderId),
+      shop: 'shop' === site ? name : undefined,
       title: titleOf(names),
       // The first item's picture, which the extension looks up on the shop when it saves the page (none on it).
       photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
@@ -575,9 +651,113 @@ const readPrestaShop = (url: URL, html: string): Fact[] => {
       trackingNumber: trackingNumber || undefined,
       trackingUrl: trackingLink && decode(trackingLink),
       timeline,
-      url: page.href,
+      url: prestaShopPage(url),
     }),
   ].filter(fact => fact.title);
+};
+
+/** A PrestaShop order's id: its number, with the shop's address for one under "Other shops". */
+const prestaShopId = (site: Site, url: URL, orderId: string): string =>
+  'shop' === site ? `${url.hostname.replace(/^www\./, '')}/${orderId}` : orderId;
+
+/** A PrestaShop order page's own address: its controller and order number, nothing else from the query. */
+const prestaShopPage = (link: URL): string => {
+  const page = new URL(link.origin + link.pathname);
+  for (const key of ['controller', 'id_order']) {
+    const value = link.searchParams.get(key);
+    if (value) page.searchParams.set(key, value);
+  }
+
+  return page.href;
+};
+
+/** A PrestaShop status as English, and the stage it means. */
+const prestaShopStatus = (said: string): {label: string; stage: Stage} => {
+  const label = PRESTASHOP_STATUSES.find(([pattern]) => pattern.test(said))?.[1] ?? said;
+
+  return {label, stage: label ? stageOf(label) : 'paid'};
+};
+
+/**
+ * An order card in a PrestaShop theme that draws your orders as cards (`c-history__item`, Matériel Vélo's): reference,
+ * date, total and status, each item's picture with its full name in the alt text ("+2" on the last one for the items
+ * not pictured), and "Suivre la commande", the carrier's tracking page.
+ */
+const readPrestaShopCard = (url: URL, card: string, site: Site): Fact | undefined => {
+  const link = decode(card.match(/href="([^"]*controller=order-detail[^"]*)"/)?.[1] ?? '');
+  const orderLink = link ? new URL(link, url) : undefined;
+  const orderId = orderLink?.searchParams.get('id_order');
+  if (!orderLink || !orderId) return undefined;
+  const after = (label: string) =>
+    textOf(card.match(new RegExp(`${label}\\s*</span>\\s*<span[^>]*>([\\s\\S]*?)</span>`, 'i'))?.[1]);
+  // Only the card's own picture boxes: the last card runs on to the end of the page, footer pictures included.
+  const pictures = [
+    ...card.matchAll(/class="c-history__img"[^>]*>\s*<a[^>]*>\s*<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"/g),
+  ];
+  // "Pneu vélo course Continental Grand Prix 5000 (Coloris : noir - Dimension : 700x30)": the item, without its options.
+  const names = pictures.map(match => decode(match[2]).replace(/\s*\([^()]*:[^()]*\)\s*$/, '')).filter(Boolean);
+  const more = Number(card.match(/c-history__img--watermark[^>]*>\s*\+(\d+)/)?.[1] ?? 0);
+  const tracking = card.match(/<a[^>]+href="(https?:[^"]+)"[^>]*>\s*Suivre la commande/i)?.[1];
+  const trackingUrl = tracking && decode(tracking);
+  const reference = after('Référence commande');
+
+  return purchase(site, {
+    id: prestaShopId(site, url, orderId),
+    title: titleOf(names, names.length + more),
+    untitled: reference && `Order ${reference}`,
+    photo: pictures[0] && decode(pictures[0][1]),
+    ...moneyOf(after('Montant total')),
+    createdAt: slashDate(after('Date')),
+    stage: prestaShopStatus(textOf(card.match(/c-history__data-status[^>]*>([\s\S]*?)<\/span>/)?.[1])).stage,
+    trackingUrl,
+    trackingNumber: trackingUrl?.match(/(\d{10,})(?!.*\d{10,})/)?.[1],
+    url: prestaShopPage(orderLink),
+  });
+};
+
+/**
+ * A PrestaShop shop's order list (`historique-des-commandes`, `?controller=history`): one table row per order (or one
+ * card, in a theme that draws them so), with its reference, date, total, status and a link to the order's page, which
+ * names the items.
+ */
+const readPrestaShopHistory = (url: URL, html: string, site: Site): Fact[] => {
+  if (html.includes('c-history__item')) {
+    return html
+      .split(/<div[^>]+class="c-history__item"/)
+      .slice(1)
+      .flatMap(card => readPrestaShopCard(url, card, site) ?? []);
+  }
+  const seen = new Set<string>();
+
+  return (html.match(/<tr[\s\S]*?<\/tr>/g) ?? []).flatMap(row => {
+    const link = decode(row.match(/href="([^"]*[?&](?:amp;)?id_order=\d+[^"]*)"/)?.[1] ?? '');
+    const orderLink = link ? new URL(link, url) : undefined;
+    const orderId = orderLink?.searchParams.get('id_order');
+    if (!orderLink || !orderId || seen.has(orderId)) return [];
+    seen.add(orderId);
+    const cells = [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(match => match[1]);
+    const reference = textOf(cells[0]);
+    const said = textOf(row.match(/<span[^>]+class="[^"]*label[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1]);
+
+    return [
+      purchase(site, {
+        id: prestaShopId(site, url, orderId),
+        untitled: reference && `Order ${reference}`,
+        ...moneyOf(cells.map(textOf).find(text => /\d\s*€|€\s*\d/.test(text))),
+        createdAt: slashDate(textOf(row)),
+        stage: prestaShopStatus(said).stage,
+        url: prestaShopPage(orderLink),
+      }),
+    ];
+  });
+};
+
+/** Any page of a PrestaShop shop: an order's page, or the list of your orders. */
+const readPrestaShopPage = (url: URL, html: string, site: Site): Fact[] => {
+  if (!/var prestashop\s*=/.test(html)) return [];
+  if (url.searchParams.has('id_order')) return readPrestaShop(url, html, site);
+
+  return readPrestaShopHistory(url, html, site);
 };
 
 /**
@@ -585,8 +765,7 @@ const readPrestaShop = (url: URL, html: string): Fact[] => {
  * software it runs on (PrestaShop so far); a page none of them reads gives nothing, and stays in captures/shop/ for a
  * reader.
  */
-const readAnyShop = (url: URL, html: string): Fact[] =>
-  /var prestashop\s*=/.test(html) && url.searchParams.has('id_order') ? readPrestaShop(url, html) : [];
+const readAnyShop = (url: URL, html: string): Fact[] => readPrestaShopPage(url, html, 'shop');
 
 /** What one saved shop page says about orders; undefined for a page that is not a shop's. */
 export function readShop(capture: Capture): Fact[] | undefined {
@@ -612,6 +791,13 @@ export function readShop(capture: Capture): Fact[] | undefined {
         : [];
     case 'fnac':
       return isObject(body) && /\/customercareapi\/[^/]+\/accounts\/[^/]+\/orders$/.test(path) ? readFnac(body) : [];
+    case 'materielnet':
+      if ('string' !== typeof body) return [];
+      return path.endsWith('/PartialCompletedOrderContent')
+        ? readMaterielNetOrder(url, body)
+        : readMaterielNetRows(body);
+    case 'materielvelo':
+      return 'string' === typeof body ? readPrestaShopPage(url, body, 'materielvelo') : [];
     case 'shop':
       return 'string' === typeof body ? readAnyShop(url, body) : [];
     default:
