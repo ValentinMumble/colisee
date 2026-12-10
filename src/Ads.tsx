@@ -8,6 +8,7 @@ import {day} from './format.ts';
 import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
 import {Amount, Away} from './marks.tsx';
 import {ProblemNotice} from './Notices.tsx';
+import {keepIfSame} from './reuse.ts';
 import {useRefresh} from './refresh.ts';
 import {outside, SITES} from './sites.ts';
 import {useSavedSort} from './sort.ts';
@@ -252,7 +253,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
         setAds(kept ?? []);
         return;
       }
-      setAds(loaded.ads);
+      setAds(previous => keepIfSame(previous, loaded.ads));
       setProblem(null);
     };
     void load();
@@ -266,7 +267,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   useRefresh(async () => {
     const loaded = await fetchAds();
     if ('problem' in loaded) return setProblem(loaded.problem);
-    setAds(loaded.ads);
+    setAds(previous => keepIfSame(previous, loaded.ads));
     setProblem(null);
   });
 

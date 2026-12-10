@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, ReadStatus, Site} from '../api/_lib/orders.ts';
@@ -18,7 +18,8 @@ import {duesOf, flipsOf, matches} from './items.ts';
 import {ProblemNotice, SiteNotices, StillOnSale, ToDo} from './Notices.tsx';
 import {eurosOf, isFollowable, OPEN, ORDER_SORTS, rowId, sorted, stepsOf, type Filter} from './order.ts';
 import {refreshNow, useRefresh} from './refresh.ts';
-import type {Selection} from './Row.tsx';
+import {keepIfSame, reuseOrders} from './reuse.ts';
+import type {Actions} from './Row.tsx';
 import {Section} from './Section.tsx';
 import {SITES} from './sites.ts';
 import {useSavedSort} from './sort.ts';
@@ -33,21 +34,29 @@ const FOLLOW_RETRIES = [3000, 6000, 10000, 20000];
 /** The tracking refreshes once when the app opens, not on every tab it shows. */
 let refreshedOnLoad = false;
 
-/** Where the totals go: the title bar's slot, which App gives (null until it is drawn). */
-type OrdersProps = Selection & {totals: HTMLElement | null; side: Filter};
+type OrdersProps = {
+  /** Where the totals go: the title bar's slot, which App gives (null until it is drawn). */
+  totals: HTMLElement | null;
+  side: Filter;
+  /** The open order, from the address. */
+  selected?: string;
+  onSelect: (order: string | null) => void;
+};
 
 /** Your orders: the ones kept from the last visit first, then the server's (Redis, filled by the extension). */
-export function Orders({totals, side, ...selection}: OrdersProps) {
+export function Orders({totals, side, selected, onSelect}: OrdersProps) {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [status, setStatus] = useState<ReadStatus>({readAt: {}, missed: {}});
+  // What the server says again (coming back, a pull) keeps the objects on screen: nothing it did not change redraws.
   const take = (answer: Answer) => {
-    setOrders(answer.orders);
-    setStatus({readAt: answer.readAt ?? {}, missed: answer.missed ?? {}});
+    setOrders(previous => reuseOrders(previous, answer.orders));
+    setStatus(previous => keepIfSame(previous, {readAt: answer.readAt ?? {}, missed: answer.missed ?? {}}));
   };
   const [ads, setAds] = useState<Ad[]>([]);
+  const takeAds = (next: Ad[]) => setAds(previous => keepIfSame(previous, next));
   const [query, setQuery] = useState('');
   // An order opened from its address is scrolled to once the list is there.
-  const linked = useRef(selection.selected);
+  const linked = useRef(selected);
   useEffect(() => {
     if (!orders || !linked.current) return;
     const row = document.getElementById(rowId(linked.current));
@@ -96,7 +105,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     take(loaded);
     setProblem(null);
     const loadedAds = await fetchAds();
-    if ('ads' in loadedAds) setAds(loadedAds.ads);
+    if ('ads' in loadedAds) takeAds(loadedAds.ads);
   });
 
   useEffect(() => {
@@ -105,7 +114,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       const kept = await cached<Order[] | Answer>(KEPT);
       if (current && kept) take(answerOf(kept));
       const keptAds = await cached<Ad[]>(KEPT_ADS);
-      if (current && keptAds) setAds(keptAds);
+      if (current && keptAds) takeAds(keptAds);
       const loaded = await fetchOrders();
       if (!current) return;
       if ('problem' in loaded) {
@@ -116,7 +125,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       take(loaded);
       setProblem(null);
       const freshAds = await fetchAds();
-      if (current && 'ads' in freshAds) setAds(freshAds.ads);
+      if (current && 'ads' in freshAds) takeAds(freshAds.ads);
       if (!refreshedOnLoad && loaded.orders.some(order => order.followed && isFollowable(order))) {
         refreshedOnLoad = true;
         void refresh();
@@ -153,16 +162,71 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     setProblem(null);
   };
 
+  // The rows' actions: one object for every draw (so opening a row redraws only that row and the one it closes), which
+  // calls what this draw made.
+  const latest = useRef({onSelect, unmark, refresh, ignore});
+  useLayoutEffect(() => {
+    latest.current = {onSelect, unmark, refresh, ignore};
+  });
+  const actions = useMemo<Actions>(
+    () => ({
+      onSelect: key => latest.current.onSelect(key),
+      onUnmark: keys => void latest.current.unmark(keys),
+      onFollow: (key, follow) => void latest.current.refresh({key, follow}),
+      onIgnore: (key, ignored) => void latest.current.ignore(key, ignored),
+    }),
+    [],
+  );
+  const openOrder = useMemo(
+    () => (key: string) => {
+      latest.current.onSelect(key);
+      setTimeout(() => document.getElementById(rowId(key))?.scrollIntoView({block: 'center', behavior: 'smooth'}), 50);
+    },
+    [],
+  );
+
+  // The orders you left out stay in their list (their price in grey) but count nowhere: not in the totals, the month
+  // sums, flips, To do or the notices.
+  const counted = useMemo(() => (orders ?? []).filter(order => !order.ignored), [orders]);
   // Pairing sales with purchases reads every title against hundreds of others: done again only when the orders change,
   // not each time a row opens.
-  const flips = useMemo(
+  const flips = useMemo(() => flipsOf(counted, eurosOf), [counted]);
+  // The sites with orders on this tab (on Sales, only the sites you sell on), most orders first. A site ticked on
+  // another tab that has nothing here does not count.
+  const onTab = useMemo(() => (orders ?? []).filter(order => 'all' === side || order.side === side), [orders, side]);
+  const sitesHere = useMemo(
     () =>
-      flipsOf(
-        (orders ?? []).filter(order => !order.ignored),
-        eurosOf,
-      ),
-    [orders],
+      (Object.keys(SITES) as Site[])
+        .map(entry => ({
+          site: entry,
+          count: onTab.filter(order => order.site === entry).length,
+          readAt: status.readAt[entry],
+        }))
+        .filter(entry => 0 < entry.count)
+        .sort((one, other) => other.count - one.count),
+    [onTab, status],
   );
+  const chosen = useMemo(() => sites.filter(site => sitesHere.some(entry => entry.site === site)), [sites, sitesHere]);
+  // The lists, worked out again only when the orders, the tab, the sites, the search or the sort change: not when a
+  // row opens.
+  const lists = useMemo(() => {
+    const shown = sorted(
+      onTab.filter(order => (0 === chosen.length || chosen.includes(order.site)) && matches(order, query)),
+      sort,
+    );
+
+    return {
+      shown,
+      dues: duesOf(
+        shown.filter(order => !order.ignored),
+        stepsOf,
+      ),
+      open: shown.filter(order => order.stage && OPEN.includes(order.stage)),
+      unopened: shown.filter(order => !order.stage),
+      finished: shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage),
+    };
+  }, [onTab, chosen, query, sort]);
+
   if (null === orders) return null;
   const notice = <ProblemNotice problem={problem} what="orders" />;
   if (0 === orders.length) {
@@ -179,37 +243,6 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       </>
     );
   }
-
-  // The sites with orders on this tab (on Sales, only the sites you sell on), most orders first. A site ticked on
-  // another tab that has nothing here does not count.
-  const onTab = orders.filter(order => 'all' === side || order.side === side);
-  const sitesHere = (Object.keys(SITES) as Site[])
-    .map(entry => ({
-      site: entry,
-      count: onTab.filter(order => order.site === entry).length,
-      readAt: status.readAt[entry],
-    }))
-    .filter(entry => 0 < entry.count)
-    .sort((one, other) => other.count - one.count);
-  const chosen = sites.filter(site => sitesHere.some(entry => entry.site === site));
-  const shown = sorted(
-    onTab.filter(order => (0 === chosen.length || chosen.includes(order.site)) && matches(order, query)),
-    sort,
-  );
-  // The orders you left out stay in their list (their price in grey) but count nowhere: not in the totals, the month
-  // sums, flips, To do or the notices.
-  const counted = orders.filter(order => !order.ignored);
-  const actions: Selection = {
-    ...selection,
-    flips,
-    onUnmark: unmark,
-    onFollow: (key, follow) => void refresh({key, follow}),
-    onIgnore: (key, ignored) => void ignore(key, ignored),
-  };
-  const openOrder = (key: string) => {
-    selection.onSelect(key);
-    setTimeout(() => document.getElementById(rowId(key))?.scrollIntoView({block: 'center', behavior: 'smooth'}), 50);
-  };
 
   return (
     <>
@@ -245,26 +278,24 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       {notice}
       <SiteNotices orders={counted} status={status} />
       {'purchase' !== side && <StillOnSale ads={ads} />}
-      <ToDo
-        dues={duesOf(
-          shown.filter(order => !order.ignored),
-          stepsOf,
-        )}
-        onOpen={openOrder}
-      />
-      {query && 0 === shown.length && <p className="no-match">Nothing matches "{query}".</p>}
+      <ToDo dues={lists.dues} onOpen={openOrder} />
+      {query && 0 === lists.shown.length && <p className="no-match">Nothing matches "{query}".</p>}
       <Section
         title="Open"
         months={'newest' === sort}
-        orders={shown.filter(order => order.stage && OPEN.includes(order.stage))}
-        {...actions}
+        orders={lists.open}
+        selected={selected}
+        flips={flips}
+        actions={actions}
       />
       <Section
         title="Not opened yet"
         hint="Vinted only lists these in your inbox. Open each one on Vinted to read where it is."
         months={'newest' === sort}
-        orders={shown.filter(order => !order.stage)}
-        {...actions}
+        orders={lists.unopened}
+        selected={selected}
+        flips={flips}
+        actions={actions}
       />
       <Section
         // Drawn afresh on each tab: a list scrolled to 500 rows on All does not draw 500 at once on Purchases.
@@ -273,8 +304,10 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         compact
         limit={20}
         months={'newest' === sort}
-        orders={shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage)}
-        {...actions}
+        orders={lists.finished}
+        selected={selected}
+        flips={flips}
+        actions={actions}
       />
     </>
   );

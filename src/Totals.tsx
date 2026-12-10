@@ -1,3 +1,4 @@
+import {memo} from 'react';
 import type {Order, Side} from '../api/_lib/orders.ts';
 import {rounded} from './format.ts';
 import {Amount} from './marks.tsx';
@@ -7,9 +8,9 @@ import {SITES} from './sites.ts';
 /**
  * The totals, in the title bar: a thin bar split between what you sold and bought, in proportion, with each amount at
  * its end and how many beside it (↑118, ↓574). The balance is in the tooltip; each amount's tooltip says it in full,
- * with the count per site and any amount with no euro rate.
+ * with the count per site and any amount with no euro rate. Worked out again only when the orders change.
  */
-export const Totals = ({orders}: {orders: Order[]}) => {
+export const Totals = memo(function Totals({orders}: {orders: Order[]}) {
   const sold = totalsOf(orders, 'sale');
   const bought = totalsOf(orders, 'purchase');
   const balance = sold.euros - bought.euros;
@@ -50,4 +51,4 @@ export const Totals = ({orders}: {orders: Order[]}) => {
       </span>
     </span>
   );
-};
+});

@@ -145,7 +145,7 @@ export const dayAfter = (named: string, step: string): string | undefined => {
  * Steps in time order with a run of the same step at the same place told once: a carrier scans a parcel again and again
  * at one depot ("On its way, Aschaffenburg" four times in two hours). The run keeps its latest, when it was last seen.
  */
-export const foldRepeats = <Kind extends Step>(steps: Kind[]): Kind[] =>
+export const foldRepeats = <Kind extends Step>(steps: readonly Kind[]): Kind[] =>
   steps.filter((step, index) => {
     const next = steps[index + 1];
 
@@ -155,7 +155,7 @@ export const foldRepeats = <Kind extends Step>(steps: Kind[]): Kind[] =>
 /** What an open order asks of you: a sale to send (by the day the site gives), or a purchase to collect (since when). */
 export type Due = {order: Order; action: 'send' | 'collect'; by?: string; since?: string};
 
-export const dueOf = (order: Order, steps: Step[]): Due | undefined => {
+export const dueOf = (order: Order, steps: readonly Step[]): Due | undefined => {
   if ('sale' === order.side && 'paid' === order.stage) {
     const said = [...steps].reverse().find(step => step.detail?.startsWith('Send by '));
 
@@ -169,7 +169,7 @@ export const dueOf = (order: Order, steps: Step[]): Due | undefined => {
 };
 
 /** The orders that need you, the most pressing first: those with a day to send by, soonest first, then the rest. */
-export const duesOf = (orders: Order[], stepsOf: (order: Order) => Step[]): Due[] =>
+export const duesOf = (orders: Order[], stepsOf: (order: Order) => readonly Step[]): Due[] =>
   orders
     .flatMap(order => {
       const due = dueOf(order, stepsOf(order));

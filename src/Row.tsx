@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {memo, useState} from 'react';
 import type {Order, PickupPoint, ScanSource, Stage} from '../api/_lib/orders.ts';
 import {clock, day, moment, moneyText, rounded} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
@@ -114,9 +114,11 @@ const Point = ({point, ready}: {point: PickupPoint; ready: boolean}) => (
   </div>
 );
 
-/** Opening a row puts its order in the address (`/ebay/12-34567-89012`); one row is open at a time. */
-export type Selection = {
-  selected?: string;
+/**
+ * What a row can do: open (one at a time, its order then in the address, `/ebay/12-34567-89012`) and act on its order.
+ * The list hands every row the same object from one draw to the next, so a row redraws only when its order changes.
+ */
+export type Actions = {
   onSelect: (order: string | null) => void;
   /** Takes back a sale you marked in person (its ads go back under the Ads tab's Closed). */
   onUnmark?: (keys: string[]) => void;
@@ -124,17 +126,18 @@ export type Selection = {
   onFollow?: (key: string, follow: boolean) => void;
   /** Leaves an order out (bought for someone else), or counts it again. */
   onIgnore?: (key: string, ignore: boolean) => void;
-  /** Each flip by the key of its sale and of its purchase (items.ts). */
-  flips?: Map<string, Flip>;
 };
 
-/** An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. */
-export const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {order: Order} & Selection) => {
-  const isSelected = order.key === selected;
-  const flip = flips?.get(order.key);
-  const note = noteOf(order);
-  // The timeline, newest first, a carrier's repeated scans told once. With scans, a site step that only says again the
-  // note under the title ("Expected 11 Dec to 15 Dec") goes, and so does the newest step when it repeats that line.
+type RowProps = {order: Order; open: boolean; flip?: Flip; actions: Actions};
+
+/**
+ * What an open row shows under its title: the timeline (newest first, a carrier's repeated scans told once), where the
+ * scans come from, the flip, the pick-up point, the parcel, then the links and what you can do. Drawn only while open.
+ */
+const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: string}) => {
+  const {onFollow, onUnmark, onIgnore} = actions;
+  // With scans, a site step that only says again the note under the title ("Expected 11 Dec to 15 Dec") goes, and so
+  // does the newest step when it repeats that line.
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = foldRepeats(stepsOf(order))
     .filter(step => !scanned || step.scan || !step.detail || step.detail !== note)
@@ -143,60 +146,7 @@ export const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, fl
   if (newest && newest.label === stageLabel(order) && (newest.detail ?? '') === (note ?? '')) steps.shift();
 
   return (
-    <details
-      id={rowId(order.key)}
-      className={`order ${order.side ?? 'unknown'}`}
-      data-stage={order.stage ?? 'none'}
-      data-ignored={order.ignored || undefined}
-      // One row open at a time, closed by the browser itself the moment another opens; the one it closes then leaves
-      // the choice to the one that opened.
-      name="order"
-      open={isSelected}
-      onToggle={event => {
-        const nowOpen = event.currentTarget.open;
-        if (!nowOpen && document.querySelector('details.order[open]')) return;
-        if (nowOpen !== isSelected) onSelect(nowOpen ? order.key : null);
-      }}
-    >
-      <summary>
-        <span className="thumb">
-          {order.photo ? (
-            <img src={order.photo} alt="" loading="lazy" referrerPolicy="no-referrer" />
-          ) : (
-            <span className="no-photo" />
-          )}
-          <span className={`badge ${order.site}`} aria-hidden="true">
-            {order.shop ? order.shop.charAt(0).toUpperCase() : SITES[order.site].initial}
-          </span>
-        </span>
-        <span className="body">
-          <span className="head">
-            <span className="title">{order.title}</span>
-            {undefined !== order.price && (
-              <span
-                className={order.side ? `price ${order.side}` : 'price'}
-                title={order.ignored ? 'Ignored: not counted in the totals' : undefined}
-              >
-                <Amount cents={order.price} currency={order.currency} sign={signOf(order)} />
-                {undefined !== order.euros && order.currency && 'EUR' !== order.currency && (
-                  <small>≈ {rounded(order.euros)}</small>
-                )}
-              </span>
-            )}
-          </span>
-          {/* The disc on the photo names Vinted, Leboncoin, eBay and Amazon; a shop's initial is not enough. */}
-          <span className="who">
-            {order.shop && <SiteName order={order} />}
-            {withWhom(order)}
-          </span>
-          <span className="state">
-            <span className="stage">{stageLabel(order)}</span>
-            {note && <span className="note">{note}</span>}
-            {order.ignored && <span className="ignored">Ignored</span>}
-          </span>
-          {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
-        </span>
-      </summary>
+    <>
       {0 < steps.length && (
         <ol className="timeline">
           {/* Newest first, where the parcel is now under the title; each step's time, its day on the first of each day. */}
@@ -215,7 +165,7 @@ export const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, fl
           ))}
         </ol>
       )}
-      {0 < (order.scans?.length ?? 0) && <Sources order={order} />}
+      {scanned && <Sources order={order} />}
       {flip && <FlipLine order={order} flip={flip} />}
       {order.point &&
         'purchase' === order.side &&
@@ -273,6 +223,73 @@ export const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, fl
           </button>
         )}
       </p>
-    </details>
+    </>
   );
 };
+
+/**
+ * An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. It redraws
+ * only when its order, its flip or whether it is open changes: opening a row redraws that row and the one it closes.
+ */
+export const Row = memo(function Row({order, open, flip, actions}: RowProps) {
+  const note = noteOf(order);
+
+  return (
+    <details
+      id={rowId(order.key)}
+      className={`order ${order.side ?? 'unknown'}`}
+      data-stage={order.stage ?? 'none'}
+      data-ignored={order.ignored || undefined}
+      // One row open at a time, closed by the browser itself the moment another opens; the one it closes then leaves
+      // the choice to the one that opened.
+      name="order"
+      open={open}
+      onToggle={event => {
+        const nowOpen = event.currentTarget.open;
+        if (!nowOpen && document.querySelector('details.order[open]')) return;
+        if (nowOpen !== open) actions.onSelect(nowOpen ? order.key : null);
+      }}
+    >
+      <summary>
+        <span className="thumb">
+          {order.photo ? (
+            <img src={order.photo} alt="" loading="lazy" referrerPolicy="no-referrer" />
+          ) : (
+            <span className="no-photo" />
+          )}
+          <span className={`badge ${order.site}`} aria-hidden="true">
+            {order.shop ? order.shop.charAt(0).toUpperCase() : SITES[order.site].initial}
+          </span>
+        </span>
+        <span className="body">
+          <span className="head">
+            <span className="title">{order.title}</span>
+            {undefined !== order.price && (
+              <span
+                className={order.side ? `price ${order.side}` : 'price'}
+                title={order.ignored ? 'Ignored: not counted in the totals' : undefined}
+              >
+                <Amount cents={order.price} currency={order.currency} sign={signOf(order)} />
+                {undefined !== order.euros && order.currency && 'EUR' !== order.currency && (
+                  <small>≈ {rounded(order.euros)}</small>
+                )}
+              </span>
+            )}
+          </span>
+          {/* The disc on the photo names Vinted, Leboncoin, eBay and Amazon; a shop's initial is not enough. */}
+          <span className="who">
+            {order.shop && <SiteName order={order} />}
+            {withWhom(order)}
+          </span>
+          <span className="state">
+            <span className="stage">{stageLabel(order)}</span>
+            {note && <span className="note">{note}</span>}
+            {order.ignored && <span className="ignored">Ignored</span>}
+          </span>
+          {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
+        </span>
+      </summary>
+      {open && <Details order={order} flip={flip} actions={actions} note={note} />}
+    </details>
+  );
+});

@@ -1,9 +1,10 @@
-import {Fragment, useEffect, useRef, useState} from 'react';
+import {Fragment, memo, useEffect, useRef, useState} from 'react';
 import type {Order} from '../api/_lib/orders.ts';
 import {monthLabel} from './format.ts';
 import {Amount} from './marks.tsx';
 import {monthOf, totalsOf} from './order.ts';
-import {Row, type Selection} from './Row.tsx';
+import type {Flip} from './items.ts';
+import {Row, type Actions} from './Row.tsx';
 
 /** How many more rows a long section shows each time you ask. */
 const MORE = 50;
@@ -11,8 +12,9 @@ const MORE = 50;
 /**
  * A month's heading: its name, and on the right what the section's orders of that month sold (green) and bought
  * (red) in euros, cancelled ones left out, as the title bar counts them. All of the month's orders count, drawn or not.
+ * Worked out again only when the section's orders change.
  */
-const MonthHeading = ({month, orders}: {month: string; orders: Order[]}) => {
+const MonthHeading = memo(function MonthHeading({month, orders}: {month: string; orders: Order[]}) {
   const ofMonth = orders.filter(order => monthOf(order) === month && !order.ignored);
   const sold = totalsOf(ofMonth, 'sale').euros;
   const bought = totalsOf(ofMonth, 'purchase').euros;
@@ -36,7 +38,7 @@ const MonthHeading = ({month, orders}: {month: string; orders: Order[]}) => {
       )}
     </h3>
   );
-};
+});
 
 type SectionProps = {
   title: string;
@@ -46,15 +48,20 @@ type SectionProps = {
   /** A label where the month changes: when the list runs newest first. */
   months?: boolean;
   orders: Order[];
-} & Selection;
+  /** The key of the open order, if any. */
+  selected?: string;
+  /** Each flip by the key of its sale and of its purchase (items.ts). */
+  flips?: Map<string, Flip>;
+  actions: Actions;
+};
 
 /**
  * A section of orders; a compact one (finished orders) has smaller rows with grey photos. With a `limit`, only its first
  * rows are drawn, plus any order opened from its address, and the next ones as you scroll near its end.
  */
-export const Section = ({title, hint, compact, limit, months, orders, ...selection}: SectionProps) => {
+export const Section = ({title, hint, compact, limit, months, orders, selected, flips, actions}: SectionProps) => {
   const [count, setCount] = useState(limit ?? Infinity);
-  const opened = orders.findIndex(order => order.key === selection.selected);
+  const opened = orders.findIndex(order => order.key === selected);
   const drawn = orders.slice(0, Math.max(count, opened + 1));
   const left = orders.length - drawn.length;
   const end = useRef<HTMLDivElement>(null);
@@ -86,7 +93,7 @@ export const Section = ({title, hint, compact, limit, months, orders, ...selecti
             {months && (0 === index || monthOf(order) !== monthOf(drawn[index - 1])) && (
               <MonthHeading month={monthOf(order)} orders={orders} />
             )}
-            <Row order={order} {...selection} />
+            <Row order={order} open={order.key === selected} flip={flips?.get(order.key)} actions={actions} />
           </Fragment>
         ))}
       </div>

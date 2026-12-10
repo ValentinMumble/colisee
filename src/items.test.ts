@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
 import {dayAfter, dueOf, flipsOf, foldRepeats, matches, sameTitle} from './items.ts';
+import {reuseOrders} from './reuse.ts';
 
 const order = (fields: Partial<Order> & Pick<Order, 'key' | 'title'>): Order => ({
   site: 'vinted',
@@ -116,5 +117,27 @@ describe('foldRepeats', () => {
       '2099-12-09T17:59:00Z',
       '2099-12-10T00:47:00Z',
     ]);
+  });
+});
+
+describe('reuseOrders', () => {
+  it('keeps the list on screen when the server says the same', () => {
+    const shown = [order({key: 'vinted:1', title: 'A lamp'}), order({key: 'vinted:2', title: 'A chair'})];
+
+    expect(
+      reuseOrders(shown, [order({key: 'vinted:1', title: 'A lamp'}), order({key: 'vinted:2', title: 'A chair'})]),
+    ).toBe(shown);
+  });
+
+  it('keeps each unchanged order, and takes the changed one', () => {
+    const shown = [order({key: 'vinted:1', title: 'A lamp'}), order({key: 'vinted:2', title: 'A chair'})];
+    const next = reuseOrders(shown, [
+      order({key: 'vinted:1', title: 'A lamp'}),
+      order({key: 'vinted:2', title: 'Two chairs'}),
+    ]);
+
+    expect(next).not.toBe(shown);
+    expect(next[0]).toBe(shown[0]);
+    expect(next[1].title).toBe('Two chairs');
   });
 });

@@ -1,4 +1,15 @@
-/** How Colisée writes days, times and amounts: British English, the currency sign after the figure. */
+/**
+ * How Colisée writes days, times and amounts: British English, the currency sign after the figure. Each format is made
+ * once and kept: a list of hundreds of rows asks for thousands of dates and prices, and making a format is the slow part.
+ */
+
+const DAY = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short'});
+const DAY_YEAR = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', {weekday: 'short', day: 'numeric', month: 'short'});
+const CLOCK = new Intl.DateTimeFormat('en-GB', {hour: '2-digit', minute: '2-digit'});
+const MOMENT = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+const MONTH = new Intl.DateTimeFormat('en-GB', {month: 'long'});
+const MONTH_YEAR = new Intl.DateTimeFormat('en-GB', {month: 'long', year: 'numeric'});
 
 /** A day as "17 Nov", with its year when it is not this one or `withYear` asks for it ("17 Nov 2025"). */
 export const day = (iso: string | undefined, withYear = false): string => {
@@ -6,26 +17,18 @@ export const day = (iso: string | undefined, withYear = false): string => {
   const date = new Date(iso);
   const sameYear = date.getFullYear() === new Date().getFullYear();
 
-  return date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: sameYear && !withYear ? undefined : 'numeric',
-  });
+  return (sameYear && !withYear ? DAY : DAY_YEAR).format(date);
 };
 
 /** A day to send by: "Thu 11 Dec". */
-export const weekday = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'});
+export const weekday = (iso: string) => WEEKDAY.format(new Date(iso));
 
 /** A step's time of day, "17:42", or nothing for a step only known by its day (kept as midnight UTC). */
 export const clock = (iso: string) =>
-  /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?Z)?$/.test(iso)
-    ? ''
-    : new Date(iso).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+  /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?Z)?$/.test(iso) ? '' : CLOCK.format(new Date(iso));
 
 /** A read time, to the minute: "9 Dec, 17:42". */
-export const moment = (iso: string) =>
-  new Date(iso).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+export const moment = (iso: string) => MOMENT.format(new Date(iso));
 
 /** How long ago, in a few words: "just now", "12 min ago", "3 h ago", "2 days ago". */
 export const ago = (iso: string): string => {
@@ -45,20 +48,34 @@ export const monthLabel = (month: string): string => {
   const first = new Date(`${month}-01T12:00:00`);
   const thisYear = first.getFullYear() === new Date().getFullYear();
 
-  return first.toLocaleDateString('en-GB', {month: 'long', ...(thisYear ? {} : {year: 'numeric'})});
+  return (thisYear ? MONTH : MONTH_YEAR).format(first);
 };
 
 /**
  * An amount's figure and its currency sign, apart: "15" and "€", "1.79" and "US$". Whole amounts drop their cents, and
  * `whole` rounds to the unit.
  */
+const MONEY = new Map<string, Intl.NumberFormat>();
+
+/** The format for one currency: with cents (1.79), or without (whole amounts, and `whole`). */
+const moneyFormat = (currency: string, cents: boolean): Intl.NumberFormat => {
+  const key = `${currency} ${cents}`;
+  let format = MONEY.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat('en-GB', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: cents ? 2 : 0,
+      maximumFractionDigits: cents ? 2 : 0,
+    });
+    MONEY.set(key, format);
+  }
+
+  return format;
+};
+
 export const figureOf = (cents: number, currency = 'EUR', whole = false): {figure: string; symbol: string} => {
-  const parts = new Intl.NumberFormat('en-GB', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: whole || 0 === cents % 100 ? 0 : 2,
-    maximumFractionDigits: whole ? 0 : 2,
-  }).formatToParts(Math.abs(cents) / 100);
+  const parts = moneyFormat(currency, !whole && 0 !== cents % 100).formatToParts(Math.abs(cents) / 100);
 
   return {
     figure: parts

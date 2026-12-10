@@ -10,6 +10,7 @@ import {counts, eurosOf} from './order.ts';
 import {siteName, SITES} from './sites.ts';
 import {Totals} from './Totals.tsx';
 import {useRefresh} from './refresh.ts';
+import {reuseOrders} from './reuse.ts';
 import './stats.css';
 
 /** What counts, as in the title bar's totals: no order you ignored, none cancelled, and only those with a price in euros. */
@@ -265,7 +266,7 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
 
   useRefresh(async () => {
     const loaded = await fetchOrders();
-    if ('orders' in loaded) setOrders(loaded.orders);
+    if ('orders' in loaded) setOrders(previous => reuseOrders(previous, loaded.orders));
   });
 
   useEffect(() => {
@@ -275,7 +276,7 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
       if (current && kept) setOrders(answerOf(kept).orders);
       const loaded = await fetchOrders();
       if (!current) return;
-      if ('orders' in loaded) setOrders(loaded.orders);
+      if ('orders' in loaded) setOrders(previous => reuseOrders(previous, loaded.orders));
       else if (!kept) setOrders([]);
     };
     void load();

@@ -51,7 +51,7 @@ const SAME_MOMENT = 60 * 1000;
  * scans run, a plain site step ("In depot") only relays them in fewer words, so the carrier's, with its place, are kept;
  * a site step with a note of its own ("Expected 11 Dec to 16 Dec"), or before or after the scans (paid, done), stays.
  */
-export const stepsOf = (order: Order): (Step & {scan?: boolean})[] => {
+const mergedSteps = (order: Order): readonly (Step & {scan?: boolean})[] => {
   const scans = (order.scans ?? []).map(step => ({...step, scan: true}));
   if (0 === scans.length) return order.timeline;
   const first = Date.parse(scans[0].at) - SAME_MOMENT;
@@ -63,6 +63,19 @@ export const stepsOf = (order: Order): (Step & {scan?: boolean})[] => {
   });
 
   return [...own, ...scans].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+};
+
+/** Each order's timeline, worked out once: an order's object is kept as long as the server says the same of it. */
+const STEPS_OF = new WeakMap<Order, readonly (Step & {scan?: boolean})[]>();
+
+export const stepsOf = (order: Order): readonly (Step & {scan?: boolean})[] => {
+  let steps = STEPS_OF.get(order);
+  if (!steps) {
+    steps = mergedSteps(order);
+    STEPS_OF.set(order, steps);
+  }
+
+  return steps;
 };
 
 /**
