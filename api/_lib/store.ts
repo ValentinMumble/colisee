@@ -36,6 +36,8 @@ export const FOLLOWED = 'colisee:track17';
 export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
 /** The orders you chose to leave out (bought for someone else), by key, each with when: kept apart from the orders. */
 export const IGNORED = 'colisee:ignored';
+/** Your answers on pairs Colisée was unsure of, by "<sale key> <purchase key>": "same" item or "different". */
+export const PAIRS = 'colisee:pairs';
 /** When each site's orders or ads were last read, by site. */
 export const READ_AT = 'colisee:read-at';
 /** A site whose order page gave nothing for an order Colisée knows (its reader no longer fits): when, and which page. */
@@ -139,16 +141,23 @@ const withTrackLink = (order: Order): Order => {
 };
 
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations, ads, marks, followed, ignored] = await Promise.all([
+  const [stored, conversations, ads, marks, followed, ignored, answered] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
     redis().hgetall<Record<string, string>>(FOLLOWED),
     redis().hgetall<Record<string, string>>(IGNORED),
+    redis().hgetall<Record<string, string>>(PAIRS),
   ]);
+  const pairs = new Map<string, Record<string, boolean>>();
+  for (const [field, answer] of Object.entries(answered ?? {})) {
+    const [sale, purchase] = field.split(' ');
+    if (sale && purchase) pairs.set(sale, {...pairs.get(sale), [purchase]: 'same' === answer});
+  }
   const orders = Object.values(stored ?? {}).map(saved => {
-    const kept = ignored?.[saved.key] ? {...saved, ignored: true} : saved;
+    const marked = ignored?.[saved.key] ? {...saved, ignored: true} : saved;
+    const kept = pairs.has(saved.key) ? {...marked, pairs: pairs.get(saved.key)} : marked;
     const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
     const order = withTrackLink(
       'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept,
@@ -208,6 +217,11 @@ export async function removeByHand(key: string): Promise<void> {
 export async function ignoreOrder(key: string, ignore: boolean): Promise<void> {
   if (ignore) await redis().hset(IGNORED, {[key]: new Date().toISOString()});
   else await redis().hdel(IGNORED, key);
+}
+
+/** Says whether a sale resells a purchase, for a pair Colisée was unsure of (or any other). */
+export async function answerPair(sale: string, purchase: string, same: boolean): Promise<void> {
+  await redis().hset(PAIRS, {[`${sale} ${purchase}`]: same ? 'same' : 'different'});
 }
 
 /** The order ids a site's pages use: Vinted's conversation, Leboncoin's transaction (keys made another way are left). */

@@ -189,8 +189,8 @@ export function Orders({totals, side, selected, onSelect}: OrdersProps) {
   // sums, flips, To do or the notices.
   const counted = useMemo(() => (orders ?? []).filter(order => !order.ignored), [orders]);
   // Pairing sales with purchases reads every title against hundreds of others: done again only when the orders change,
-  // not each time a row opens.
-  const flips = useMemo(() => flipsOf(counted, eurosOf), [counted]);
+  // not each time a row opens. The pairs Colisée is unsure of wait in Stats for your answer.
+  const flips = useMemo(() => new Map([...flipsOf(counted, eurosOf)].filter(([, flip]) => flip.sure)), [counted]);
   // The sites with orders on this tab (on Sales, only the sites you sell on), most orders first. A site ticked on
   // another tab that has nothing here does not count.
   const onTab = useMemo(() => (orders ?? []).filter(order => 'all' === side || order.side === side), [orders, side]);

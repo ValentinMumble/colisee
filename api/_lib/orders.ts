@@ -112,6 +112,11 @@ export type Order = {
   ignored?: boolean;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
   adKeys?: string[];
+  /**
+   * A sale's pairs you answered (`flipsOf` in src/items.ts): each purchase's key, and whether it is the same item
+   * (served).
+   */
+  pairs?: Record<string, boolean>;
   /** The pick-up point the parcel goes to (where a purchase waits for you). */
   point?: PickupPoint;
   /**

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {dayAfter, dueOf, flipsOf, foldRepeats, matches, sameTitle} from './items.ts';
+import {codesOf, dayAfter, dueOf, flipsOf, foldRepeats, matches, sameTitle} from './items.ts';
 import {reuseOrders} from './reuse.ts';
 
 const order = (fields: Partial<Order> & Pick<Order, 'key' | 'title'>): Order => ({
@@ -43,18 +43,52 @@ describe('flipsOf', () => {
   it('pairs a sale with the purchase of the same item before it, with the gain', () => {
     const flips = flipsOf([bought, sold], euros);
 
-    expect(flips.get('vinted:2')).toEqual({sale: sold, purchase: bought, gain: 1500});
+    expect(flips.get('vinted:2')).toEqual({sale: sold, purchase: bought, gain: 1500, sure: true});
     expect(flips.get('leboncoin:1')).toBe(flips.get('vinted:2'));
   });
 
-  it('pairs a short resale ad with a shop’s long name for the item, but not with a description that names it later', () => {
+  it('pairs a short resale ad with a shop’s long name for the item, but not surely with a description that names it later', () => {
     const shop = {...bought, key: 'materielvelo:3', site: 'materielvelo' as const};
     const trainer = {...shop, title: 'Home trainer connecté Marque Modèle compatible Pente + 2 more'};
     const resold = {...sold, title: 'Home trainer Marque Modèle'};
     expect(flipsOf([trainer, resold], euros).get(resold.key)?.purchase).toBe(trainer);
 
     const adapter = {...shop, title: 'Convertisseur de support plat de pédales de vélo pour Marque, plaque de pédale'};
-    expect(flipsOf([adapter, {...sold, title: 'Pédales de vélo Marque'}], euros).size).toBe(0);
+    // Only one for you to check.
+    expect(flipsOf([adapter, {...sold, title: 'Pédales de vélo Marque'}], euros).get(sold.key)?.sure).toBe(false);
+  });
+
+  it('pairs an ad in another language with the shop’s name for the same model, not with parts or accessories for it', () => {
+    const shop = {...bought, key: 'banggood:3', site: 'banggood' as const};
+    const plane = {...shop, title: 'Skyline XR220 2.4GHz 4CH 400mm Wingspan EPP Mini RC Airplane RTF'};
+    const resold = {...sold, title: 'Avion RC Skyline Xr 220 RTF'};
+    expect(flipsOf([plane, resold], euros).get(resold.key)?.purchase).toBe(plane);
+
+    const handle = {...shop, title: 'Skyline XR220 folding handle'};
+    const propeller = {...shop, title: 'Hélice pour Skyline XR220 2.4GHz'};
+    expect(flipsOf([handle, resold], euros).size).toBe(0);
+    expect(flipsOf([propeller, resold], euros).size).toBe(0);
+  });
+
+  it('reads model codes written together or apart, but not sizes or counts', () => {
+    expect([...codesOf('Avion RC Skyline Xr 220 RTF')]).toEqual(['xr220']);
+    expect([...codesOf('Radio TX16S MKII, 2.4GHz, 400mm, lot de 20')]).toEqual(['tx16s']);
+  });
+
+  it('offers a pair it is unsure of for you to check, and keeps your answer', () => {
+    const saddle = {...bought, title: 'Marque Ligne Modèle R1 Adaptative'};
+    const resold = {...sold, title: 'Selle Marque Modèle R1 Adaptive 140'};
+    expect(flipsOf([saddle, resold], euros).get(resold.key)).toMatchObject({purchase: saddle, sure: false});
+
+    const said = (same: boolean) => ({...resold, pairs: {[saddle.key]: same}});
+    expect(flipsOf([saddle, said(true)], euros).get(resold.key)).toMatchObject({purchase: saddle, sure: true});
+    expect(flipsOf([saddle, said(false)], euros).size).toBe(0);
+  });
+
+  it('is never unsure of two different models', () => {
+    const pedals = {...bought, title: 'Pédales Marque SPD PD-M520'};
+    expect(flipsOf([pedals, {...sold, title: 'Pédales automatiques Marque SPD Deore PD-M8100'}], euros).size).toBe(0);
+    expect(flipsOf([pedals, {...sold, title: 'Pédales automatiques Marque SPD PD-M520'}], euros).size).toBe(2);
   });
 
   it('never pairs a sale with a later purchase, a cancelled order or a bundle', () => {

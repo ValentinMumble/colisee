@@ -1,11 +1,12 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import type {Order, Site} from '../api/_lib/orders.ts';
-import {cached} from './cache.ts';
+import {cached, keep} from './cache.ts';
 import {flipsOf, type Flip} from './items.ts';
-import {answerOf, fetchOrders, KEPT, type Answer} from './api.ts';
+import {answerOf, fetchOrders, KEPT, postJson, type Answer, type Problem} from './api.ts';
 import {day, moneyText} from './format.ts';
 import {Amount} from './marks.tsx';
+import {ProblemNotice} from './Notices.tsx';
 import {counts, eurosOf} from './order.ts';
 import {siteName, SITES} from './sites.ts';
 import {Totals} from './Totals.tsx';
@@ -217,6 +218,48 @@ const Resales = ({flips, onOpen}: {flips: Flip[]; onOpen: (key: string) => void}
   );
 };
 
+/**
+ * Sales that may resell a purchase, Colisée being unsure (`mayResell` in items.ts), newest sale first: the sale, the
+ * purchase it may be, and your answer. "Same item" counts it in Resales; "Not the same" never pairs those two again.
+ */
+const ToCheck = ({flips, onAnswer}: {flips: Flip[]; onAnswer: (flip: Flip, same: boolean) => void}) => {
+  if (0 === flips.length) return null;
+  const newest = [...flips].sort((one, other) => (other.sale.createdAt ?? '').localeCompare(one.sale.createdAt ?? ''));
+
+  return (
+    <section className="section stats">
+      <h2>
+        To check <span className="count">{flips.length}</span>
+      </h2>
+      <p className="hint">Sales that may be things you bought before. Each counts in Resales once you say so.</p>
+      <ul className="checks">
+        {newest.map(flip => (
+          <li key={flip.sale.key}>
+            <span className="resale-title">{flip.sale.title}</span>
+            <span className="resale-how">
+              Sold for {moneyText(eurosOf(flip.sale) ?? 0, 'EUR', true)} on {siteName(flip.sale)},{' '}
+              {day(flip.sale.createdAt, true)}.
+            </span>
+            <span className="check-purchase">{flip.purchase.title}</span>
+            <span className="resale-how">
+              Bought for {moneyText(eurosOf(flip.purchase) ?? 0, 'EUR', true)} on {siteName(flip.purchase)},{' '}
+              {day(flip.purchase.createdAt, true)}.
+            </span>
+            <span className="check-answers">
+              <button type="button" className="same" onClick={() => onAnswer(flip, true)}>
+                Same item
+              </button>
+              <button type="button" onClick={() => onAnswer(flip, false)}>
+                Not the same
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 /** A few numbers: the average sale and purchase, and the biggest of each. */
 const InNumbers = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
   const average = (orders: Order[]) => (0 < orders.length ? Math.round(euros(orders) / orders.length) : 0);
@@ -263,6 +306,7 @@ const InNumbers = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => 
  */
 export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (key: string) => void}) {
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
 
   useRefresh(async () => {
     const loaded = await fetchOrders();
@@ -286,6 +330,25 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
     };
   }, []);
 
+  // Kept at once, then saved; put back if the server could not save it.
+  const answer = async (flip: Flip, same: boolean) => {
+    const before = orders ?? [];
+    setOrders(
+      before.map(order =>
+        order.key === flip.sale.key ? {...order, pairs: {...order.pairs, [flip.purchase.key]: same}} : order,
+      ),
+    );
+    const saved = await postJson<Order[] | Answer>('/api/orders', {key: flip.sale.key, pair: flip.purchase.key, same});
+    if ('problem' in saved) {
+      setOrders(before);
+      return setProblem(saved.problem);
+    }
+    const fresh = answerOf(saved.value);
+    await keep(KEPT, fresh);
+    setOrders(previous => reuseOrders(previous, fresh.orders));
+    setProblem(null);
+  };
+
   if (null === orders) return null;
   const counted = countedOf(orders);
   const sales = counted.filter(order => 'sale' === order.side);
@@ -298,7 +361,8 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
       </div>
     );
   }
-  const flips = [...new Set(flipsOf(counted, eurosOf).values())];
+  const paired = [...new Set(flipsOf(counted, eurosOf).values())];
+  const flips = paired.filter(flip => flip.sure);
 
   return (
     <>
@@ -307,6 +371,8 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
       <ByYear sales={sales} purchases={purchases} />
       <BySite sales={sales} purchases={purchases} />
       <Resales flips={flips} onOpen={onOpen} />
+      <ProblemNotice problem={problem} what="orders" />
+      <ToCheck flips={paired.filter(flip => !flip.sure)} onAnswer={answer} />
       <InNumbers sales={sales} purchases={purchases} />
     </>
   );

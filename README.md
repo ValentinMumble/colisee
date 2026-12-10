@@ -118,9 +118,13 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
 
 A tap on the totals in the title bar opens **Stats** (`/stats`): the balance (sold, bought, the difference), each
 year's sales and purchases as bars, each site's, your resales (things you bought and sold again: same item by title,
-a short resale ad matching the start of a shop's long name, bought before, Vinted's "Lot 2 articles" bundles left
+a short resale ad matching the start of a shop's long name, or the same model code ("Bf 109", "BF109") opening
+the shop's name and followed by its specs, bought before, Vinted's "Lot 2 articles" bundles left
 out; what each made or lost, fees and postage left out; a tap
-opens the sale), and the average and biggest sale and purchase. Ignored and cancelled orders count nowhere.
+opens the sale), To check (pairs Colisée is unsure of: three shared words or more, a spelling aside, never two
+different model numbers; "Same item" counts one in Resales, "Not the same" never pairs those two again; Redis
+`colisee:pairs`, POST `/api/orders` `{key, pair, same}`), and the average and biggest sale and purchase. Ignored and
+cancelled orders count nowhere.
 
 Coming back
 to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling down at the top of the home-screen app.

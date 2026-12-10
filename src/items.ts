@@ -69,12 +69,50 @@ const BUNDLE = /^lot (de )?\d+ articles?$/i;
 /** Colisée's own note on an order of several items ("Pneu + 2 more"): no part of the item's name. */
 const itemName = (title: string) => title.replace(/\s+\+\s+\d+ more$/, '');
 
+/** Short words that a number follows without naming a model ("lot de 20"). */
+const NOT_MODELS = new Set(['a', 'au', 'de', 'des', 'du', 'en', 'et', 'la', 'le', 'les', 'of', 'the', 'to', 'un', 'x']);
+
+/** A title's words with a model code written apart put together ("Bf 109", "XT-1100": "bf109", "xt1100"). */
+const joinedWordsOf = (title: string): ReadonlySet<string> =>
+  wordsOf(
+    title.replace(/\b([a-z]{1,3})[\s-]+(\d{2,})\b/gi, (whole, letters: string, digits: string) =>
+      NOT_MODELS.has(letters.toLowerCase()) ? whole : letters + digits,
+    ),
+  );
+
+/** A title's model codes: letters then two digits or more (bf109, tx16s). Sizes and units start with their digits. */
+export const codesOf = (title: string): ReadonlySet<string> =>
+  new Set([...joinedWordsOf(title)].filter(word => 4 <= word.length && /^[a-z]+\d{2,}[a-z]*$/.test(word)));
+
+/**
+ * A purchase's title opens on the sale's model code, after nothing but words of the sale (its brand), and goes on with
+ * figures ("2.4GHz", "400mm") or the sale's own words: the same item named in another language ("Avion RC Marque Bf
+ * 109" and "Marque BF109 2.4GHz ... RC Airplane"). A part or an accessory for that model names something else after
+ * the code ("Marque BF109 folding handle"), or before it ("Hélice pour Marque BF109").
+ */
+const sameModel = (sold: string, bought: string) => {
+  const codes = codesOf(sold);
+  const words = joinedWordsOf(sold);
+  const opening = [...joinedWordsOf(bought)];
+  const at = opening.findIndex(word => codes.has(word));
+  if (at < 0 || 3 < at) return false;
+  const next = opening[at + 1];
+  const before = opening.slice(0, at);
+
+  return (
+    before.every(word => words.has(word)) &&
+    (undefined === next || /^\d/.test(next) || words.has(next)) &&
+    opening.slice(0, words.size + 3).some(word => 4 <= word.length && /^[a-z]+$/.test(word) && words.has(word))
+  );
+};
+
 /**
  * A sale resells a purchase's item when their titles name the same item (`sameTitle`, two words or more), or when nearly
  * all the sale's words, three or more, open the purchase's: a shop names the item first and describes it at length
  * after ("Lampe Marque Modèle, LED, 3 intensités, compatible..."), a resale ad in a few words ("Lampe Marque Modèle").
  * Only the purchase's first words count, as many as the sale's and three more: further on, a description names other
- * things ("Support de lampe de bureau pour Marque" is no "Lampe de bureau Marque").
+ * things ("Support de lampe de bureau pour Marque" is no "Lampe de bureau Marque"). Or when both name the same model
+ * (`sameModel`).
  */
 const resells = (sale: Order, purchase: Order) => {
   const [sold, bought] = [itemName(sale.title), itemName(purchase.title)];
@@ -83,16 +121,96 @@ const resells = (sale: Order, purchase: Order) => {
   const opening = new Set([...wordsOf(bought)].slice(0, words.size + 3));
   const shared = [...words].filter(word => opening.has(word)).length;
 
-  return 3 <= shared && shared >= 0.9 * words.size;
+  return (3 <= shared && shared >= 0.9 * words.size) || sameModel(sold, bought);
 };
 
-/** A sale and the purchase it resells: the same item (by its title), bought before it was sold. Gain in euro cents. */
-export type Flip = {sale: Order; purchase: Order; gain: number};
+/** Two letters apart at most: the edits (a letter added, removed or changed) that turn one word into the other. */
+const nearlySpelled = (one: string, other: string): boolean => {
+  if (2 < Math.abs(one.length - other.length)) return false;
+  let previous = Array.from({length: other.length + 1}, (_, index) => index);
+  for (let index = 1; index <= one.length; index++) {
+    const row = [index];
+    for (let column = 1; column <= other.length; column++) {
+      const changed = one[index - 1] === other[column - 1] ? 0 : 1;
+      row[column] = Math.min(previous[column] + 1, row[column - 1] + 1, previous[column - 1] + changed);
+    }
+    previous = row;
+  }
+
+  return previous[other.length] <= 2;
+};
+
+/** One word in two spellings ("Adaptive" and "Adaptative", "Carbon" and "Carbone"): long ones, the same start. */
+const alike = (one: string, other: string) =>
+  one === other ||
+  (6 <= Math.min(one.length, other.length) &&
+    /^[a-z]+$/.test(one + other) &&
+    one.slice(0, 3) === other.slice(0, 3) &&
+    nearlySpelled(one, other));
+
+/** Words that say nothing of the item ("de", "pour"), and Colisée's own "+ 2 more". */
+const FILLERS = new Set(
+  [
+    'a',
+    'and',
+    'au',
+    'aux',
+    'avec',
+    'de',
+    'des',
+    'du',
+    'en',
+    'et',
+    'for',
+    'la',
+    'le',
+    'les',
+    'of',
+    'pour',
+    'sur',
+    'the',
+  ].concat(['un', 'une', 'with']),
+);
+
+/** What names an item in a title: its words, fillers and bare numbers (sizes, counts) left out. */
+const namingWordsOf = (title: string) =>
+  [...wordsOf(itemName(title))].filter(word => 2 <= word.length && !FILLERS.has(word) && !/^\d+$/.test(word));
+
+/** A title's model marks: letters with digits (r1, m8100, tx16s) and numbers of three digits or more (a set: 75094). */
+const marksOf = (title: string) =>
+  [...joinedWordsOf(title)].filter(word => /\d/.test(word) && (/[a-z]/.test(word) || 3 <= word.length));
 
 /**
- * Your flips, by the key of each of their two orders: each sale (cancelled ones left out) takes the latest purchase of
- * the same item before it that no earlier sale took (`resells`). Titles must share two words or more, so "Lampe" alone
- * pairs with nothing, and neither does a bundle. Prices are in euros (`euros`); fees and postage are not in them.
+ * A purchase that may be the sale's item, for you to say: three of the sale's naming words or more, a spelling aside,
+ * at least 60% of the shorter title's, among the purchase's first words ("Selle Marque Modèle R1 Adaptive 140" and
+ * "Marque Ligne Modèle R1 Adaptative"). Never when both name models and no model is the same (set 75094 and set 75387,
+ * pedals M8100 and M520). How sure, from 0 to 1, or 0 when not at all.
+ */
+const mayResell = (sale: Order, purchase: Order): number => {
+  const words = namingWordsOf(sale.title);
+  const opening = namingWordsOf(purchase.title).slice(0, words.length + 3);
+  const shared = words.filter(word => opening.some(other => alike(word, other))).length;
+  const share = shared / Math.max(1, Math.min(words.length, opening.length));
+  if (shared < 3 || share < 0.6) return 0;
+  const [sold, bought] = [marksOf(sale.title), marksOf(purchase.title)];
+  if (0 < sold.length && 0 < bought.length && !sold.some(mark => bought.includes(mark))) return 0;
+
+  return share;
+};
+
+/**
+ * A sale and the purchase it resells: the same item (by its title), bought before it was sold. Gain in euro cents. An
+ * unsure one (`sure` false) waits for you to say whether it is the same item, and counts nowhere until you do.
+ */
+export type Flip = {sale: Order; purchase: Order; gain: number; sure: boolean};
+
+/**
+ * Your flips, by the key of each of their two orders. First the pairs you said are the same item (`order.pairs`), then
+ * each sale (cancelled ones left out) takes the latest purchase of the same item before it that no earlier sale took
+ * (`resells`): titles must share two words or more, so "Lampe" alone pairs with nothing, and neither does a bundle.
+ * Then each sale still alone takes the likeliest purchase left that may be its item (`mayResell`), as an unsure flip.
+ * A pair you said is not the same item never comes back. Prices are in euros (`euros`); fees and postage are not in
+ * them.
  */
 export const flipsOf = (orders: Order[], euros: (order: Order) => number | undefined): Map<string, Flip> => {
   const counted = orders.filter(
@@ -106,17 +224,32 @@ export const flipsOf = (orders: Order[], euros: (order: Order) => number | undef
   const sales = counted
     .filter(order => 'sale' === order.side)
     .sort((one, other) => when(one).localeCompare(when(other)));
-  const taken = new Set<string>();
   const flips = new Map<string, Flip>();
-  for (const sale of sales) {
-    const purchase = purchases
-      .filter(order => !taken.has(order.key) && when(order) < when(sale) && resells(sale, order))
-      .at(-1);
-    if (!purchase) continue;
-    taken.add(purchase.key);
-    const flip = {sale, purchase, gain: (euros(sale) ?? 0) - (euros(purchase) ?? 0)};
+  const pair = (sale: Order, purchase: Order, sure: boolean) => {
+    const flip = {sale, purchase, gain: (euros(sale) ?? 0) - (euros(purchase) ?? 0), sure};
     flips.set(sale.key, flip);
     flips.set(purchase.key, flip);
+  };
+  const free = (sale: Order) => (order: Order) =>
+    !flips.has(order.key) && when(order) < when(sale) && false !== sale.pairs?.[order.key];
+  for (const sale of sales) {
+    const said = purchases.find(order => !flips.has(order.key) && true === sale.pairs?.[order.key]);
+    if (said) pair(sale, said, true);
+  }
+  for (const sale of sales.filter(order => !flips.has(order.key))) {
+    const purchase = purchases.filter(order => free(sale)(order) && resells(sale, order)).at(-1);
+    if (purchase) pair(sale, purchase, true);
+  }
+  for (const sale of sales.filter(order => !flips.has(order.key))) {
+    const likeliest = purchases
+      .filter(free(sale))
+      .map(order => ({order, share: mayResell(sale, order)}))
+      .filter(({share}) => 0 < share)
+      .reduce<{order: Order; share: number} | undefined>(
+        (best, entry) => (!best || best.share <= entry.share ? entry : best),
+        undefined,
+      );
+    if (likeliest) pair(sale, likeliest.order, false);
   }
 
   return flips;

@@ -1,6 +1,6 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {isOwner} from './_lib/owner.js';
-import {addByHand, ignoreOrder, readOrders, readStatus, removeByHand, type ByHand} from './_lib/store.js';
+import {addByHand, answerPair, ignoreOrder, readOrders, readStatus, removeByHand, type ByHand} from './_lib/store.js';
 
 /** GET /api/orders: the owner's orders, most recent first, with when each site was last read. */
 export function GET(request: Request) {
@@ -34,12 +34,13 @@ const isByHand = (entry: unknown): entry is ByHand => {
  * POST /api/orders, one of:
  * - `{key, ignore}`: leaves an order out of the totals, flips and To do, or counts it again;
  * - `{add: {side, title, price, day}}`: adds a sale or purchase made in person (price in cents, day YYYY-MM-DD);
- * - `{key, remove: true}`: takes back one added by hand.
+ * - `{key, remove: true}`: takes back one added by hand;
+ * - `{key, pair, same}`: says whether the sale `key` resells the purchase `pair` (a pair Colisée was unsure of).
  */
 export function POST(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {key, ignore, add, remove} = await readJson(request);
+    const {key, ignore, add, remove, pair, same} = await readJson(request);
     const validKey = 'string' === typeof key && 0 < key.length && key.length < 200;
     if (undefined !== add) {
       if (!isByHand(add)) throw new HttpError(400, 'Expected {add: {side, title, price, day}}');
@@ -48,8 +49,17 @@ export function POST(request: Request) {
       await removeByHand(key);
     } else if (validKey && 'boolean' === typeof ignore) {
       await ignoreOrder(key, ignore);
+    } else if (
+      // Stored as "<sale> <purchase>": keys never hold spaces.
+      validKey &&
+      !/\s/.test(key) &&
+      'string' === typeof pair &&
+      /^\S{1,200}$/.test(pair) &&
+      'boolean' === typeof same
+    ) {
+      await answerPair(key, pair, same);
     } else {
-      throw new HttpError(400, 'Expected {key, ignore}, {add} or {key, remove: true}');
+      throw new HttpError(400, 'Expected {key, ignore}, {add}, {key, remove: true} or {key, pair, same}');
     }
     const [orders, status] = await Promise.all([readOrders(), readStatus()]);
 
