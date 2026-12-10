@@ -65,7 +65,7 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   button does (carrier steps and the Mondial Relay link).
 - On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
-  shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
+  shipment, tracking, and the label of a sale to send; Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
   their pages also reads your ads (at most every 5 minutes): Vinted's profile page, Leboncoin's "Mes annonces" call
   (kept from the last visit to that page).
   In Chrome it also does so every 30 minutes with no page open, sending the headers those sites' pages last sent
