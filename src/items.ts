@@ -54,13 +54,33 @@ export const isSoldStillUp = (item: Item) => isOpen(item) && item.ads.some(ad =>
 /** Vinted's name for a bundle ("Lot 2 articles"): it says nothing of what is in it, so it pairs with nothing. */
 const BUNDLE = /^lot (de )?\d+ articles?$/i;
 
+/** Colisée's own note on an order of several items ("Pneu + 2 more"): no part of the item's name. */
+const itemName = (title: string) => title.replace(/\s+\+\s+\d+ more$/, '');
+
+/**
+ * A sale resells a purchase's item when their titles name the same item (`sameTitle`, two words or more), or when nearly
+ * all the sale's words, three or more, open the purchase's: a shop names the item first and describes it at length
+ * after ("Lampe Marque Modèle, LED, 3 intensités, compatible..."), a resale ad in a few words ("Lampe Marque Modèle").
+ * Only the purchase's first words count, as many as the sale's and three more: further on, a description names other
+ * things ("Support de lampe de bureau pour Marque" is no "Lampe de bureau Marque").
+ */
+const resells = (sale: Order, purchase: Order) => {
+  const [sold, bought] = [itemName(sale.title), itemName(purchase.title)];
+  if (sameTitle(sold, bought, 2)) return true;
+  const words = wordsOf(sold);
+  const opening = new Set([...wordsOf(bought)].slice(0, words.size + 3));
+  const shared = [...words].filter(word => opening.has(word)).length;
+
+  return 3 <= shared && shared >= 0.9 * words.size;
+};
+
 /** A sale and the purchase it resells: the same item (by its title), bought before it was sold. Gain in euro cents. */
 export type Flip = {sale: Order; purchase: Order; gain: number};
 
 /**
  * Your flips, by the key of each of their two orders: each sale (cancelled ones left out) takes the latest purchase of
- * the same item before it that no earlier sale took. Titles must share two words or more, so "Lampe" alone pairs with
- * nothing, and neither does a bundle. Prices are in euros (`euros`); fees and postage are not in them.
+ * the same item before it that no earlier sale took (`resells`). Titles must share two words or more, so "Lampe" alone
+ * pairs with nothing, and neither does a bundle. Prices are in euros (`euros`); fees and postage are not in them.
  */
 export const flipsOf = (orders: Order[], euros: (order: Order) => number | undefined): Map<string, Flip> => {
   const counted = orders.filter(
@@ -78,7 +98,7 @@ export const flipsOf = (orders: Order[], euros: (order: Order) => number | undef
   const flips = new Map<string, Flip>();
   for (const sale of sales) {
     const purchase = purchases
-      .filter(order => !taken.has(order.key) && when(order) < when(sale) && sameTitle(order.title, sale.title, 2))
+      .filter(order => !taken.has(order.key) && when(order) < when(sale) && resells(sale, order))
       .at(-1);
     if (!purchase) continue;
     taken.add(purchase.key);

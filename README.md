@@ -107,7 +107,8 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
 
 A tap on the totals in the title bar opens **Stats** (`/stats`): the balance (sold, bought, the difference), each
 year's sales and purchases as bars, each site's, your resales (things you bought and sold again: same item by title,
-bought before, Vinted's "Lot 2 articles" bundles left out; what each made or lost, fees and postage left out; a tap
+a short resale ad matching the start of a shop's long name, bought before, Vinted's "Lot 2 articles" bundles left
+out; what each made or lost, fees and postage left out; a tap
 opens the sale), and the average and biggest sale and purchase. Ignored and cancelled orders count nowhere.
 
 Coming back

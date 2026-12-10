@@ -2,6 +2,7 @@
 // list of orders, in English whatever the site's language. Pure: no DOM, no Node, so the dev server and the app can
 // both use it.
 
+import {decodeEntities} from './entities.js';
 import {readShop} from './shops.js';
 
 export type Site =
@@ -541,37 +542,6 @@ const readLeboncoinConversations = (body: Json): Fact[] => {
       },
     }));
 };
-
-/** HTML entities eBay leaves in its titles ("Her&#x27;s", "H&eacute;licopt&egrave;re"), decoded. */
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  eacute: 'é',
-  egrave: 'è',
-  ecirc: 'ê',
-  euml: 'ë',
-  agrave: 'à',
-  acirc: 'â',
-  ccedil: 'ç',
-  icirc: 'î',
-  iuml: 'ï',
-  ocirc: 'ô',
-  ucirc: 'û',
-  ugrave: 'ù',
-  deg: '°',
-};
-
-const decodeEntities = (text: string): string =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
-    if ('#x' === name.slice(0, 2).toLowerCase()) return String.fromCodePoint(parseInt(name.slice(2), 16));
-    if ('#' === name[0]) return String.fromCodePoint(Number(name.slice(1)));
-
-    return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
-  });
 
 /** eBay's text: a plain string, or `{textSpans: [{text}]}`, or a list of either. */
 const ebayText = (value: unknown): string => {

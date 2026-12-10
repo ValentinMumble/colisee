@@ -3,6 +3,7 @@
 // order pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's
 // order number. Pure: no DOM, no Node.
 
+import {decodeEntities} from './entities.js';
 import type {Capture, Fact, Site, Stage, Step} from './orders.js';
 
 type Json = Record<string, any>;
@@ -81,15 +82,7 @@ const shortDay = (iso: string): string =>
 const titleOf = (names: string[], count = names.length): string | undefined =>
   names[0] && (1 < count ? `${names[0]} + ${count - 1} more` : names[0]);
 
-const decode = (text: string): string =>
-  text
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&');
+const decode = decodeEntities;
 
 const textOf = (html: string | undefined): string =>
   decode((html ?? '').replace(/<[^>]+>/g, ' '))

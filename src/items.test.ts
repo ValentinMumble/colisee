@@ -46,6 +46,16 @@ describe('flipsOf', () => {
     expect(flips.get('leboncoin:1')).toBe(flips.get('vinted:2'));
   });
 
+  it('pairs a short resale ad with a shop’s long name for the item, but not with a description that names it later', () => {
+    const shop = {...bought, key: 'materielvelo:3', site: 'materielvelo' as const};
+    const trainer = {...shop, title: 'Home trainer connecté Marque Modèle compatible Pente + 2 more'};
+    const resold = {...sold, title: 'Home trainer Marque Modèle'};
+    expect(flipsOf([trainer, resold], euros).get(resold.key)?.purchase).toBe(trainer);
+
+    const adapter = {...shop, title: 'Convertisseur de support plat de pédales de vélo pour Marque, plaque de pédale'};
+    expect(flipsOf([adapter, {...sold, title: 'Pédales de vélo Marque'}], euros).size).toBe(0);
+  });
+
   it('never pairs a sale with a later purchase, a cancelled order or a bundle', () => {
     expect(flipsOf([{...bought, createdAt: '2026-12-01T10:00:00Z'}, sold], euros).size).toBe(0);
     expect(flipsOf([{...bought, stage: 'cancelled'}, sold], euros).size).toBe(0);
