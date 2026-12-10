@@ -85,6 +85,9 @@ const read = (request: Request) =>
     const {facts, scans, ads, order} = readPage({site: site as Site | 'carrier', url, body: parsed, request: askedFor});
     // A carrier's Track page: its scans join the order with that tracking number.
     if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
+    // A replay (scripts/replay-captures.mjs) reads old pages again for their orders only: an old list of your ads would
+    // undo the newer one, and each site's last read and the reader notices are about the pages read live.
+    if (request.headers.get('x-colisee-replay')) return json({read: facts.length, ...(await saveFacts(facts))});
     // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
     // order's buyer or seller is.
     const savedAds = ads ? await saveAds(ads) : 0;
