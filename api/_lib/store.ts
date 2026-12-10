@@ -27,6 +27,8 @@ export const ADS = 'colisee:ads';
 export const FOLLOWED = 'colisee:track17';
 /** The ads you marked sold in person, by key, each with the time you marked it: kept apart, so a new read keeps it. */
 export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
+/** The orders you chose to leave out (bought for someone else), by key, each with when: kept apart from the orders. */
+export const IGNORED = 'colisee:ignored';
 /** When each site's orders or ads were last read, by site. */
 export const READ_AT = 'colisee:read-at';
 /** A site whose order page gave nothing for an order Colisée knows (its reader no longer fits): when, and which page. */
@@ -115,14 +117,16 @@ const salesInPerson = (ads: Record<string, Ad>, marks: Record<string, string>, o
 };
 
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations, ads, marks, followed] = await Promise.all([
+  const [stored, conversations, ads, marks, followed, ignored] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
     redis().hgetall<Record<string, string>>(FOLLOWED),
+    redis().hgetall<Record<string, string>>(IGNORED),
   ]);
-  const orders = Object.values(stored ?? {}).map(kept => {
+  const orders = Object.values(stored ?? {}).map(saved => {
+    const kept = ignored?.[saved.key] ? {...saved, ignored: true} : saved;
     const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
     const order = 'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept;
     if ('leboncoin' !== order.site) return order;
@@ -134,6 +138,12 @@ export async function readOrders(): Promise<Order[]> {
   });
 
   return listOrders([...orders, ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
+}
+
+/** Leaves an order out of the totals, flips and To do (bought for someone else), or counts it again. */
+export async function ignoreOrder(key: string, ignore: boolean): Promise<void> {
+  if (ignore) await redis().hset(IGNORED, {[key]: new Date().toISOString()});
+  else await redis().hdel(IGNORED, key);
 }
 
 /** The order ids a site's pages use: Vinted's conversation, Leboncoin's transaction (keys made another way are left). */

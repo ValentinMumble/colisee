@@ -87,6 +87,8 @@ export type Order = {
   shop?: string;
   /** A purchase whose tracking you follow on 17TRACK (served, not stored). */
   followed?: boolean;
+  /** An order you chose to leave out (bought for someone else): not in the totals, flips or To do (served). */
+  ignored?: boolean;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
   adKeys?: string[];
   /** The pick-up point the parcel goes to (where a purchase waits for you). */

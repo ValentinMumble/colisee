@@ -1,6 +1,6 @@
-// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty and IKEA. Each one's saved order
-// pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's order
-// number. Fnac has no reader yet (no page saved). Pure: no DOM, no Node.
+// The shops you buy from: Amazon, Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac and IKEA. Each one's saved
+// order pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's
+// order number. Pure: no DOM, no Node.
 
 import type {Capture, Fact, Site, Stage, Step} from './orders.js';
 
@@ -229,6 +229,98 @@ const readDarty = (body: Json): Fact[] =>
       stage: order.cancelled ? 'cancelled' : stageOf(state),
       timeline,
       url: 'https://www.darty.com/espace_client/mes-commandes',
+    });
+  });
+
+/** Fnac's statuses (an order's, a parcel's) as stages; one not listed is read from its words. */
+const FNAC_STAGES: Record<string, Stage> = {
+  ORDER_RECEIVED: 'paid',
+  SHIPPED: 'shipped',
+  DELIVERED: 'delivered',
+  RECEIVED_BY_CUSTOMER: 'delivered',
+  COLLECTED_IN_STORE: 'delivered',
+  ORDER_COLLECTED_IN_STORE: 'delivered',
+  COLLECTED_IN_DELIVERY_POINT: 'delivered',
+  CANCELLED: 'cancelled',
+  REFUNDED: 'cancelled',
+  ORDER_REFUNDED: 'cancelled',
+  TOTALLY_PROCESSED_IN_RETURN_INCIDENT: 'cancelled',
+};
+
+/** How far each stage goes, to find an order's least advanced parcel. */
+const REACH: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered', 'done'];
+
+const fnacStage = (status: unknown): Stage => {
+  const code = String(status ?? '');
+  if (FNAC_STAGES[code]) return FNAC_STAGES[code];
+  if (/AVAILABLE|READY|TO_COLLECT|WAITING_FOR_(PICKUP|COLLECT)/.test(code)) return 'pickup';
+
+  return stageOf(code.toLowerCase().replace(/_/g, ' '));
+};
+
+/** Fnac's ways to send a parcel, by name; the store pick-ups have none. */
+const FNAC_CARRIERS: Record<string, string> = {
+  COLISSIMO_FRANCE: 'Colissimo',
+  CHRONOPOST: 'Chronopost',
+  RELAIS_COLIS: 'Relais Colis',
+  LIVRAISON_SUIVI: 'Tracked post',
+  LIVRAISON_RECOMMANDEE: 'Registered post',
+};
+
+/**
+ * Fnac: your orders as its "Mes commandes" page loads them (`/customercareapi/fr-fr/accounts/<you>/orders?page=1`, 25
+ * a page): each with its parcels, their status and dates, and their articles with pictures. An order stands where its
+ * least advanced parcel does (all of them cancelled or refunded: cancelled). Totals are in euros.
+ */
+const readFnac = (body: Json): Fact[] =>
+  (body.items ?? []).map((order: Json) => {
+    const parcels: Json[] = order.parcels ?? [];
+    const articles: Json[] = parcels.flatMap(parcel => parcel.articles ?? []);
+    const stages = parcels.map(parcel => fnacStage(parcel.status));
+    const live = stages.filter(stage => 'cancelled' !== stage);
+    const stage =
+      0 === stages.length
+        ? fnacStage(order.status)
+        : 0 === live.length
+          ? 'cancelled'
+          : live.reduce((least, next) => (REACH.indexOf(next) < REACH.indexOf(least) ? next : least));
+    const shippedAt = parcels
+      .map(parcel => parcel.effectiveShippingDate)
+      .filter(Boolean)
+      .sort()[0];
+    const deliveredAt = parcels
+      .map(parcel => parcel.deliveryDate)
+      .filter(Boolean)
+      .sort()
+      .at(-1);
+    const timeline: Step[] = order.orderDate ? [{at: order.orderDate, label: 'Paid'}] : [];
+    if (shippedAt) timeline.push({at: shippedAt, label: 'Shipped'});
+    if (deliveredAt && 'delivered' === stage) timeline.push({at: deliveredAt, label: 'Delivered'});
+    const carrier = parcels.map(parcel => FNAC_CARRIERS[parcel.shippingMethod]).find(Boolean);
+
+    return purchase('fnac', {
+      id: String(order.reference),
+      // Fnac writes "An album --  A band" (and "A mouse -- " with no maker): "An album, A band".
+      title: titleOf(
+        articles
+          .map(article =>
+            String(article.label ?? '')
+              .replace(/\s*--\s*$/, '')
+              .replace(/\s*--\s*/g, ', ')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          )
+          .filter(Boolean),
+      ),
+      photo: articles.find(article => article.largePictureUrl ?? article.smallPictureUrl)?.largePictureUrl,
+      price: cents(order.amounts?.orderTotal),
+      person: order.sellerName ?? 'Fnac',
+      createdAt: order.orderDate,
+      updatedAt: deliveredAt ?? shippedAt,
+      stage,
+      carrier,
+      timeline,
+      url: 'https://secure.fnac.com/account/order',
     });
   });
 
@@ -519,7 +611,7 @@ export function readShop(capture: Capture): Fact[] | undefined {
         ? readAmazon(url.hostname, body)
         : [];
     case 'fnac':
-      return [];
+      return isObject(body) && /\/customercareapi\/[^/]+\/accounts\/[^/]+\/orders$/.test(path) ? readFnac(body) : [];
     case 'shop':
       return 'string' === typeof body ? readAnyShop(url, body) : [];
     default:

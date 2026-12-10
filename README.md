@@ -1,7 +1,7 @@
 # Colisée
 
 Your Vinted, Leboncoin and eBay sales, purchases and parcels in one place, plus your orders from Amazon,
-Cdiscount, AliExpress, Banggood, Decathlon, Darty and IKEA (their readers are in `api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
+Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac and IKEA (their readers are in `api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
 
 None of the sites has an API for private sellers, so a Chrome extension reads what their pages show you while you browse
 (your orders, parcels and ads). It never clicks, posts or buys anything there. Parcel tracking is the timeline each
@@ -83,7 +83,9 @@ site, a hollow square for the carrier's Track page read by the extension, a diam
 were read), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
 (name, address, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
 Parcel offers to add a number just copied), then Label ↗ (a Leboncoin sale to send), Track ↗ and Open on <site> ↗,
-and the address names the open order (`/ebay/12-34567-89012`). Above the lists:
+and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
+leaves the totals, month sums, flips and To do, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
+address names the open order (`/ebay/12-34567-89012`). Above the lists:
 
 - In red, an item sold on one site whose ad is still up on the other (with a link to take it down), and a site whose
   order page Colisée could not read (the site changed it: a reader to update). A site with open orders not read for

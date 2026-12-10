@@ -318,6 +318,8 @@ type Selection = {
   onUnmark?: (keys: string[]) => void;
   /** Starts or stops following a purchase on 17TRACK. */
   onFollow?: (key: string, follow: boolean) => void;
+  /** Leaves an order out (bought for someone else), or counts it again. */
+  onIgnore?: (key: string, ignore: boolean) => void;
   /** Each flip by the key of its sale and of its purchase (items.ts). */
   flips?: Map<string, Flip>;
 };
@@ -328,7 +330,7 @@ type OrdersProps = Selection & {totals: HTMLElement | null; side: Filter};
 const rowId = (key: string) => `order-${key}`;
 
 /** An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. */
-const Row = ({order, selected, onSelect, onUnmark, onFollow, flips}: {order: Order} & Selection) => {
+const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {order: Order} & Selection) => {
   const isSelected = order.key === selected;
   const flip = flips?.get(order.key);
   const note = noteOf(order);
@@ -342,6 +344,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, flips}: {order: Ord
       id={rowId(order.key)}
       className={`order ${order.side ?? 'unknown'}`}
       data-stage={order.stage ?? 'none'}
+      data-ignored={order.ignored || undefined}
       open={isSelected}
       onToggle={event => {
         const nowOpen = event.currentTarget.open;
@@ -363,7 +366,10 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, flips}: {order: Ord
           <span className="head">
             <span className="title">{order.title}</span>
             {undefined !== order.price && (
-              <span className={order.side ? `price ${order.side}` : 'price'}>
+              <span
+                className={order.side ? `price ${order.side}` : 'price'}
+                title={order.ignored ? 'Ignored: not counted in the totals' : undefined}
+              >
                 <Amount cents={order.price} currency={order.currency} sign={signOf(order)} />
                 {undefined !== order.euros && order.currency && 'EUR' !== order.currency && (
                   <small>≈ {rounded(order.euros)}</small>
@@ -379,6 +385,7 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, flips}: {order: Ord
           <span className="state">
             <span className="stage">{stageLabel(order)}</span>
             {note && <span className="note">{note}</span>}
+            {order.ignored && <span className="ignored">Ignored</span>}
           </span>
           {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
         </span>
@@ -444,6 +451,19 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, flips}: {order: Ord
         {order.adKeys && onUnmark && (
           <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
             Not sold
+          </button>
+        )}
+        {onIgnore && !order.adKeys && (
+          <button
+            type="button"
+            onClick={() => onIgnore(order.key, !order.ignored)}
+            title={
+              order.ignored
+                ? 'Count it in the totals, flips and To do again'
+                : 'Not yours (bought for someone else): leave it out of the totals, flips and To do'
+            }
+          >
+            {order.ignored ? 'Count it again' : 'Ignore'}
           </button>
         )}
       </p>
@@ -562,7 +582,7 @@ const monthOf = (order: Order): string => order.createdAt?.slice(0, 7) ?? '';
  * (red) in euros, cancelled ones left out, as the title bar counts them. All of the month's orders count, drawn or not.
  */
 const MonthHeading = ({month, orders}: {month: string; orders: Order[]}) => {
-  const ofMonth = orders.filter(order => monthOf(order) === month);
+  const ofMonth = orders.filter(order => monthOf(order) === month && !order.ignored);
   const sold = totalsOf(ofMonth, 'sale').euros;
   const bought = totalsOf(ofMonth, 'purchase').euros;
 
@@ -1006,6 +1026,33 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     }
   };
 
+  // Left out at once, then saved; put back if the server could not save it.
+  const ignore = async (key: string, ignored: boolean) => {
+    const before = orders ?? [];
+    setOrders(before.map(order => (order.key === key ? {...order, ignored} : order)));
+    try {
+      const headers = new Headers(authHeaders());
+      headers.set('content-type', 'application/json');
+      const response = await fetch('/api/orders', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({key, ignore: ignored}),
+      });
+      if (401 === response.status) {
+        setOrders(before);
+        return setProblem('signed-out');
+      }
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      const fresh = answerOf(await response.json());
+      await keep(KEPT, fresh);
+      take(fresh);
+      setProblem(null);
+    } catch {
+      setOrders(before);
+      setProblem(navigator.onLine ? 'unsaved' : 'offline');
+    }
+  };
+
   if (null === orders) return null;
   const notice = problem && (
     <p className={`notice ${problem}`}>
@@ -1049,7 +1096,17 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     onTab.filter(order => (0 === chosen.length || chosen.includes(order.site)) && matches(order, query)),
     sort,
   );
-  const flips = flipsOf(orders, eurosOf);
+  // The orders you left out stay in their list (their price in grey) but count nowhere: not in the totals, the month
+  // sums, flips, To do or the notices.
+  const counted = orders.filter(order => !order.ignored);
+  const flips = flipsOf(counted, eurosOf);
+  const actions: Selection = {
+    ...selection,
+    flips,
+    onUnmark: unmark,
+    onFollow: (key, follow) => void refresh({key, follow}),
+    onIgnore: (key, ignored) => void ignore(key, ignored),
+  };
   const openOrder = (key: string) => {
     selection.onSelect(key);
     setTimeout(() => document.getElementById(rowId(key))?.scrollIntoView({block: 'center', behavior: 'smooth'}), 50);
@@ -1058,9 +1115,9 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
   return (
     <>
       {notice}
-      <SiteNotices orders={orders} status={status} />
+      <SiteNotices orders={counted} status={status} />
       {'purchase' !== side && <StillOnSale ads={ads} />}
-      {totals && createPortal(<Totals orders={orders} />, totals)}
+      {totals && createPortal(<Totals orders={counted} />, totals)}
       <div className="toolbar">
         <div className="pickers">
           <SitePicker options={sitesHere} chosen={chosen} onChange={setSites} />
@@ -1110,26 +1167,26 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         {refreshed && 'signed-out' !== problem && <span className="refreshed">{refreshed}</span>}
       </div>
       {'sale' === side && !query && <FlipsTotal flips={flips} />}
-      <ToDo dues={duesOf(shown, stepsOf)} onOpen={openOrder} />
+      <ToDo
+        dues={duesOf(
+          shown.filter(order => !order.ignored),
+          stepsOf,
+        )}
+        onOpen={openOrder}
+      />
       {query && 0 === shown.length && <p className="no-match">Nothing matches "{query}".</p>}
       <Section
         title="Open"
         months={'newest' === sort}
         orders={shown.filter(order => order.stage && OPEN.includes(order.stage))}
-        {...selection}
-        flips={flips}
-        onUnmark={unmark}
-        onFollow={(key, follow) => void refresh({key, follow})}
+        {...actions}
       />
       <Section
         title="Not opened yet"
         hint="Vinted only lists these in your inbox. Open each one on Vinted to read where it is."
         months={'newest' === sort}
         orders={shown.filter(order => !order.stage)}
-        {...selection}
-        flips={flips}
-        onUnmark={unmark}
-        onFollow={(key, follow) => void refresh({key, follow})}
+        {...actions}
       />
       <Section
         title="Finished"
@@ -1137,10 +1194,7 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         limit={20}
         months={'newest' === sort}
         orders={shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage)}
-        {...selection}
-        flips={flips}
-        onUnmark={unmark}
-        onFollow={(key, follow) => void refresh({key, follow})}
+        {...actions}
       />
     </>
   );

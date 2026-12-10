@@ -120,6 +120,46 @@ describe('Leboncoin', () => {
   });
 });
 
+describe('Fnac', () => {
+  it('reads an order: its articles, total, carrier, and where its least advanced parcel stands', () => {
+    const parcel = (status: string, label: string) => ({
+      status,
+      shippingMethod: 'COLISSIMO_FRANCE',
+      effectiveShippingDate: '2026-12-02T08:00:00Z',
+      deliveryDate: 'DELIVERED' === status ? '2026-12-04T15:00:00Z' : null,
+      articles: [{label, largePictureUrl: 'https://example.com/a.jpg'}],
+    });
+    const [fact] = readCapture({
+      site: 'fnac',
+      url: 'https://secure.fnac.com/customercareapi/fr-fr/accounts/0000/orders?page=1',
+      body: {
+        items: [
+          {
+            reference: 'ABC123',
+            orderDate: '2026-12-01T10:00:00Z',
+            status: 'SHIPPED',
+            amounts: {orderTotal: 54.98},
+            parcels: [parcel('DELIVERED', 'Un album --  Un groupe'), parcel('SHIPPED', 'Une souris -- ')],
+          },
+        ],
+      },
+    });
+
+    expect(fact).toMatchObject({
+      site: 'fnac',
+      side: 'purchase',
+      id: 'ABC123',
+      title: 'Un album, Un groupe + 1 more',
+      price: 5498,
+      carrier: 'Colissimo',
+      person: 'Fnac',
+      photo: 'https://example.com/a.jpg',
+    });
+    // Its stage depends on today's date (a shop's old order counts as done), so its steps are checked instead.
+    expect(fact.timeline?.map(step => step.label)).toEqual(['Paid', 'Shipped']);
+  });
+});
+
 describe('Carriers', () => {
   it('reads La Poste: each scan in English, by time, and where the parcel stands', () => {
     const [scans] = readCarrier('https://www.laposte.fr/ssu/sun/back/suivi-unifie/6C00000000001?lang=fr', [

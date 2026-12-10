@@ -772,6 +772,11 @@
   color: var(--money-out);
 }
 
+/* An order you ignored: still listed, its price in grey, as it counts nowhere. */
+.order[data-ignored] .price > .amount {
+  color: var(--muted);
+}
+
 /* A price in another currency, in euros. */
 .order .price small {
   font-size: 11px;
@@ -817,6 +822,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--muted);
+}
+
+/* Beside the date: an order you ignored, which counts nowhere. */
+.order .ignored {
+  flex: none;
+  font-weight: 700;
+  color: var(--ink);
 }
 
 /* The site, in small capitals and white: colour is kept for the stage. */
