@@ -380,6 +380,13 @@
   color: var(--muted);
 }
 
+/* On a phone or tablet a pull at the top of the list does it (Colisée's own on the home screen, the browser's in a tab). */
+@media (hover: none) and (pointer: coarse) {
+  .reload {
+    display: none;
+  }
+}
+
 .reload svg {
   width: 16px;
   height: 16px;

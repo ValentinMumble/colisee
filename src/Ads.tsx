@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import {cached, keep} from './cache.ts';
@@ -6,6 +6,7 @@ import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
 import {authHeaders} from './owner.ts';
 import {Amount, Away, day, outside, SITES} from './Orders.tsx';
 import {markLoaded, useRefresh} from './refresh.ts';
+import {useTuckedToolbar} from './tuck.ts';
 
 /** IndexedDB key of the last list of ads the server gave. */
 const KEPT = 'ads';
@@ -270,6 +271,9 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   const [ads, setAds] = useState<Ad[] | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const [sort, setSort] = useState<Sort>(savedSort);
+  // On a phone the list opens just past the sort menu: a little scroll up shows it.
+  const toolbar = useRef<HTMLDivElement>(null);
+  useTuckedToolbar(toolbar, 'ads', false);
 
   useEffect(() => {
     let current = true;
@@ -352,8 +356,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   return (
     <>
       {totals && createPortal(<Totals items={items} />, totals)}
-      {notice}
-      <div className="toolbar">
+      <div className="toolbar" ref={toolbar}>
         <label className="sort">
           <span className="sort-label">Sort</span>
           <select
@@ -376,6 +379,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
           </select>
         </label>
       </div>
+      {notice}
       <Section title="Sold, still on sale elsewhere" items={shown.filter(isSoldStillUp)} onMark={mark} />
       <Section title="On sale" items={shown.filter(isOnSale)} onMark={mark} />
       <Section title="Closed, not sold" items={shown.filter(isUnsold)} onMark={mark} />

@@ -14,6 +14,7 @@ import {cached, keep} from './cache.ts';
 import {duesOf, flipsOf, isSoldStillUp, itemsOf, matches, type Due, type Flip} from './items.ts';
 import {authHeaders} from './owner.ts';
 import {markLoaded, refreshNow, useRefresh} from './refresh.ts';
+import {useTuckedToolbar} from './tuck.ts';
 import './orders.css';
 
 type Filter = 'all' | Side;
@@ -945,6 +946,9 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     linked.current = undefined;
     row.scrollIntoView({block: 'center', inline: 'center'});
   }, [orders]);
+  // On a phone the list opens just past the sites, sort and search: a little scroll up shows them.
+  const toolbar = useRef<HTMLDivElement>(null);
+  useTuckedToolbar(toolbar, side, Boolean(linked.current));
   const [problem, setProblem] = useState<Problem>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshed, setRefreshed] = useState<string>();
@@ -1114,11 +1118,8 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
 
   return (
     <>
-      {notice}
-      <SiteNotices orders={counted} status={status} />
-      {'purchase' !== side && <StillOnSale ads={ads} />}
       {totals && createPortal(<Totals orders={counted} />, totals)}
-      <div className="toolbar">
+      <div className="toolbar" ref={toolbar}>
         <div className="pickers">
           <SitePicker options={sitesHere} chosen={chosen} onChange={setSites} />
           <label className="sort">
@@ -1166,6 +1167,9 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         </button>
         {refreshed && 'signed-out' !== problem && <span className="refreshed">{refreshed}</span>}
       </div>
+      {notice}
+      <SiteNotices orders={counted} status={status} />
+      {'purchase' !== side && <StillOnSale ads={ads} />}
       {'sale' === side && !query && <FlipsTotal flips={flips} />}
       <ToDo
         dues={duesOf(

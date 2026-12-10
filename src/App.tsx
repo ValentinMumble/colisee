@@ -216,7 +216,6 @@ export function App() {
             choose('all');
           }}
         >
-          <img className="logo" src="/favicon.svg" width="28" height="28" alt="" />
           <h1>colisée</h1>
         </a>
         <div className="totals" ref={setTotals} />

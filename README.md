@@ -8,7 +8,7 @@ None of the sites has an API for private sellers, so a Chrome extension reads wh
 order shows on its site, plus the carrier's scans: from the carrier's Track page when you open it from the order with
 the extension, and for a purchase on its way you choose to "Follow on 17TRACK", from
 [17TRACK](https://api.17track.net) (Mondial Relay, Vinted Go, Chronopost, Orange Connex and most others), read when
-the app opens, on a pull or the refresh button, on the phone too. Following one registers its number with 17TRACK (the
+the app opens, on a pull (phone) or the refresh button (computer). Following one registers its number with 17TRACK (the
 account's 200 free numbers are a one-off).
 
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
@@ -92,7 +92,9 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   12 hours says so too.
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
-- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read.
+- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read. On a
+  phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; the
+  refresh button is left out there, as a pull does it.
 - On Sales, the flips: things you bought and sold again (same item by title, bought before; Vinted's "Lot 2
   articles" bundles left out) and what they made over what you paid, fees and postage left out.
 

@@ -115,12 +115,11 @@ code {
   }
 }
 
-/* The logo and title take you back to Orders, at the top. */
+/* The title takes you back to Orders, at the top. */
 .topbar .home {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
   color: inherit;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
@@ -147,14 +146,10 @@ code {
   display: none;
 }
 
-/* On a phone the name stays next to the logo, with smaller totals on the right. */
+/* On a phone a smaller name, with smaller totals on the right. */
 @media (max-width: 560px) {
   .topbar {
     gap: 12px;
-  }
-
-  .topbar .home {
-    gap: 10px;
   }
 
   .topbar h1 {
