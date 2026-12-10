@@ -59,6 +59,16 @@ export const CHRONOPOST_SCANS: [RegExp, string][] = [
   [/livré|remis au destinataire/i, 'Delivered'],
 ];
 
+const PARIS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Paris',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: 'numeric',
+});
+
 /**
  * A time French carriers write in Paris time with no zone ("09/12/2026 01:04"), as UTC: Paris is one hour ahead in
  * winter, two in summer.
@@ -72,22 +82,19 @@ export const fromParis = (
   second = 0,
 ): string => {
   const guess = Date.UTC(year, month - 1, day, hour, minute, second);
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/Paris',
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-    })
-      .formatToParts(new Date(guess))
-      .map(part => [part.type, Number(part.value)]),
-  );
-  const shown = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, second);
+  // Paris's offset from UTC at an instant: one hour in winter, two in summer.
+  const offsetAt = (instant: number) => {
+    const parts = Object.fromEntries(
+      PARIS.formatToParts(new Date(instant)).map(part => [part.type, Number(part.value)]),
+    );
 
-  return new Date(guess - (shown - guess)).toISOString();
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, second) - instant;
+  };
+  // The offset at the guess can be the wrong one on the nights the clocks change (01:30 Paris on 29 March is 00:30 UTC,
+  // while 01:30 UTC is already summer time): the offset at the first answer settles it.
+  const first = guess - offsetAt(guess);
+
+  return new Date(guess - offsetAt(first)).toISOString();
 };
 
 /** Where a parcel stands, from the latest scan's English name. */

@@ -78,10 +78,13 @@ export async function POST(request: Request) {
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {site, url, body, request: asked} = await readJson(request);
+    const {site, url, body, status, request: asked} = await readJson(request);
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
+    // A refusal or an error (an expired session, too many calls) is no page of the order: nothing to read, and no sign
+    // that the reader needs an update.
+    if ('number' === typeof status && (status < 200 || 300 <= status)) return json({read: 0, orders: 0, added: 0});
     let parsed: unknown = body;
     if ('string' === typeof body) {
       try {
@@ -106,7 +109,8 @@ const read = (request: Request) =>
     }
     const ads = readAds({site: site as Site, url, body: parsed, request: askedFor});
     const savedAds = ads ? await saveAds(ads) : 0;
-    if (ads && !ads.merge) {
+    // A conversation's own page fills in its ad's price and also ties the conversation to its order, below.
+    if (ads && !ads.merge && !ads.fill) {
       await noteRead(site as Site, true);
 
       return json({read: savedAds, orders: 0, added: 0});

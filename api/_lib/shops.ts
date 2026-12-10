@@ -48,12 +48,12 @@ const supPrice = (html: string | undefined): number | undefined => {
   return Number(euros.replace(/\D/g, '')) * 100 + Number(html?.match(/<sup[^>]*>\s*(\d{1,2})\s*<\/sup>/)?.[1] ?? 0);
 };
 
-/** "11/25/2025 12:14:24", month first, as "2025-11-25T12:14:24". */
+/** "11/25/2025 12:14:24", month first, in Paris time (Materiel.net), as UTC. */
 const monthFirst = (text: string | null | undefined): string | undefined => {
   const match = text?.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})/);
-  const two = (part: string) => part.padStart(2, '0');
+  const [month, day, year, hour, minute, second] = (match?.slice(1) ?? []).map(Number);
 
-  return match ? `${match[3]}-${two(match[1])}-${two(match[2])}T${two(match[4])}:${match[5]}:${match[6]}` : undefined;
+  return match ? fromParis(year, month, day, hour, minute, second) : undefined;
 };
 
 /** "18/11/2026" as "2026-11-18". */
@@ -90,21 +90,35 @@ const textOf = (html: string | undefined): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** An order's stage from a shop's own words (French or English). */
-const stageOf = (status: string): Stage => {
+/**
+ * An order's stage from a shop's own words (French or English). Waiting for you ("Prête à être récupérée", "À récupérer")
+ * and on its way ("En cours de livraison", "Out for delivery") are told apart before the words of a parcel you have
+ * ("Récupérée", "Livrée", "Delivered"); a payment or an order "reçu" or "received" is only paid.
+ */
+export const stageOf = (status: string): Stage => {
   if (/annul|cancel|refund|rembours|suspend/i.test(status)) return 'cancelled';
   if (/termin|complet|finish|clos/i.test(status)) return 'done';
-  if (/r[ée]cup[ée]r|re[çc]u|livr[ée]|deliver|receiv/i.test(status)) return 'delivered';
-  if (/retrait|pick.?up|disponible/i.test(status)) return 'pickup';
+  if (
+    /[àa] (r[ée]cup[ée]rer|retirer)|pr[êe]te?s? (([àa] [êe]tre|pour( le)?) )?(r[ée]cup|retir|retrait)|ready (for|to) (pick|collect)|\bdisponible|retrait|pick.?up|to collect/i.test(
+      status,
+    )
+  )
+    return 'pickup';
+  if (/(en )?cours de livraison|livraison en cours|en livraison|out for delivery|in delivery/i.test(status)) {
+    return 'shipped';
+  }
+  if (/r[ée]cup[ée]r[ée]|livr[ée]|deliver|re[çc]ue? par|colis re[çc]u|received by/i.test(status)) return 'delivered';
   if (/exp[ée]di[ée]|shipped|transit|en route|attente de r[ée]ception/i.test(status)) return 'shipped';
 
   return 'paid';
 };
 
+// A fact with no price (a tracking page, an order page that only names the items) sets no currency either, so it never
+// turns a stored order in pounds into one in euros.
 const purchase = (site: Site, fact: Omit<Fact, 'site' | 'side'> & {stage: Stage}): Fact => ({
   site,
   side: 'purchase',
-  currency: 'EUR',
+  ...(undefined === fact.price ? {} : {currency: 'EUR'}),
   ...fact,
   stage: settle(fact.stage, fact.updatedAt ?? fact.createdAt),
 });
@@ -310,7 +324,8 @@ const readFnac = (body: Json): Fact[] =>
     const carrier = parcels.map(parcel => FNAC_CARRIERS[parcel.shippingMethod]).find(Boolean);
 
     return purchase('fnac', {
-      id: String(order.reference),
+      // An order with no reference is left out, rather than all of them merged under "undefined".
+      id: order.reference ? String(order.reference) : undefined,
       // Fnac writes "An album --  A band" (and "A mouse -- " with no maker): "An album, A band".
       title: titleOf(
         articles
@@ -379,10 +394,8 @@ const readBanggood = (html: string): Fact[] =>
     .filter(chunk => !chunk.includes('has been split'))
     .map(chunk => {
       const id = chunk.match(/^(\d+)/)?.[1];
-      const createdAt = chunk
-        .match(/class="date">[\s\S]*?<em>\s*([\d-]+)\s+([\d:]+)/)
-        ?.slice(1)
-        .join('T');
+      // Its day only: the page gives a time in no stated zone.
+      const createdAt = chunk.match(/class="date">[\s\S]*?<em>\s*(\d{4}-\d{2}-\d{2})/)?.[1];
       const names = [...chunk.matchAll(/<span class="img"[\s\S]*?<a[^>]+title="([^"]+)"/g)].map(match =>
         decode(match[1]),
       );

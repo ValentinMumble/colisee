@@ -6,6 +6,7 @@ import {flipsOf, type Flip} from './items.ts';
 import {
   Amount,
   answerOf,
+  counts,
   day,
   eurosOf,
   fetchOrders,
@@ -19,9 +20,8 @@ import {
 import {useRefresh} from './refresh.ts';
 import './stats.css';
 
-/** What counts: no order you ignored, none cancelled, and only those with a price in euros. */
-const countedOf = (orders: Order[]): Order[] =>
-  orders.filter(order => !order.ignored && 'cancelled' !== order.stage && undefined !== eurosOf(order));
+/** What counts, as in the title bar's totals: no order you ignored, none cancelled, and only those with a price in euros. */
+const countedOf = (orders: Order[]): Order[] => orders.filter(counts);
 
 const euros = (orders: Order[]): number => orders.reduce((sum, order) => sum + (eurosOf(order) ?? 0), 0);
 

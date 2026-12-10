@@ -167,11 +167,14 @@ export type ByHand = {side: 'sale' | 'purchase'; title: string; price: number; d
  * sale of something bought on a site pairs with that purchase like any resale.
  */
 export async function addByHand({side, title, price, day}: ByHand): Promise<string> {
-  const id = `${day}-${title
+  const named = `${day}-${title
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 60)}`;
+  // Two of the same on one day (two chairs sold) are two orders: the second gets a number.
+  let id = named;
+  for (let count = 2; await redis().hexists(ORDERS, `person:${id}`); count++) id = `${named}-${count}`;
   await saveFacts([
     {
       site: 'person',
@@ -364,16 +367,48 @@ export const mergeScans = (kept: Step[], read: Step[], from: ScanSource, before:
     .sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
 };
 
+const LOCK = 'colisee:orders-lock';
+const LOCK_MS = 15_000;
+
+/**
+ * Runs a read, merge and write of the orders on its own. Pages saved at once (Chrome, Safari, the phone, dev and live
+ * share the store) would each write back what they read, and the last write would undo the others' changes (fresh
+ * scans, a stage moved on). Waits for its turn up to the lock's life, then goes ahead rather than lose the page.
+ */
+async function alone<Result>(work: () => Promise<Result>): Promise<Result> {
+  const token = crypto.randomUUID();
+  const until = Date.now() + LOCK_MS;
+  while (Date.now() < until && 'OK' !== (await redis().set(LOCK, token, {nx: true, px: LOCK_MS}))) {
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  try {
+    return await work();
+  } finally {
+    if (token === (await redis().get<string>(LOCK))) await redis().del(LOCK);
+  }
+}
+
+/** A tracking number named in a link as a whole ("?numero=123456"), not as part of a longer number. */
+export const linkNames = (link: string | undefined, number: string): boolean =>
+  Boolean(link) &&
+  new RegExp(`(^|[^A-Z0-9])${number.toUpperCase().replace(/[^A-Z0-9]/g, '')}([^A-Z0-9]|$)`).test(
+    (link ?? '').toUpperCase(),
+  );
+
 export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
   const read = scans.filter(scan => 0 < scan.steps.length || scan.stage);
   if (0 === read.length) return {orders: 0, added: 0};
+
+  return alone(() => mergeScansIntoOrders(read, from));
+}
+
+async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
   const stored = Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {});
   const changed: Order[] = [];
   for (const order of stored) {
     const scan = read.find(
       scan =>
-        sameNumber(order.trackingNumber, scan.trackingNumber) ||
-        Boolean(order.trackingUrl?.toUpperCase().includes(scan.trackingNumber.toUpperCase())),
+        sameNumber(order.trackingNumber, scan.trackingNumber) || linkNames(order.trackingUrl, scan.trackingNumber),
     );
     if (!scan) continue;
     const kept = order.scans ?? [];
@@ -393,7 +428,7 @@ export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orde
       next.stage = scan.stage;
     }
     const latest = next.scans?.at(-1)?.at;
-    if (latest && latest > (next.updatedAt ?? '')) next.updatedAt = latest;
+    if (latest && Date.parse(latest) > Date.parse(next.updatedAt ?? '0')) next.updatedAt = latest;
     changed.push(next);
   }
   if (0 < changed.length) await redis().hset(ORDERS, Object.fromEntries(changed.map(order => [order.key, order])));
@@ -440,41 +475,44 @@ export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: 
   const keys = [...new Set([...keyed.map(entry => entry.key), ...moves.map(move => move.from)])];
   // A page with no orders on it (a conversation list) stops here: Redis refuses a read or write of no fields.
   if (0 === keys.length) return {orders: 0, added: 0};
-  const stored = (await store.hmget<Record<string, Order | null>>(ORDERS, ...keys)) ?? {};
-  const orders = new Map<string, Order>();
-  for (const [key, order] of Object.entries(stored)) if (order) orders.set(key, order);
 
-  const moved: string[] = [];
-  for (const {from, to} of moves) {
-    const early = orders.get(from);
-    if (!early) continue;
-    const later = orders.get(to);
-    orders.set(to, later ? applyFact(early, to, {...later}) : {...early, key: to});
-    orders.delete(from);
-    moved.push(from);
-  }
-  // The orders Colisée already had: any other one this page brings is new (the extension's badge counts them).
-  const existed = new Set(orders.keys());
-  const changed = new Set<string>();
-  for (const {fact, key} of keyed) {
-    orders.set(key, applyFact(orders.get(key), key, fact));
-    changed.add(key);
-  }
-  for (const {to} of moves) if (orders.has(to)) changed.add(to);
-  // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day, and a Shopify
-  // order with no picture gets one from the shop's search.
-  await Promise.all(
-    [...changed].map(async key => {
-      const order = orders.get(key);
-      if (order) orders.set(key, await withShopPhoto(await withEuros(order)));
-    }),
-  );
+  return alone(async () => {
+    const stored = (await store.hmget<Record<string, Order | null>>(ORDERS, ...keys)) ?? {};
+    const orders = new Map<string, Order>();
+    for (const [key, order] of Object.entries(stored)) if (order) orders.set(key, order);
 
-  const pipeline = store.pipeline();
-  if (0 < changed.size) pipeline.hset(ORDERS, Object.fromEntries([...changed].map(key => [key, orders.get(key)])));
-  if (0 < moved.length) pipeline.hdel(ORDERS, ...moved);
-  if (0 < tied.size) pipeline.hset(VINTED_ORDERS, Object.fromEntries(tied));
-  await pipeline.exec();
+    const moved: string[] = [];
+    for (const {from, to} of moves) {
+      const early = orders.get(from);
+      if (!early) continue;
+      const later = orders.get(to);
+      orders.set(to, later ? applyFact(early, to, {...later}) : {...early, key: to});
+      orders.delete(from);
+      moved.push(from);
+    }
+    // The orders Colisée already had: any other one this page brings is new (the extension's badge counts them).
+    const existed = new Set(orders.keys());
+    const changed = new Set<string>();
+    for (const {fact, key} of keyed) {
+      orders.set(key, applyFact(orders.get(key), key, fact));
+      changed.add(key);
+    }
+    for (const {to} of moves) if (orders.has(to)) changed.add(to);
+    // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day, and a Shopify
+    // order with no picture gets one from the shop's search.
+    await Promise.all(
+      [...changed].map(async key => {
+        const order = orders.get(key);
+        if (order) orders.set(key, await withShopPhoto(await withEuros(order)));
+      }),
+    );
 
-  return {orders: changed.size, added: [...changed].filter(key => !existed.has(key)).length};
+    const pipeline = store.pipeline();
+    if (0 < changed.size) pipeline.hset(ORDERS, Object.fromEntries([...changed].map(key => [key, orders.get(key)])));
+    if (0 < moved.length) pipeline.hdel(ORDERS, ...moved);
+    if (0 < tied.size) pipeline.hset(VINTED_ORDERS, Object.fromEntries(tied));
+    await pipeline.exec();
+
+    return {orders: changed.size, added: [...changed].filter(key => !existed.has(key)).length};
+  });
 }

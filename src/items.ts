@@ -1,16 +1,28 @@
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, Step} from '../api/_lib/orders.ts';
 
-/** A title's words: no accents, no case, no punctuation. */
-export const wordsOf = (title: string) =>
-  new Set(
-    title
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter(Boolean),
-  );
+const WORDS = new Map<string, ReadonlySet<string>>();
+
+/**
+ * A title's words: no accents, no case, no punctuation. Kept once read: pairing sales with purchases compares every
+ * title with hundreds of others.
+ */
+export const wordsOf = (title: string): ReadonlySet<string> => {
+  let words = WORDS.get(title);
+  if (!words) {
+    words = new Set(
+      title
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean),
+    );
+    WORDS.set(title, words);
+  }
+
+  return words;
+};
 
 /**
  * Two titles name the same item when nearly all the words of the shorter one are in the longer one, and they share
@@ -128,6 +140,17 @@ export const dayAfter = (named: string, step: string): string | undefined => {
 
   return date.toISOString();
 };
+
+/**
+ * Steps in time order with a run of the same step at the same place told once: a carrier scans a parcel again and again
+ * at one depot ("On its way, Aschaffenburg" four times in two hours). The run keeps its latest, when it was last seen.
+ */
+export const foldRepeats = <Kind extends Step>(steps: Kind[]): Kind[] =>
+  steps.filter((step, index) => {
+    const next = steps[index + 1];
+
+    return !next || next.label !== step.label || (next.detail ?? '') !== (step.detail ?? '');
+  });
 
 /** What an open order asks of you: a sale to send (by the day the site gives), or a purchase to collect (since when). */
 export type Due = {order: Order; action: 'send' | 'collect'; by?: string; since?: string};

@@ -1,4 +1,4 @@
-import {Fragment, useEffect, useRef, useState} from 'react';
+import {Fragment, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import {
@@ -12,7 +12,7 @@ import {
   type Step,
 } from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
-import {duesOf, flipsOf, isSoldStillUp, itemsOf, matches, type Due, type Flip} from './items.ts';
+import {duesOf, flipsOf, foldRepeats, isSoldStillUp, itemsOf, matches, type Due, type Flip} from './items.ts';
 import {authHeaders} from './owner.ts';
 import {markLoaded, refreshNow, useRefresh} from './refresh.ts';
 import {useTuckedToolbar} from './tuck.ts';
@@ -197,7 +197,11 @@ const noteOf = (order: Order): string => {
   const latest = stepsOf(order).at(-1);
   if (order.stage && OPEN.includes(order.stage)) {
     const note = [...order.timeline].reverse().find(step => step.detail)?.detail;
-    if (note) return note;
+    // "Send by" is over once the parcel is sent, "Expected" once it has come.
+    const over =
+      (note?.startsWith('Send by ') && 'paid' !== order.stage) ||
+      (note?.startsWith('Expected ') && 'paid' !== order.stage && 'shipped' !== order.stage);
+    if (note && !over) return note;
   }
 
   return day(latest?.at ?? order.updatedAt ?? order.createdAt);
@@ -228,6 +232,12 @@ export const Away = () => (
     <path d="M2.5 9.5 9 3M3.5 3H9v5.5" />
   </svg>
 );
+
+/** A step's time of day, "17:42", or nothing for a step only known by its day (kept as midnight UTC). */
+const clock = (iso: string) =>
+  /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?Z)?$/.test(iso)
+    ? ''
+    : new Date(iso).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
 
 /** A read time, to the minute: "9 Dec, 17:42". */
 const moment = (iso: string) =>
@@ -314,13 +324,12 @@ const mapUrl = (point: PickupPoint): string => {
   return `https://www.google.com/maps/search/?${query}`;
 };
 
-/** Where a purchase waits for you: the point's name, address and hours, and a map. */
+/** Where a purchase waits for you: the point's name and hours, and a map (which finds it by its address). */
 const Point = ({point, ready}: {point: PickupPoint; ready: boolean}) => (
   <div className="point">
     <p>
       <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span> {point.name && <b>{point.name}</b>}
     </p>
-    {point.address && <p>{point.address}</p>}
     {point.hours && 0 < point.hours.length && <p className="point-hours">{point.hours.join(' · ')}</p>}
     <a href={mapUrl(point)} {...outside}>
       Map
@@ -353,8 +362,12 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {
   const isSelected = order.key === selected;
   const flip = flips?.get(order.key);
   const note = noteOf(order);
-  // The timeline, newest first, less its newest step when that only says again what the line under the title says.
-  const steps = [...stepsOf(order)].reverse();
+  // The timeline, newest first, a carrier's repeated scans told once. With scans, a site step that only says again the
+  // note under the title ("Expected 11 Dec to 15 Dec") goes, and so does the newest step when it repeats that line.
+  const scanned = 0 < (order.scans?.length ?? 0);
+  const steps = foldRepeats(stepsOf(order))
+    .filter(step => !scanned || step.scan || !step.detail || step.detail !== note)
+    .reverse();
   const [newest] = steps;
   if (newest && newest.label === stageLabel(order) && (newest.detail ?? '') === (note ?? '')) steps.shift();
 
@@ -364,9 +377,13 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {
       className={`order ${order.side ?? 'unknown'}`}
       data-stage={order.stage ?? 'none'}
       data-ignored={order.ignored || undefined}
+      // One row open at a time, closed by the browser itself the moment another opens; the one it closes then leaves
+      // the choice to the one that opened.
+      name="order"
       open={isSelected}
       onToggle={event => {
         const nowOpen = event.currentTarget.open;
+        if (!nowOpen && document.querySelector('details.order[open]')) return;
         if (nowOpen !== isSelected) onSelect(nowOpen ? order.key : null);
       }}
     >
@@ -411,16 +428,18 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {
       </summary>
       {0 < steps.length && (
         <ol className="timeline">
-          {/* Newest first, where the parcel is now under the title; the day once, on the first step of each day. */}
+          {/* Newest first, where the parcel is now under the title; each step's time, its day on the first of each day. */}
           {steps.map((step, index) => (
             <li key={`${step.at} ${step.label}`} className={`from-${step.scan ? sourceOf(order, step) : 'site'}`}>
               <span className="what">
                 {step.label}
                 {step.detail && <span className="detail">{step.detail}</span>}
               </span>
-              {(0 === index || day(steps[index - 1].at) !== day(step.at)) && (
-                <time dateTime={step.at}>{day(step.at)}</time>
-              )}
+              <time dateTime={step.at}>
+                {[0 === index || day(steps[index - 1].at) !== day(step.at) ? day(step.at) : '', clock(step.at)]
+                  .filter(Boolean)
+                  .join(' ')}
+              </time>
             </li>
           ))}
         </ol>
@@ -493,14 +512,24 @@ export const eurosOf = (order: Order): number | undefined =>
 
 const rounded = (cents: number, currency = 'EUR'): string => moneyText(cents, currency, true);
 
-/** What you sold or bought, cancelled orders left out: how many, for how much in euros, and on which site. */
+/**
+ * What the totals count, in the title bar and on Stats alike: an order not ignored, not cancelled, with a price in euros
+ * (one known only from a site's list has none yet; one in pounds waits for its rate).
+ */
+export const counts = (order: Order): boolean =>
+  !order.ignored && 'cancelled' !== order.stage && undefined !== eurosOf(order);
+
+/** What you sold or bought: how many, for how much in euros, and on which site; prices with no rate yet apart. */
 export const totalsOf = (orders: Order[], side: Side) => {
-  const counted = orders.filter(order => order.side === side && 'cancelled' !== order.stage);
+  const counted = orders.filter(order => order.side === side && counts(order));
   const sites = (Object.keys(SITES) as Site[])
     .map(site => ({site, count: counted.filter(order => order.site === site).length}))
     .filter(entry => 0 < entry.count);
   // Prices in another currency with no rate yet (the rate service did not answer): shown apart, never guessed.
-  const apart = counted.filter(order => undefined !== order.price && undefined === eurosOf(order));
+  const apart = orders.filter(
+    order =>
+      order.side === side && 'cancelled' !== order.stage && undefined !== order.price && undefined === eurosOf(order),
+  );
 
   return {
     count: counted.length,
@@ -973,8 +1002,13 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
 
   // Coming back: the orders again. A pull, or coming back after a long while: the purchases followed on 17TRACK too.
   useRefresh(async reason => {
-    if ('back' !== reason && orders?.some(order => order.followed && isFollowable(order))) return refresh();
+    const tracked = 'back' !== reason && orders?.some(order => order.followed && isFollowable(order));
+    if (tracked) {
+      setRefreshing(true);
+      setRefreshed(await refreshTracking());
+    }
     const loaded = await fetchOrders();
+    if (tracked) setRefreshing(false);
     if ('problem' in loaded) return setProblem(loaded.problem);
     take(loaded);
     setProblem(null);
@@ -1054,6 +1088,16 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
     }
   };
 
+  // Pairing sales with purchases reads every title against hundreds of others: done again only when the orders change,
+  // not each time a row opens.
+  const flips = useMemo(
+    () =>
+      flipsOf(
+        (orders ?? []).filter(order => !order.ignored),
+        eurosOf,
+      ),
+    [orders],
+  );
   if (null === orders) return null;
   const notice = problem && (
     <p className={`notice ${problem}`}>
@@ -1100,7 +1144,6 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
   // The orders you left out stay in their list (their price in grey) but count nowhere: not in the totals, the month
   // sums, flips, To do or the notices.
   const counted = orders.filter(order => !order.ignored);
-  const flips = flipsOf(counted, eurosOf);
   const actions: Selection = {
     ...selection,
     flips,
@@ -1189,6 +1232,8 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
         {...actions}
       />
       <Section
+        // Drawn afresh on each tab: a list scrolled to 500 rows on All does not draw 500 at once on Purchases.
+        key={side}
         title="Finished"
         compact
         limit={20}

@@ -182,6 +182,18 @@
       if (TOP) void askSweep();
       return;
     }
+    if ('can-save-ask' === kind) {
+      void (async () => {
+        let ok = false;
+        try {
+          ok = connected() && true === (await chrome.runtime.sendMessage({type: 'can-save'}))?.ok;
+        } catch {
+          // The extension was reloaded: nothing would be kept.
+        }
+        window.postMessage({source: 'colisee-relay', kind: 'can-save', ok}, window.origin);
+      })();
+      return;
+    }
     if ('member' === kind) {
       if (/^\d+$/.test(String(event.data.id))) void tell({type: 'member', id: String(event.data.id)});
       return;

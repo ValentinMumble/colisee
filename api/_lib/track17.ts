@@ -62,10 +62,14 @@ type Answer<Accepted> = {code?: number; data?: {accepted?: Accepted[]; rejected?
 const call = async <Accepted>(path: string, body: unknown[]): Promise<Answer<Accepted>> => {
   const key = process.env.TRACK17_KEY;
   if (!key) throw new HttpError(503, 'No 17TRACK key on the server yet');
+  // A 17TRACK that does not answer gives up after 10 s, rather than hold the refresh (and the orders' lock) open.
   const response = await fetch(`${API}/${path}`, {
     method: 'POST',
     headers: {'17token': key, 'content-type': 'application/json'},
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => {
+    throw new HttpError(504, '17TRACK did not answer');
   });
   if (401 === response.status) throw new HttpError(503, '17TRACK refused the key');
   if (!response.ok) throw new HttpError(502, `17TRACK answered ${response.status}`);

@@ -179,6 +179,37 @@
 
   const post = message => window.postMessage({source: SOURCE, ...message}, ORIGIN);
 
+  /**
+   * Whether copies would be kept now (copying on, and `npm run dev` answering or your key in the popup), asked of
+   * background.js through relay.js before this page loads anything by itself: a read with nowhere to go then costs the
+   * site no calls and marks no Amazon year read. One answer serves the page for a minute; no answer in 5 s is a no.
+   */
+  let saving = null;
+  const canSave = () => {
+    if (!saving) {
+      saving = new Promise(resolve => {
+        const onAnswer = event => {
+          if (event.source !== window || 'colisee-relay' !== event.data?.source || 'can-save' !== event.data.kind)
+            return;
+          window.removeEventListener('message', onAnswer);
+          clearTimeout(timer);
+          resolve(true === event.data.ok);
+        };
+        const timer = setTimeout(() => {
+          window.removeEventListener('message', onAnswer);
+          resolve(false);
+        }, 5000);
+        window.addEventListener('message', onAnswer);
+        post({kind: 'can-save-ask', url: location.href});
+      });
+      setTimeout(() => {
+        saving = null;
+      }, 60000);
+    }
+
+    return saving;
+  };
+
   /** `request`: what the call asked for, sent along for Leboncoin's list of your ads (which page of it, how many). */
   const send = (kind, url, status, body, request) => {
     const href = addressOf(url).href;
@@ -209,9 +240,9 @@
       const address = addressOf(url);
       const order = 'core.vinted.fr' === address.hostname && address.pathname.match(VINTED_SHIPMENT)?.[1];
       if (!order || !wasSent(JSON.parse(body)?.status)) return;
-      const loaded = JSON.parse(sessionStorage.getItem(JOURNEYS) ?? '[]');
-      if (loaded.includes(order)) return;
-      sessionStorage.setItem(JOURNEYS, JSON.stringify([...loaded, order]));
+      const journeys = () => JSON.parse(sessionStorage.getItem(JOURNEYS) ?? '[]');
+      if (journeys().includes(order) || !(await canSave()) || journeys().includes(order)) return;
+      sessionStorage.setItem(JOURNEYS, JSON.stringify([...journeys(), order]));
       const journey = `${address.origin}/api/v2/transactions/${order}/shipment/journey_summary`;
       const response = await nativeFetch(journey, {credentials: 'include', headers});
       if ((response.headers.get('content-type') ?? '').includes('json'))
@@ -230,7 +261,7 @@
    * (a GET to /calls.php), for the orders whose button names a parcel, once per order and tab, 1.5 s apart.
    */
   const loadTradeinnTracking = async () => {
-    if (!/(^|\.)tradeinn\.com$/.test(location.hostname) || !onShopPage()) return;
+    if (!/(^|\.)tradeinn\.com$/.test(location.hostname) || !onShopPage() || !(await canSave())) return;
     const orders = [
       ...document.documentElement.outerHTML.matchAll(/view_tracking\('([^']+)',\s*'[^']*',\s*'[^']*',\s*'(\d+)'\)/g),
     ].map(match => match[2]);
@@ -268,6 +299,7 @@
   const loadAmazonHistory = async () => {
     if (!/(^|\.)amazon\.fr$/.test(location.hostname) || !AMAZON_ORDERS.test(location.pathname)) return;
     if (Date.now() - Number(localStorage.getItem(AMAZON_LOCK) ?? 0) < 15000) return;
+    if (!(await canSave())) return;
     const stamp = () => localStorage.setItem(AMAZON_LOCK, String(Date.now()));
     const release = () => localStorage.removeItem(AMAZON_LOCK);
     const progress = (text, ongoing) => post({kind: 'progress', url: location.href, text, ongoing});
@@ -527,6 +559,7 @@
     return nativeSetHeader.call(this, name, value);
   };
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    requestHeaders.delete(this);
     addresses.set(this, String(url));
     methods.set(this, String(method).toUpperCase());
 
@@ -544,24 +577,28 @@
       } catch {
         // A call the copy cannot follow: it goes out all the same.
       }
-      this.addEventListener('loadend', () => {
-        try {
-          if (isAdChange(method, url, this.status)) readAdsAgain();
-          const kind = kindOf(url, this.getResponseHeader('content-type') ?? '');
-          if (!kind) return skip(url);
-          const body =
-            '' === this.responseType || 'text' === this.responseType
-              ? this.responseText
-              : 'json' === this.responseType
-                ? JSON.stringify(this.response)
-                : null;
-          if (null === body) return skip(url);
-          send(kind, url, this.status, body, isAdList(url) ? request : undefined);
-          void loadJourney(url, body, requestHeaders.get(this) ?? new Headers());
-        } catch {
-          skip(url);
-        }
-      });
+      this.addEventListener(
+        'loadend',
+        () => {
+          try {
+            if (isAdChange(method, url, this.status)) readAdsAgain();
+            const kind = kindOf(url, this.getResponseHeader('content-type') ?? '');
+            if (!kind) return skip(url);
+            const body =
+              '' === this.responseType || 'text' === this.responseType
+                ? this.responseText
+                : 'json' === this.responseType
+                  ? JSON.stringify(this.response)
+                  : null;
+            if (null === body) return skip(url);
+            send(kind, url, this.status, body, isAdList(url) ? request : undefined);
+            void loadJourney(url, body, requestHeaders.get(this) ?? new Headers());
+          } catch {
+            skip(url);
+          }
+        },
+        {once: true},
+      );
     }
 
     return nativeSend.apply(this, args);
@@ -674,6 +711,8 @@
       } else {
         refused += 1;
         skip(url);
+        // Signed out, or asked to slow down: the next calls would be refused too.
+        if ([401, 403, 429].includes(response.status)) throw new Error(`refused ${response.status}`);
       }
       await pause(SWEEP_PAUSE);
 
@@ -698,7 +737,9 @@
         const order = conversation?.data?.order_id ?? conversation?.data?.escrow_order_id;
         if (!/^\d+$/.test(String(order ?? ''))) continue;
         const shipment = json(await read(`https://core.vinted.fr/api/v2/escrow_orders/${order}/shipment`));
-        if (wasSent(shipment?.status)) {
+        const journeys = JSON.parse(sessionStorage.getItem(JOURNEYS) ?? '[]');
+        if (wasSent(shipment?.status) && !journeys.includes(order)) {
+          sessionStorage.setItem(JOURNEYS, JSON.stringify([...journeys, order]));
           await read(`https://core.vinted.fr/api/v2/transactions/${order}/shipment/journey_summary`);
         }
       }
@@ -709,7 +750,12 @@
         false,
       );
     } catch {
-      progress('Stopped bringing your open orders up to date', false);
+      progress(
+        0 < refused
+          ? 'The site refused: stopped bringing your open orders up to date'
+          : 'Stopped bringing your open orders up to date',
+        false,
+      );
     }
   };
 

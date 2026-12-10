@@ -403,7 +403,7 @@ const readVintedJourney = (url: URL, body: Json): Fact[] => {
   const carrier = journey.current_carrier ?? journey.carriers?.[0] ?? {};
   const events: Json[] = Array.isArray(journey.details) ? journey.details : [];
   const timeline = events
-    .filter(event => event.timestamp && event.status)
+    .filter(event => event.status && !Number.isNaN(Date.parse(event.timestamp)))
     .map(event => ({at: new Date(event.timestamp).toISOString(), label: vintedJourneyOf(String(event.status)).label}));
   const stages = [journey.status, ...events.map(event => event.status)]
     .filter(Boolean)
@@ -808,8 +808,20 @@ export function readCapture(capture: Capture): Fact[] {
 /** Fields that only tie facts together, or merge their own way. */
 const LINKS = ['key', 'id', 'orderId', 'timeline', 'stage', 'conversation', 'untitled'];
 
+/**
+ * A time as UTC ("2026-12-09T22:13:00.000Z"), whatever form a page gave it in ("+01:00", "Z", a day alone; one with no
+ * zone counts as UTC), so that times compare and match as text. One that does not read stays as it is.
+ */
+export const isoOf = (at: string): string => {
+  const time = Date.parse(/T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(at) ? `${at}Z` : at);
+
+  return Number.isNaN(time) ? at : new Date(time).toISOString();
+};
+
 export const mergeTimelines = (one: Step[], other: Step[]): Step[] => {
-  const steps = new Map([...one, ...other].map(step => [`${step.at} ${step.label}`, step]));
+  const steps = new Map(
+    [...one, ...other].map(step => ({...step, at: isoOf(step.at)})).map(step => [`${step.at} ${step.label}`, step]),
+  );
 
   return [...steps.values()].sort((first, second) => first.at.localeCompare(second.at));
 };
@@ -838,8 +850,12 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   if (fact.untitled && !next.title) next.title = fact.untitled;
   if (fact.timeline) next.timeline = mergeTimelines(next.timeline, fact.timeline);
   if (fact.stage && (!next.stage || STAGES.indexOf(next.stage) < STAGES.indexOf(fact.stage))) next.stage = fact.stage;
-  const first = [order?.createdAt, fact.createdAt, next.timeline[0]?.at].filter(Boolean).sort()[0];
+  const first = [order?.createdAt, fact.createdAt, next.timeline[0]?.at]
+    .filter((at): at is string => Boolean(at))
+    .map(isoOf)
+    .sort()[0];
   if (first) next.createdAt = first;
+  if (next.updatedAt) next.updatedAt = isoOf(next.updatedAt);
 
   return next;
 }

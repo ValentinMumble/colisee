@@ -106,7 +106,10 @@ const remember = async entry => {
  * line once its reader is written.
  */
 const WANTED = [
-  ['carrier', /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com)\/)/],
+  [
+    'carrier',
+    /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com|www\.laposte\.fr)\/)/,
+  ],
   // An order page from another shop, saved from the popup: kept until a reader for its shop software exists.
   ['shop', /./],
 ];
@@ -255,17 +258,33 @@ const openOrders = async site => {
 /** The servers each site's pages load your orders from, and whose headers a page hands over. */
 const READ_HOSTS = {vinted: ['api.vinted.fr', 'core.vinted.fr'], leboncoin: ['api.leboncoin.fr']};
 
+/** When a site's open orders were last read again; `at` undefined gives its turn back. Writes that site's time only. */
+const setSwept = async (site, at) => {
+  const {sweptAt = {}} = await chrome.storage.local.get('sweptAt');
+  await chrome.storage.local.set({sweptAt: {...sweptAt, [site]: at}}).catch(() => {});
+};
+
+/** The sites whose turn is being taken now: two asks at the same moment (two tabs, a tab and the alarm) read once. */
+const taking = new Set();
+
 /** Takes a site's turn to read its open orders again, if it is time: a page's sweep and the background read share it. */
 const takeTurn = async site => {
-  const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
-  if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return null;
-  // Taken at once, so two tabs opening together do not both read.
-  await chrome.storage.local.set({sweptAt: {...sweptAt, [site]: Date.now()}}).catch(() => {});
-  const ids = await openOrders(site);
-  if (!ids) await chrome.storage.local.set({sweptAt}).catch(() => {});
+  if (taking.has(site)) return null;
+  taking.add(site);
+  try {
+    const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
+    if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return null;
+    await setSwept(site, Date.now());
+    const ids = await openOrders(site);
+    if (!ids) await setSwept(site, sweptAt[site]);
 
-  return ids;
+    return ids;
+  } finally {
+    taking.delete(site);
+  }
 };
+
+let headersWritten = Promise.resolve();
 
 /**
  * A Vinted or Leboncoin page hands over the headers it sends to its servers (page-hook.js's noteHeaders), kept in the
@@ -281,8 +300,15 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       const headers = JSON.parse(message.headers);
       if (!headers || 'object' !== typeof headers || Object.values(headers).some(value => 'string' !== typeof value))
         return;
-      const {siteHeaders = {}} = await chrome.storage.local.get('siteHeaders');
-      await chrome.storage.local.set({siteHeaders: {...siteHeaders, [message.host]: headers}});
+      // One write at a time: a Vinted page calls its two servers within milliseconds, and two writes of the whole list
+      // at once would keep only the last one's server.
+      headersWritten = headersWritten
+        .then(async () => {
+          const {siteHeaders = {}} = await chrome.storage.local.get('siteHeaders');
+          await chrome.storage.local.set({siteHeaders: {...siteHeaders, [message.host]: headers}});
+        })
+        .catch(() => {});
+      await headersWritten;
     } catch {
       // Not headers, or storage full: the next page call tries again.
     }
@@ -374,7 +400,7 @@ const readInBackground = async site => {
     await pause(READ_PAUSE);
     if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) {
       await remember({site, url, label: `Background read refused (${response.status})`, state: 'unsaved'});
-      throw new Error(`${site} refused ${response.status}`);
+      throw Object.assign(new Error(`${site} refused ${response.status}`), {status: response.status});
     }
     await queue(() => forward({tabId: null, capture: {site, kind: 'api', url, status: response.status, body}}));
 
@@ -406,6 +432,9 @@ const readInBackground = async site => {
       }
     }
   } catch (error) {
+    // Refused (the headers kept have expired) or cut off: the turn goes back, so the next page you open on the site
+    // reads them with fresh headers rather than wait 15 minutes. Not when the site asked to slow down.
+    if (429 !== error?.status) await setSwept(site, undefined);
     console.warn('Colisée background read stopped', error);
   }
 };
@@ -423,6 +452,26 @@ chrome.alarms?.onAlarm.addListener(async alarm => {
   await readInBackground('leboncoin');
 });
 void keepReading();
+
+/**
+ * A page asks before loading anything by itself (Amazon's other years, a Vinted parcel's tracking, Tradeinn's) whether
+ * the copies would be kept: copying is on, and Colisée answers (`npm run dev`, or the live site with your key).
+ */
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if ('can-save' !== message?.type) return false;
+  void (async () => {
+    const {recording = true, ownerKey} = await chrome.storage.local.get(['recording', 'ownerKey']);
+    if (!recording) return reply({ok: false});
+    if (ownerKey) return reply({ok: true});
+    try {
+      reply({ok: (await fetch(LOCAL_URL, {cache: 'no-store'})).ok});
+    } catch {
+      reply({ok: false});
+    }
+  })();
+
+  return true;
+});
 
 /** A Vinted or Leboncoin page asks whether to read your open orders there again: yes, with their ids, when it is time. */
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -477,8 +526,11 @@ const copyTask = async (message, sender) => {
   }
   if ('copy-take' === message.type) {
     const key = COPY_KEY(sender.tab?.id);
+    const ad = (await chrome.storage.session.get(key))[key] ?? null;
+    // Given once: reloading the form, or starting another ad in this tab after publishing, starts empty.
+    await chrome.storage.session.remove(key);
 
-    return {ad: (await chrome.storage.session.get(key))[key] ?? null};
+    return {ad};
   }
   if ('copy-photos' === message.type) {
     const photos = [];

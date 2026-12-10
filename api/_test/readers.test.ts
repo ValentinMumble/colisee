@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {readCarrier} from '../_lib/carriers.js';
 import {mergeFacts, readCapture} from '../_lib/orders.js';
+import {stageOf} from '../_lib/shops.js';
 
 describe('Vinted', () => {
   it('reads an order conversation: its steps in English, where it stands, the day to send by', () => {
@@ -189,7 +190,7 @@ describe('Materiel.net', () => {
       untitled: 'Order 0000000000001X',
       price: 123490,
       person: 'Materiel.Net',
-      createdAt: '2025-11-25T12:14:24',
+      createdAt: '2025-11-25T11:14:24.000Z',
     });
     const [order] = mergeFacts([row]);
     expect(order.title).toBe('Order 0000000000001X');
@@ -515,5 +516,32 @@ describe('Vercel', () => {
       );
 
     expect(count(root)).toBeLessThanOrEqual(12);
+  });
+});
+
+describe('shop status words', () => {
+  it.each([
+    ['Commande reçue', 'paid'],
+    ['Paiement reçu', 'paid'],
+    ['Payment received', 'paid'],
+    ['En cours de préparation', 'paid'],
+    ['Expédiée', 'shipped'],
+    ['En cours de livraison', 'shipped'],
+    ['Livraison en cours', 'shipped'],
+    ['Out for delivery', 'shipped'],
+    ['Prête à être récupérée', 'pickup'],
+    ['À récupérer en magasin', 'pickup'],
+    ['Disponible en magasin', 'pickup'],
+    ['Ready for pickup', 'pickup'],
+    ['Article indisponible', 'paid'],
+    ['Récupérée', 'delivered'],
+    ['Livrée', 'delivered'],
+    ['Delivered', 'delivered'],
+    ['Colis reçu', 'delivered'],
+    ['Terminée', 'done'],
+    ['Annulée', 'cancelled'],
+    ['Remboursée', 'cancelled'],
+  ])('reads "%s" as %s', (status, stage) => {
+    expect(stageOf(status)).toBe(stage);
   });
 });

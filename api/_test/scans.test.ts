@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {mergeScans} from '../_lib/store.ts';
+import {linkNames, mergeScans} from '../_lib/store.ts';
 
 // Made-up scans: a Shop2Shop parcel told by Chronopost's page (the extension) and by 17TRACK asking DPD Germany.
 const page = [
@@ -34,5 +34,14 @@ describe('mergeScans', () => {
 
     expect(merged).toHaveLength(3);
     expect(merged.every(step => 'extension' === step.from)).toBe(true);
+  });
+});
+
+describe('a tracking number in a link', () => {
+  it('counts only as a whole number, not inside a longer one', () => {
+    expect(linkNames('https://carrier.example/track?numero=12345678', '12345678')).toBe(true);
+    expect(linkNames('https://carrier.example/track/12345678/fr', '12345678')).toBe(true);
+    expect(linkNames('https://carrier.example/track?numero=9912345678', '12345678')).toBe(false);
+    expect(linkNames(undefined, '12345678')).toBe(false);
   });
 });

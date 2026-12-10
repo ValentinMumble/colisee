@@ -28,7 +28,7 @@ and answers the app's API with sample orders).
 
 ```sh
 npm install
-npm run dev   # http://127.0.0.1:5195, with the shared Redis from .env.local
+npm run dev   # http://127.0.0.1:5195, with the shared Redis from .env.local (no key needed, other sites' pages refused)
 npm test      # the readers against made-up pages (api/_test/), flips, due days and search (src/items.test.ts)
 ```
 
@@ -91,13 +91,14 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
 ## Orders
 
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
-(IndexedDB) for offline use: totals sold and bought in euros (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
+(IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
 for a purchase); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when each was
 last read; the two sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
-history, and a scan both give at the same minute shows once), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
-(name, address, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
+history, a scan both give at the same minute shows once, and a run of the same scan at one depot shows once; each step
+has its time, its day on the first of each day), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
+(name, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
 Parcel offers to add a number just copied), then Label ↗ (a Leboncoin sale to send), Track ↗ (to the carrier that has
 the parcel now: the Track page with the latest scan, or Chronopost's for a Shop2Shop parcel Vinted links to DPD
 Germany) and Open on <site> ↗,

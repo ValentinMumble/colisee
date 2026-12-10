@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {dayAfter, dueOf, flipsOf, matches, sameTitle} from './items.ts';
+import {dayAfter, dueOf, flipsOf, foldRepeats, matches, sameTitle} from './items.ts';
 
 const order = (fields: Partial<Order> & Pick<Order, 'key' | 'title'>): Order => ({
   site: 'vinted',
@@ -96,5 +96,25 @@ describe('matches', () => {
     expect(matches(lamp, 'camille')).toBe(true);
     expect(matches(lamp, '45678')).toBe(true);
     expect(matches(lamp, 'chaise')).toBe(false);
+  });
+});
+
+describe('foldRepeats', () => {
+  it('tells a run of the same step at the same place once, at its latest', () => {
+    const steps = [
+      {at: '2099-12-09T00:03:00Z', label: 'On its way', detail: 'Depot A'},
+      {at: '2099-12-09T00:04:00Z', label: 'Missed its connection', detail: 'Depot A'},
+      {at: '2099-12-09T17:59:00Z', label: 'On its way', detail: 'Depot A'},
+      {at: '2099-12-09T22:51:00Z', label: 'On its way', detail: 'Depot B'},
+      {at: '2099-12-09T23:45:00Z', label: 'On its way', detail: 'Depot B'},
+      {at: '2099-12-10T00:47:00Z', label: 'On its way', detail: 'Depot B'},
+    ];
+
+    expect(foldRepeats(steps).map(step => step.at)).toEqual([
+      '2099-12-09T00:03:00Z',
+      '2099-12-09T00:04:00Z',
+      '2099-12-09T17:59:00Z',
+      '2099-12-10T00:47:00Z',
+    ]);
   });
 });
