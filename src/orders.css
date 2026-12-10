@@ -748,6 +748,11 @@
   background: #00a0df;
 }
 
+.badge.person {
+  color: #0b0b0b;
+  background: #c8c8c8;
+}
+
 .badge.shop {
   color: #0b0b0b;
   background: #f2f2f2;

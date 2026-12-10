@@ -410,6 +410,34 @@ describe('WooCommerce', () => {
   });
 });
 
+describe('Shopify', () => {
+  it('reads an order page of its customer accounts, by its roles and words', () => {
+    const row = (name: string, price: string) =>
+      `<div role="row" class="x"><div aria-hidden="true"></div><div role="cell"><span><svg></svg></span><div><span class="a">Quantité</span>1</div></div>
+        <div role="cell"><span class="b">${name}</span><small></small></div><div role="cell"><p><span>${price}</span></p></div></div>`;
+    const page = `<html><head><title>Commande 1234 – Some Shop – Compte</title><script src="https://cdn.shopify.com/x.js"></script></head>
+      <body><h1>Commande 1234</h1><p>Confirmée le 27 oct. 2023</p><p>Statut du traitement de la commande&nbsp;: Confirmé</p>
+      <p>Confirmé</p><p>27 oct. 2023 à 21:43</p><h3>Articles de la commande</h3>
+      <div role="table"><div role="rowgroup"><div role="row"><div role="columnheader">Image de produit</div></div></div>
+      <div role="rowgroup">${row('Un vélo - Gris 58 cm', '1 931,43&nbsp;€')}${row('Un garde-boue', '4,80&nbsp;€')}</div></div>
+      <p>Totaux de la commande</p><p>Sous-total · 2 articles 1 936,23&nbsp;€</p><p>Total EUR 1 965,23&nbsp;€</p><p>Taxes de&nbsp;327,54&nbsp;€ incluses</p></body></html>`;
+    const [fact] = readCapture({
+      site: 'shop',
+      url: 'https://account.shop.example/orders/98765?region_country=FR',
+      body: page,
+    });
+    expect(fact).toMatchObject({
+      id: 'shop.example/98765',
+      shop: 'Some Shop',
+      title: 'Un vélo - Gris 58 cm + 1 more',
+      price: 196523,
+      createdAt: '2023-10-27',
+      stage: 'done',
+      url: 'https://account.shop.example/orders/98765',
+    });
+  });
+});
+
 describe('Carriers', () => {
   it('reads La Poste: each scan in English, by time, and where the parcel stands', () => {
     const [scans] = readCarrier('https://www.laposte.fr/ssu/sun/back/suivi-unifie/6C00000000001?lang=fr', [

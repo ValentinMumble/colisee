@@ -1,6 +1,6 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {isOwner} from './_lib/owner.js';
-import {ignoreOrder, readOrders, readStatus} from './_lib/store.js';
+import {addByHand, ignoreOrder, readOrders, readStatus, removeByHand, type ByHand} from './_lib/store.js';
 
 /** GET /api/orders: the owner's orders, most recent first, with when each site was last read. */
 export function GET(request: Request) {
@@ -13,14 +13,44 @@ export function GET(request: Request) {
   });
 }
 
-/** POST /api/orders `{key, ignore}`: leaves an order out of the totals, flips and To do, or counts it again. */
+/** A sale or purchase made in person, as sent: a title, a price in cents, a day. */
+const isByHand = (entry: unknown): entry is ByHand => {
+  const {side, title, price, day} = (entry ?? {}) as Partial<ByHand>;
+
+  return (
+    ('sale' === side || 'purchase' === side) &&
+    'string' === typeof title &&
+    0 < title.trim().length &&
+    title.length <= 200 &&
+    Number.isInteger(price) &&
+    0 <= (price as number) &&
+    (price as number) < 100_000_000 &&
+    'string' === typeof day &&
+    /^\d{4}-\d{2}-\d{2}$/.test(day)
+  );
+};
+
+/**
+ * POST /api/orders, one of:
+ * - `{key, ignore}`: leaves an order out of the totals, flips and To do, or counts it again;
+ * - `{add: {side, title, price, day}}`: adds a sale or purchase made in person (price in cents, day YYYY-MM-DD);
+ * - `{key, remove: true}`: takes back one added by hand.
+ */
 export function POST(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {key, ignore} = await readJson(request);
-    const valid = 'string' === typeof key && 0 < key.length && key.length < 200 && 'boolean' === typeof ignore;
-    if (!valid) throw new HttpError(400, 'Expected {key: string, ignore: boolean}');
-    await ignoreOrder(key, ignore);
+    const {key, ignore, add, remove} = await readJson(request);
+    const validKey = 'string' === typeof key && 0 < key.length && key.length < 200;
+    if (undefined !== add) {
+      if (!isByHand(add)) throw new HttpError(400, 'Expected {add: {side, title, price, day}}');
+      await addByHand({...add, title: add.title.trim()});
+    } else if (true === remove && validKey) {
+      await removeByHand(key);
+    } else if (validKey && 'boolean' === typeof ignore) {
+      await ignoreOrder(key, ignore);
+    } else {
+      throw new HttpError(400, 'Expected {key, ignore}, {add} or {key, remove: true}');
+    }
     const [orders, status] = await Promise.all([readOrders(), readStatus()]);
 
     return json({orders, ...status});

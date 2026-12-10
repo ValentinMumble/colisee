@@ -972,15 +972,66 @@ const readWooCommercePage = (url: URL, html: string, site: Site): Fact[] =>
     ? readWooCommerceOrder(url, html, site)
     : readWooCommerceList(url, html, site);
 
+/** A Shopify order's stage, from its status line ("Confirmé", "En transit", "Livré", "Delivered"...). */
+const shopifyStage = (said: string): Stage => {
+  if (/annul|cancel|rembours|refund/i.test(said)) return 'cancelled';
+  if (/en cours de livraison|out for delivery|transit|exp[ée]di|shipped|on its way|en route/i.test(said))
+    return 'shipped';
+  if (/retrait|pick.?up/i.test(said)) return 'pickup';
+  if (/livr[ée]|delivered/i.test(said)) return 'delivered';
+
+  return 'paid';
+};
+
+/**
+ * A Shopify shop's order page in its customer accounts (`account.<shop>/orders/<id>`), as the page draws it (its classes
+ * are generated names, so it is read by its roles and words): the title "Commande 1234 – Shop – Compte", "Confirmée
+ * le 27 oct. 2023", the status line, the items' table (one `role="row"` each: quantity, name, price), the "Total" line.
+ * Its items show no pictures.
+ */
+const readShopifyOrder = (url: URL, html: string): Fact[] => {
+  const orderId = url.pathname.match(/\/orders\/(\d+)/)?.[1];
+  const title = textOf(html.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1]);
+  const table = html.slice(html.indexOf('role="table"'));
+  const names = table
+    .split('role="row"')
+    .slice(1)
+    .map(row => textOf(row.split('role="cell"')[2]?.match(/<span[^>]*>([\s\S]*?)<\/span>/)?.[1]))
+    .filter(Boolean);
+  if (!orderId || 0 === names.length) return [];
+  const text = textOf(html.slice(html.indexOf('<body')).replace(/<(script|style|svg)[\s\S]*?<\/\1>/g, ''));
+  // "Statut du traitement de la commande : Confirmé Confirmé 27 oct. 2023": the words before the day.
+  const said =
+    text.match(/(?:Statut du traitement de la commande|Order status)\s*:\s*([^\d:]{1,60}?)\s+\d/i)?.[1] ?? '';
+  const placed = text.match(/(?:Confirm[ée]e? le|Pass[ée]e le|Confirmed|Placed on)\s+(.+?\d{4})/i)?.[1];
+  const total = text.match(/\bTotal\s+(?:[A-Z]{3}\s+)?(.+?)(?:\s+Tax|\s+TVA|$)/)?.[1];
+
+  return [
+    purchase('shop', {
+      id: `${url.hostname.replace(/^(www|account)\./, '')}/${orderId}`,
+      shop: title.split(/\s+[–-]\s+/)[1] || url.hostname.replace(/^(www|account)\./, ''),
+      title: titleOf(names),
+      ...moneyOf(total),
+      createdAt: placed ? wordPressDay(placed) : undefined,
+      stage: shopifyStage(said),
+      url: url.origin + url.pathname,
+    }),
+  ];
+};
+
 /**
  * An order page from a shop Colisée has no site for, saved with the extension's "Save this order". Read by the shop
- * software it runs on (PrestaShop, WooCommerce); a page none of them reads gives nothing, and stays in captures/shop/
- * for a reader.
+ * software it runs on (PrestaShop, WooCommerce, Shopify's customer accounts); a page none of them reads gives nothing,
+ * and stays in captures/shop/ for a reader.
  */
-const readAnyShop = (url: URL, html: string): Fact[] =>
-  /woocommerce/.test(html) && !/var prestashop\s*=/.test(html)
-    ? readWooCommercePage(url, html, 'shop')
-    : readPrestaShopPage(url, html, 'shop');
+const readAnyShop = (url: URL, html: string): Fact[] => {
+  if (/var prestashop\s*=/.test(html)) return readPrestaShopPage(url, html, 'shop');
+  if (/woocommerce/.test(html)) return readWooCommercePage(url, html, 'shop');
+  if (/cdn\.shopify\.com|shopify\/serialized-data/.test(html) && /\/orders\/\d+/.test(url.pathname))
+    return readShopifyOrder(url, html);
+
+  return [];
+};
 
 /** What one saved shop page says about orders; undefined for a page that is not a shop's. */
 export function readShop(capture: Capture): Fact[] | undefined {

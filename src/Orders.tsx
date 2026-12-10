@@ -62,6 +62,7 @@ export const SITES: Record<Site, {name: string; initial: string}> = {
   originhobbies: {name: 'Origin Hobbies', initial: 'OH'},
   alltricks: {name: 'Alltricks', initial: 'A'},
   tradeinn: {name: 'Tradeinn', initial: 'T'},
+  person: {name: 'In person', initial: 'P'},
   shop: {name: 'Other shops', initial: 'S'},
 };
 

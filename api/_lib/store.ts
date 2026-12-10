@@ -14,6 +14,7 @@ import {
   type ScanSource,
   type Step,
 } from './orders.js';
+import {withShopPhoto} from './photos.js';
 import {withEuros} from './rates.js';
 
 /** Every order, by key (`vinted:<conversation>`, `leboncoin:<purchase>`). */
@@ -156,6 +157,43 @@ export async function readOrders(): Promise<Order[]> {
   });
 
   return listOrders([...orders, ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
+}
+
+/** What a sale or purchase made in person is: added by hand, as there is no page to read it from. */
+export type ByHand = {side: 'sale' | 'purchase'; title: string; price: number; day: string};
+
+/**
+ * Adds a sale or purchase made off the sites (in person) as an order of its own ("person" site, done on its day). A
+ * sale of something bought on a site pairs with that purchase like any resale.
+ */
+export async function addByHand({side, title, price, day}: ByHand): Promise<string> {
+  const id = `${day}-${title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60)}`;
+  await saveFacts([
+    {
+      site: 'person',
+      side,
+      id,
+      title,
+      price,
+      currency: 'EUR',
+      createdAt: day,
+      updatedAt: day,
+      stage: 'done',
+      timeline: [{at: day, label: 'sale' === side ? 'Sold in person' : 'Bought in person'}],
+    },
+  ]);
+
+  return `person:${id}`;
+}
+
+/** Takes back an order added by hand (only those: the others come back with the next read of their page). */
+export async function removeByHand(key: string): Promise<void> {
+  if (!key.startsWith('person:')) throw new HttpError(400, 'Only orders added by hand can be removed');
+  await redis().hdel(ORDERS, key);
 }
 
 /** Leaves an order out of the totals, flips and To do (bought for someone else), or counts it again. */
@@ -423,11 +461,12 @@ export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: 
     changed.add(key);
   }
   for (const {to} of moves) if (orders.has(to)) changed.add(to);
-  // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day.
+  // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day, and a Shopify
+  // order with no picture gets one from the shop's search.
   await Promise.all(
     [...changed].map(async key => {
       const order = orders.get(key);
-      if (order) orders.set(key, await withEuros(order));
+      if (order) orders.set(key, await withShopPhoto(await withEuros(order)));
     }),
   );
 

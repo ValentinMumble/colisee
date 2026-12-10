@@ -23,6 +23,8 @@ export type Site =
   | 'originhobbies'
   | 'alltricks'
   | 'tradeinn'
+  // Sold or bought off the sites (in person), added by hand.
+  | 'person'
   | 'shop';
 
 /** Every site Colisée reads: the two where you sell, eBay, then the shops you buy from. */
@@ -44,6 +46,7 @@ export const SITES: Site[] = [
   'originhobbies',
   'alltricks',
   'tradeinn',
+  'person',
   // Any other shop: an order page you saved with the extension's "Save this order" (shops.ts, readAnyShop).
   'shop',
 ];

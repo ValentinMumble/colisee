@@ -28,6 +28,7 @@ const SITES = [
   'originhobbies',
   'alltricks',
   'tradeinn',
+  'person',
   'shop',
 ];
 
