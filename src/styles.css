@@ -131,7 +131,7 @@ code {
   letter-spacing: -0.03em;
 }
 
-/* The totals: what you sold and bought, as a split bar, in the room beside the name. */
+/* The totals: what you sold and bought, as a split bar beside the name; a tap opens the Stats view. */
 .topbar .totals {
   flex: 1;
   display: flex;
@@ -140,6 +140,9 @@ code {
   min-width: 0;
   margin-left: auto;
   padding-left: clamp(16px, 6vw, 48px);
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .topbar .totals:empty {

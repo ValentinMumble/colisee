@@ -18,6 +18,8 @@ account's 200 free numbers are a one-off).
   <img src="docs/phone-order.png" alt="An open order on a phone: its timeline, carrier and tracking link" width="300">
 </p>
 
+![The Stats view: the balance, each year as bars, and each site's sales and purchases](docs/stats.png)
+
 The screenshots show made-up orders: `node scripts/screenshots.mjs` takes them again (it starts Vite on port 5199
 and answers the app's API with sample orders).
 
@@ -93,10 +95,13 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
 - Search (title, person, carrier or tracking number), and the sites menu says when each site was last read. On a
-  phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; the
-  refresh button is left out there, as a pull does it.
-- On Sales, the flips: things you bought and sold again (same item by title, bought before; Vinted's "Lot 2
-  articles" bundles left out) and what they made over what you paid, fees and postage left out.
+  phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a
+  tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it.
+
+A tap on the totals in the title bar opens **Stats** (`/stats`): the balance (sold, bought, the difference), each
+year's sales and purchases as bars, each site's, your resales (things you bought and sold again: same item by title,
+bought before, Vinted's "Lot 2 articles" bundles left out; what each made or lost, fees and postage left out; a tap
+opens the sale), and the average and biggest sale and purchase. Ignored and cancelled orders count nowhere.
 
 Coming back
 to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling down at the top of the home-screen app.
@@ -113,7 +118,7 @@ bar down each order in its stage's colour, with four dashes for where the parcel
   kept in `colisee:ads`. Posting, editing or taking an ad down on either site reads that list again, so the tab follows at once;
   any page of the site (or the background read) reads it too. The same item on both sites (titles with nearly the same words) is one row, in orange when it
   sold on one site and is still on sale on the other: on sale first, newest first (Vinted gives no day: a new ad
-  dates from when Colisée first reads it, an older one from its item number) or by price, views or favourites, with its price, views, favourites and (Leboncoin)
+  dates from when Colisée first reads it, an older one from its item number) or by price, views or favourites, on the sites you tick, with its price, views, favourites and (Leboncoin)
   the day it was listed and messages. It opens onto each site's ad. An item sold on one site and still on sale on the
   other shows first, in orange, under "Sold, still on sale elsewhere": take that ad down. A sold ad otherwise leaves
   the tab for Sales; "Closed, not

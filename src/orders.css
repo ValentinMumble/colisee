@@ -274,19 +274,16 @@
 }
 
 /* On Sales: the things you bought and sold again, and what they made. A search that finds nothing says so the same way. */
-.flips-total,
 .no-match {
   margin: -12px 0 28px;
   font-size: 14px;
   color: var(--muted);
 }
 
-.flips-total b,
 .order .flip b {
   color: var(--ink);
 }
 
-.flips-total b.gain,
 .order .flip b.gain {
   color: var(--money-in);
 }

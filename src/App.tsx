@@ -6,6 +6,8 @@ import {captureOwnerKey, ownerKey, setOwnerKey} from './owner.ts';
 import {PullToRefresh} from './PullToRefresh.tsx';
 import {useRefreshWhenBack} from './refresh.ts';
 import {pathOf, routeOf, type Route, type Tab} from './route.ts';
+import {Stats} from './Stats.tsx';
+import {scrollToTop} from './tuck.ts';
 
 captureOwnerKey();
 
@@ -165,7 +167,7 @@ const Setup = () => (
 export function App() {
   const [route, setRoute] = useState<Route>(firstRoute);
   // The title bar's slot for the totals, which the Orders page fills.
-  const [totals, setTotals] = useState<HTMLDivElement | null>(null);
+  const [totals, setTotals] = useState<HTMLAnchorElement | null>(null);
   const {tab} = route;
   const index = TABS.findIndex(entry => entry.id === tab);
   useRefreshWhenBack();
@@ -188,7 +190,7 @@ export function App() {
   };
 
   const choose = (next: Tab) => {
-    if ('setup' !== next) {
+    if ('setup' !== next && 'stats' !== next) {
       try {
         localStorage.setItem(TAB_KEY, next);
       } catch {
@@ -197,7 +199,7 @@ export function App() {
     }
     if (next === tab) {
       if (route.order) go({tab}, true);
-      window.scrollTo({top: 0, behavior: 'smooth'});
+      scrollToTop();
     } else {
       go({tab: next});
       window.scrollTo({top: 0});
@@ -218,11 +220,20 @@ export function App() {
         >
           <h1>colisée</h1>
         </a>
-        <div className="totals" ref={setTotals} />
+        {/* The totals, which the tab shown fills; a tap opens the Stats view. */}
+        <a
+          className="totals"
+          href="/stats"
+          ref={setTotals}
+          onClick={event => {
+            event.preventDefault();
+            choose('stats');
+          }}
+        />
       </header>
       <main className="page">
         {'ads' === tab && <Ads totals={totals} />}
-        {'setup' !== tab && 'ads' !== tab && (
+        {'setup' !== tab && 'ads' !== tab && 'stats' !== tab && (
           <Orders
             totals={totals}
             side={'sales' === tab ? 'sale' : 'purchases' === tab ? 'purchase' : 'all'}
@@ -230,6 +241,7 @@ export function App() {
             onSelect={order => go({tab, order: order ?? undefined}, true)}
           />
         )}
+        {'stats' === tab && <Stats totals={totals} onOpen={order => go({tab: 'all', order})} />}
         {'setup' === tab && <Setup />}
       </main>
       {/* Setup is not in the dock: it is at /setup, and the "not signed in" notice links to it. */}

@@ -59,7 +59,7 @@ export const SITES: Record<Site, {name: string; initial: string}> = {
 };
 
 /** The name an order's site goes by: its own shop's, for one from another shop. */
-const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
+export const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
 
 /** After a follow, how long to wait before each new read while 17TRACK has nothing yet (about 40 s in all). */
 const FOLLOW_RETRIES = [3000, 6000, 10000, 20000];
@@ -134,7 +134,7 @@ const figureOf = (cents: number, currency = 'EUR', whole = false): {figure: stri
 };
 
 /** An amount as text, its sign after the figure: "15 €". */
-const moneyText = (cents: number, currency = 'EUR', whole = false): string => {
+export const moneyText = (cents: number, currency = 'EUR', whole = false): string => {
   const {figure, symbol} = figureOf(cents, currency, whole);
 
   return `${figure}\u202f${symbol}`;
@@ -473,13 +473,13 @@ const Row = ({order, selected, onSelect, onUnmark, onFollow, onIgnore, flips}: {
 };
 
 /** An order's price in euro cents: its own, or the converted one for another currency (undefined if no rate yet). */
-const eurosOf = (order: Order): number | undefined =>
+export const eurosOf = (order: Order): number | undefined =>
   !order.currency || 'EUR' === order.currency ? order.price : order.euros;
 
 const rounded = (cents: number, currency = 'EUR'): string => moneyText(cents, currency, true);
 
 /** What you sold or bought, cancelled orders left out: how many, for how much in euros, and on which site. */
-const totalsOf = (orders: Order[], side: Side) => {
+export const totalsOf = (orders: Order[], side: Side) => {
   const counted = orders.filter(order => order.side === side && 'cancelled' !== order.stage);
   const sites = (Object.keys(SITES) as Site[])
     .map(site => ({site, count: counted.filter(order => order.site === site).length}))
@@ -500,7 +500,7 @@ const totalsOf = (orders: Order[], side: Side) => {
  * its end and how many beside it (↑118, ↓574). The balance is in the tooltip; each amount's tooltip says it in full,
  * with the count per site and any amount with no euro rate.
  */
-const Totals = ({orders}: {orders: Order[]}) => {
+export const Totals = ({orders}: {orders: Order[]}) => {
   const sold = totalsOf(orders, 'sale');
   const bought = totalsOf(orders, 'purchase');
   const balance = sold.euros - bought.euros;
@@ -662,7 +662,7 @@ type SectionProps = {
 } & Selection;
 
 /** The sites menu: tick one or more sites, or none for all of them. */
-const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
+export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -733,15 +733,15 @@ const PROBLEMS: Record<Exclude<Problem, null>, string> = {
 };
 
 /** The server's answer: your orders, when each site was last read, and the sites whose pages it no longer reads. */
-type Answer = {orders: Order[]} & Partial<ReadStatus>;
+export type Answer = {orders: Order[]} & Partial<ReadStatus>;
 
 type Loaded = Answer | {problem: Exclude<Problem, null>};
 
 /** An answer as kept: an older Colisée kept the bare list. */
-const answerOf = (kept: Order[] | Answer): Answer => (Array.isArray(kept) ? {orders: kept} : kept);
+export const answerOf = (kept: Order[] | Answer): Answer => (Array.isArray(kept) ? {orders: kept} : kept);
 
 /** The server's orders (kept for the next visit), or why it could not give them. */
-const fetchOrders = async (): Promise<Loaded> => {
+export const fetchOrders = async (): Promise<Loaded> => {
   try {
     const response = await fetch('/api/orders', {cache: 'no-store', headers: authHeaders()});
     if (401 === response.status) return {problem: 'signed-out'};
@@ -785,7 +785,7 @@ const refreshTracking = async (follow?: {key: string; follow: boolean}): Promise
 let refreshedOnLoad = false;
 
 /** IndexedDB key of the last list the server gave. */
-const KEPT = 'orders';
+export const KEPT = 'orders';
 /** The Ads tab's key: your ads, for the reminder to take down an ad whose item sold on the other site. */
 const KEPT_ADS = 'ads';
 
@@ -908,24 +908,6 @@ const ToDo = ({dues, onOpen}: {dues: Due[]; onOpen: (key: string) => void}) =>
       </ul>
     </section>
   );
-
-/** On Sales: how many things you bought you sold again, and what they made over what you paid. */
-const FlipsTotal = ({flips}: {flips: Map<string, Flip>}) => {
-  const each = [...new Set(flips.values())];
-  if (0 === each.length) return null;
-  const gain = each.reduce((sum, flip) => sum + flip.gain, 0);
-
-  return (
-    <p className="flips-total">
-      Resold {each.length} thing{1 === each.length ? '' : 's'} you bought, for{' '}
-      <b className={0 <= gain ? 'gain' : 'loss'}>
-        {0 <= gain ? '+' : '−'}
-        {moneyText(Math.abs(gain), 'EUR', true)}
-      </b>{' '}
-      over what you paid (fees and postage left out).
-    </p>
-  );
-};
 
 /** Your orders: the ones kept from the last visit first, then the server's (Redis, filled by the extension). */
 export function Orders({totals, side, ...selection}: OrdersProps) {
@@ -1170,7 +1152,6 @@ export function Orders({totals, side, ...selection}: OrdersProps) {
       {notice}
       <SiteNotices orders={counted} status={status} />
       {'purchase' !== side && <StillOnSale ads={ads} />}
-      {'sale' === side && !query && <FlipsTotal flips={flips} />}
       <ToDo
         dues={duesOf(
           shown.filter(order => !order.ignored),

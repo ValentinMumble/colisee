@@ -1,10 +1,11 @@
 import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
+import type {Site} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
 import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
 import {authHeaders} from './owner.ts';
-import {Amount, Away, day, outside, SITES} from './Orders.tsx';
+import {Amount, Away, day, outside, SitePicker, SITES} from './Orders.tsx';
 import {markLoaded, useRefresh} from './refresh.ts';
 import {useTuckedToolbar} from './tuck.ts';
 
@@ -271,6 +272,7 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   const [ads, setAds] = useState<Ad[] | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const [sort, setSort] = useState<Sort>(savedSort);
+  const [sites, setSites] = useState<Site[]>([]);
   // On a phone the list opens just past the sort menu: a little scroll up shows it.
   const toolbar = useRef<HTMLDivElement>(null);
   useTuckedToolbar(toolbar, 'ads', false);
@@ -351,33 +353,43 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
   const items = itemsOf(ads);
   const value = (item: Item): number =>
     ('price' === sort ? priceOf(item) : 'newest' === sort ? 0 : sum(item, sort)) ?? -1;
-  const shown = 'newest' === sort ? items : [...items].sort((one, other) => value(other) - value(one));
+  // The sites you have ads on, most items first; ticked ones keep the items with an ad there (none ticked: all).
+  const sitesHere = (Object.keys(SITES) as Site[])
+    .map(site => ({site, count: items.filter(item => item.ads.some(ad => ad.site === site)).length}))
+    .filter(entry => 0 < entry.count)
+    .sort((one, other) => other.count - one.count);
+  const chosen = sites.filter(site => sitesHere.some(entry => entry.site === site));
+  const onSites = 0 === chosen.length ? items : items.filter(item => item.ads.some(ad => chosen.includes(ad.site)));
+  const shown = 'newest' === sort ? onSites : [...onSites].sort((one, other) => value(other) - value(one));
 
   return (
     <>
       {totals && createPortal(<Totals items={items} />, totals)}
       <div className="toolbar" ref={toolbar}>
-        <label className="sort">
-          <span className="sort-label">Sort</span>
-          <select
-            value={sort}
-            onChange={event => {
-              const next = event.target.value as Sort;
-              setSort(next);
-              try {
-                localStorage.setItem(SORT_KEY, next);
-              } catch {
-                // Not kept: the next visit sorts by newest.
-              }
-            }}
-          >
-            {SORTS.map(entry => (
-              <option key={entry.id} value={entry.id}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="pickers">
+          <SitePicker options={sitesHere} chosen={chosen} onChange={setSites} />
+          <label className="sort">
+            <span className="sort-label">Sort</span>
+            <select
+              value={sort}
+              onChange={event => {
+                const next = event.target.value as Sort;
+                setSort(next);
+                try {
+                  localStorage.setItem(SORT_KEY, next);
+                } catch {
+                  // Not kept: the next visit sorts by newest.
+                }
+              }}
+            >
+              {SORTS.map(entry => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
       {notice}
       <Section title="Sold, still on sale elsewhere" items={shown.filter(isSoldStillUp)} onMark={mark} />

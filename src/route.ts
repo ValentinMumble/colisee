@@ -1,9 +1,10 @@
-export type Tab = 'all' | 'sales' | 'purchases' | 'ads' | 'setup';
+export type Tab = 'all' | 'sales' | 'purchases' | 'ads' | 'stats' | 'setup';
 
-const TABS: Tab[] = ['sales', 'purchases', 'ads', 'setup'];
+const TABS: Tab[] = ['sales', 'purchases', 'ads', 'stats', 'setup'];
 
 /**
- * Where Colisée is, as its address says: `/` for all orders, `/sales`, `/purchases`, `/ads` (your own ads), `/setup`, and
+ * Where Colisée is, as its address says: `/` for all orders, `/sales`, `/purchases`, `/ads` (your own ads), `/stats`,
+ * `/setup`, and
  * `/<site>/<order id>` for the orders with that one open (`/ebay/12-34567-89012`). Vercel and the service worker serve
  * the app at every address.
  */

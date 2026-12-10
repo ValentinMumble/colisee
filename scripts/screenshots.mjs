@@ -284,14 +284,14 @@ await server.listen();
 const browser = await chromium.launch();
 
 /** A page of the app at this size, its /api answered with the sample orders. */
-const open = async (viewport, path = '/') => {
+const open = async (viewport, path = '/', ready = '.order') => {
   const context = await browser.newContext({viewport, deviceScaleFactor: 2, colorScheme: 'dark'});
   await context.route('**/api/orders', route => route.fulfill({json: ORDERS}));
   await context.route('**/api/ads', route => route.fulfill({json: ADS}));
   await context.route('**/api/capture', route => route.fulfill({json: {running: true}}));
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${PORT}${path}`);
-  await page.waitForSelector('.order');
+  await page.waitForSelector(ready);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(800);
 
@@ -315,7 +315,11 @@ try {
   await phone.waitForTimeout(300);
   await phone.screenshot({path: new URL('phone-order.png', OUT).pathname});
 
-  console.log('docs/desktop.png, docs/phone.png, docs/phone-order.png');
+  // The Stats view, as a tap on the totals opens it.
+  const stats = await open({width: 1280, height: 1100}, '/stats', '.figures');
+  await stats.screenshot({path: new URL('stats.png', OUT).pathname});
+
+  console.log('docs/desktop.png, docs/phone.png, docs/phone-order.png, docs/stats.png');
 } finally {
   await browser.close();
   await server.close();
