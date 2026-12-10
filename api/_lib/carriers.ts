@@ -63,7 +63,14 @@ export const CHRONOPOST_SCANS: [RegExp, string][] = [
  * A time French carriers write in Paris time with no zone ("09/12/2026 01:04"), as UTC: Paris is one hour ahead in
  * winter, two in summer.
  */
-const fromParis = (year: number, month: number, day: number, hour: number, minute: number, second = 0): string => {
+export const fromParis = (
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second = 0,
+): string => {
   const guess = Date.UTC(year, month - 1, day, hour, minute, second);
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-GB', {

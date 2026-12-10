@@ -3,6 +3,7 @@
 // order pages read into facts, like the sites' readers in orders.ts: purchases only, in English, keyed by the shop's
 // order number. Pure: no DOM, no Node.
 
+import {fromParis} from './carriers.js';
 import {decodeEntities} from './entities.js';
 import type {Capture, Fact, Site, Stage, Step} from './orders.js';
 
@@ -936,6 +937,9 @@ const readTradeinn = (url: URL, html: string): Fact[] =>
         .map(match => textOf(match[2]));
       const said = reached.find(Boolean) ?? '';
       const sent = card.match(/Envoy[ée] par\s*<img[^>]+alt="([^"]+)"[\s\S]*?(\d{2}-\d{2}-\d{4})/);
+      // The tracking button: view_tracking('<parcel number>', '<carrier>', '<language>', '<order>'), with no number
+      // on older orders.
+      const parcel = card.match(/view_tracking\('([^']+)',\s*'([^']*)'/);
       // "Votre commande a été annulée", shown (not hidden by -novisibility) on a cancelled order.
       const cancelled = /<p class="(?![^"]*-novisibility)[^"]*" id="js-ms_cancelado_/.test(card);
       const stage: Stage = cancelled
@@ -961,10 +965,67 @@ const readTradeinn = (url: URL, html: string): Fact[] =>
           updatedAt: 'paid' === stage ? undefined : day(sent?.[2]),
           stage,
           carrier: sent ? capitalized(sent[1]) : undefined,
+          trackingNumber: parcel?.[1],
+          trackingUrl: parcel && 'mondial' === parcel[2] ? tradeinnMondialRelay(parcel[1]) : undefined,
           url: new URL(`/${url.pathname.split('/')[1] || 'bikeinn'}/fr/myaccount`, url).href,
         }),
       ];
     });
+
+/** Mondial Relay's Track page for a Tradeinn parcel, as Tradeinn links to it (its brand code is ES: no postcode needed). */
+const tradeinnMondialRelay = (number: string): string =>
+  `https://www.mondialrelay.fr/suivi-de-colis?codeMarque=ES&numeroExpedition=${encodeURIComponent(number)}&language=FR`;
+
+/** Tradeinn's tracking steps (always in Spanish), in English. Others keep their own words. */
+const TRADEINN_STEPS: [RegExp, string, Stage][] = [
+  [/^entregado/i, 'Delivered', 'delivered'],
+  [/^listo para recoger|^disponible/i, 'Ready for pick-up', 'pickup'],
+  [/^en reparto/i, 'Out for delivery', 'shipped'],
+  [/^en tr[áa]nsito/i, 'In transit', 'shipped'],
+  [/^(admitido|recogido|enviado)/i, 'Sent', 'shipped'],
+  [/^(incidencia|devuelto|devoluci[óo]n)/i, 'Problem', 'shipped'],
+];
+
+/**
+ * Tradeinn's tracking of one order (`/calls.php?action=shipping_info&id_comanda=<n>`, what its tracking button shows,
+ * loaded by the extension): the carrier's steps, newest first, each a time in Spanish time ("2026-12-07 18:30:00") and a
+ * bold label ("Entregado"), plus a link to the carrier's Track page.
+ */
+const readTradeinnTracking = (url: URL, html: string): Fact[] => {
+  const orderId = url.searchParams.get('id_comanda');
+  if (!orderId || 'shipping_info' !== url.searchParams.get('action')) return [];
+  const steps = [
+    ...html.matchAll(
+      /<div class="[^"]*\btxt__grey40[^"]*">\s*(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?\s*<\/div>\s*<div class="[^"]*\btxt__bold[^"]*">([\s\S]*?)<\/div>/g,
+    ),
+  ]
+    .map(([, year, month, day, hour, minute, second, label]) => {
+      const said = textOf(label).replace(/\.$/, '');
+      const known = TRADEINN_STEPS.find(([pattern]) => pattern.test(said));
+
+      return {
+        at: fromParis(Number(year), Number(month), Number(day), Number(hour), Number(minute), Number(second ?? 0)),
+        label: known?.[1] ?? said,
+        stage: known?.[2] ?? 'shipped',
+      };
+    })
+    .sort((one, other) => one.at.localeCompare(other.at));
+  if (0 === steps.length) return [];
+  const link = decode(html.match(/href="(https:\/\/[^"]*numeroExpedition=[^"]+)"/)?.[1] ?? '');
+  const number = link ? new URL(link).searchParams.get('numeroExpedition') : null;
+  const last = steps[steps.length - 1];
+
+  return [
+    purchase('tradeinn', {
+      id: orderId,
+      timeline: steps.map(({at, label}) => ({at, label})),
+      stage: last.stage,
+      updatedAt: last.at,
+      trackingNumber: number ?? undefined,
+      trackingUrl: link || undefined,
+    }),
+  ];
+};
 
 /** Any page of a WooCommerce shop: an order's page, or the list of your orders. */
 const readWooCommercePage = (url: URL, html: string, site: Site): Fact[] =>
@@ -1068,7 +1129,8 @@ export function readShop(capture: Capture): Fact[] | undefined {
     case 'originhobbies':
       return 'string' === typeof body ? readWooCommercePage(url, body, capture.site) : [];
     case 'tradeinn':
-      return 'string' === typeof body ? readTradeinn(url, body) : [];
+      if ('string' !== typeof body) return [];
+      return '/calls.php' === url.pathname ? readTradeinnTracking(url, body) : readTradeinn(url, body);
     case 'alltricks':
       if ('string' !== typeof body) return [];
       return url.pathname.includes('/details-commandes/')

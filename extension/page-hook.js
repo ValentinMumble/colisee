@@ -221,6 +221,34 @@
     }
   };
 
+  /** The Tradeinn orders whose tracking this tab already loaded. */
+  const TRADEINN_TRACKED = 'colisee.tradeinnTracking';
+
+  /**
+   * Tradeinn's account page names each sent parcel in its tracking button (view_tracking('<number>', '<carrier>',
+   * '<language>', '<order>')) but shows its steps only when the button is pressed. This loads them as the button does
+   * (a GET to /calls.php), for the orders whose button names a parcel, once per order and tab, 1.5 s apart.
+   */
+  const loadTradeinnTracking = async () => {
+    if (!/(^|\.)tradeinn\.com$/.test(location.hostname) || !onShopPage()) return;
+    const orders = [
+      ...document.documentElement.outerHTML.matchAll(/view_tracking\('([^']+)',\s*'[^']*',\s*'[^']*',\s*'(\d+)'\)/g),
+    ].map(match => match[2]);
+    for (const order of [...new Set(orders)]) {
+      const loaded = JSON.parse(sessionStorage.getItem(TRADEINN_TRACKED) ?? '[]');
+      if (loaded.includes(order)) continue;
+      sessionStorage.setItem(TRADEINN_TRACKED, JSON.stringify([...loaded, order]));
+      try {
+        const url = `${location.origin}/calls.php?action=shipping_info&idioma=fr&id_comanda=${order}`;
+        const response = await nativeFetch(url, {credentials: 'include'});
+        if (response.ok) send('page', url, response.status, await response.text());
+      } catch {
+        // No tracking this time: the button on the page still shows it.
+      }
+      await pause(1500);
+    }
+  };
+
   /** Amazon's list of orders: a year at a time, ten a page (`/-/en/` in front when you pick English). */
   const AMAZON_ORDERS = /^\/(-\/[a-z]{2}\/)?(your-orders\/orders|gp\/css\/order-history)/;
   /** The years read, each with the day it was read: { "2019": "2026-12-09" }. (The first key, colisee.amazonYears, marked
@@ -709,6 +737,7 @@
     if (window !== window.top) return;
     if (SHOP) {
       loadAmazonHistory();
+      setTimeout(loadTradeinnTracking, 5000);
       return copyDrawnPages(onShopPage);
     }
     startSweep();

@@ -60,7 +60,8 @@ sites. Safari drops it when it quits, so add it again after a restart. (Safari i
   (PrestaShop), Origin Hobbies (WooCommerce), the list gives each order's date, total and status: open
   each order once for its items and picture. On Alltricks, "Mes commandes" shows a year at a time: pick each year, and
   open each order once for its items. On Tradeinn, "Mon compte" shows only your last 5 orders: pick each year in its
-  year filter for the older ones.
+  year filter for the older ones. The extension also loads the tracking of each sent parcel there, as its tracking
+  button does (carrier steps and the Mondial Relay link).
 - On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
   shipment and tracking, Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of

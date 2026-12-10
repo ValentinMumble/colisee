@@ -336,7 +336,8 @@ describe('Tradeinn', () => {
         <p class="msn msn--warning ${cancelled}" id="js-ms_cancelado_${number}">Votre commande a été annulée.</p>
         <div class="cesta-producto-wrapper cesta-producto-info" id="js-info_producto_1"><div class="cesta-producto-wrapper__img">
         <img loading="lazy" class="pedido-info__foto pointer " src="/h/1/2/un-couteau.webp" alt="Un couteau"><div class="pointer">
-        <p class="txt-base">MARQUE Un couteau 7.5 cm</p><p class="txt-base txt-pedido-infobase">Quantité: 1</p></div></div></div></div></div>`;
+        <p class="txt-base">MARQUE Un couteau 7.5 cm</p><p class="txt-base txt-pedido-infobase">Quantité: 1</p></div></div></div>
+        <button onclick="view_tracking('${11 === number ? '12345678' : ''}', 'mondial', 'fr', '${number}')">Suivre</button></div></div>`;
     const delivered = `<p class="txt-base txt__bold -novisibility">En cours de préparation</p><p class="txt-base txt__bold ">Livrée</p>`;
     const preparing = `<p class="txt-base txt__bold ">En cours de préparation</p><p class="txt-base txt__bold -novisibility">Livrée</p>`;
     const page = card(11, delivered, '-novisibility') + card(12, preparing, '-novisibility') + card(13, preparing, '');
@@ -352,8 +353,40 @@ describe('Tradeinn', () => {
       price: 1498,
       createdAt: '2099-11-26',
       carrier: 'Mondial Relay',
+      trackingNumber: '12345678',
+      trackingUrl: 'https://www.mondialrelay.fr/suivi-de-colis?codeMarque=ES&numeroExpedition=12345678&language=FR',
       url: 'https://www.tradeinn.com/bikeinn/fr/myaccount',
     });
+    expect(facts[1].trackingNumber).toBeUndefined();
+  });
+
+  it('reads the tracking its button shows: the carrier steps, in Spanish, newest first', () => {
+    const step = (time: string, label: string) =>
+      `<div class="seguimiento-txt-wrapper_div"><div class="txt-base txt__grey40">${time}</div>
+        <div class="txt-base txt__bold">${label}</div><div class="txt-xs">Tu paquete...</div></div>`;
+    const answer = `<div class="layer-wrapper"><strong class="txt-base txt__ok txt__bold">Entregado.</strong>
+      <div class="seguimiento-txt-wrapper">${step('2099-12-07 18:30:00', 'Entregado')}${step('2099-12-07 13:50:00', 'Listo para recoger')}
+      ${step('2099-12-07 09:27:00', 'En reparto')}${step('2099-12-04 21:31:00', 'En tránsito')}</div>
+      <a href="https://www.mondialrelay.fr/suivi-de-colis?codeMarque=ES&amp;numeroExpedition=12345678&amp;language=FR" target="_blank">Ver detalles</a></div>`;
+    const [fact] = readCapture({
+      site: 'tradeinn',
+      url: 'https://www.tradeinn.com/calls.php?action=shipping_info&idioma=fr&id_comanda=11',
+      body: answer,
+    });
+    expect(fact).toMatchObject({
+      id: '11',
+      stage: 'delivered',
+      updatedAt: '2099-12-07T17:30:00.000Z',
+      trackingNumber: '12345678',
+      trackingUrl: 'https://www.mondialrelay.fr/suivi-de-colis?codeMarque=ES&numeroExpedition=12345678&language=FR',
+    });
+    expect(fact.timeline?.map(step => step.label)).toEqual([
+      'In transit',
+      'Out for delivery',
+      'Ready for pick-up',
+      'Delivered',
+    ]);
+    expect(fact.timeline?.[0].at).toBe('2099-12-04T20:31:00.000Z');
   });
 });
 
