@@ -13,7 +13,9 @@ import {
   type ReadStatus,
   type ScanSource,
   type Step,
+  shipmentTiesOf,
   tiesOf,
+  withShipmentOrders,
 } from './orders.js';
 import {withShopPhoto} from './photos.js';
 import {withEuros} from './rates.js';
@@ -22,6 +24,8 @@ import {withEuros} from './rates.js';
 export const ORDERS = 'colisee:orders';
 /** Vinted order numbers, each to its conversation: ties an order's shipment page to the order. */
 export const VINTED_ORDERS = 'colisee:vinted-orders';
+/** Vinted shipment numbers, each to its order number: ties a sale's shipping label to the order. */
+export const VINTED_SHIPMENTS = 'colisee:vinted-shipments';
 /** Leboncoin conversations, by ad and person (`conversationKeys`): ties each order to its conversation. */
 export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
 /** Your own ads, by key (`leboncoin:<ad id>`). */
@@ -438,9 +442,25 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
 }
 
 /** Lays what one page said over the stored orders. Gives how many orders it changed. */
-export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: number}> {
-  if (0 === facts.length) return {orders: 0, added: 0};
+export async function saveFacts(saved: Fact[]): Promise<{orders: number; added: number}> {
+  if (0 === saved.length) return {orders: 0, added: 0};
   const store = redis();
+
+  // A label names only its Vinted shipment: the order number comes from this page's shipment call, or an earlier one.
+  const shipments = shipmentTiesOf(saved);
+  const orderOf = new Map(shipments);
+  const unknown = [
+    ...new Set(
+      saved.flatMap(fact =>
+        fact.shipmentId && !fact.id && !fact.orderId && !shipments.has(fact.shipmentId) ? [fact.shipmentId] : [],
+      ),
+    ),
+  ];
+  if (0 < unknown.length) {
+    const known = (await store.hmget<Record<string, string | null>>(VINTED_SHIPMENTS, ...unknown)) ?? {};
+    for (const [shipment, orderId] of Object.entries(known)) if (orderId) orderOf.set(shipment, String(orderId));
+  }
+  const facts = withShipmentOrders(saved, orderOf);
 
   const conversations = facts.flatMap(fact => (fact.conversation ? [fact.conversation] : []));
   if (0 < conversations.length) {
@@ -484,6 +504,7 @@ export async function saveFacts(facts: Fact[]): Promise<{orders: number; added: 
     if (0 < changed.size) pipeline.hset(ORDERS, Object.fromEntries([...changed].map(key => [key, orders.get(key)])));
     if (0 < moved.length) pipeline.hdel(ORDERS, ...moved);
     if (0 < tied.size) pipeline.hset(VINTED_ORDERS, Object.fromEntries(tied));
+    if (0 < shipments.size) pipeline.hset(VINTED_SHIPMENTS, Object.fromEntries(shipments));
     await pipeline.exec();
 
     return {orders: changed.size, added: added.length};

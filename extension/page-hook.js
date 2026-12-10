@@ -229,6 +229,12 @@
   const VINTED_SHIPMENT = /^\/api\/v2\/escrow_orders\/(\d+)\/shipment$/;
   /** Shipment statuses of a parcel that was sent: 300 shipped, 310 at the pick-up point, 400 done (230 is paid, 500 cancelled). */
   const wasSent = status => 300 <= status && status < 500;
+  /** A sale of yours still to send (230, paid), whose shipping label Vinted keeps under the shipment's number. */
+  const toSend = (shipment, member) =>
+    230 === Number(shipment?.status) &&
+    Boolean(member) &&
+    String(shipment.sender_id) === String(member) &&
+    /^\d+$/.test(String(shipment.id));
   const JOURNEYS = 'colisee.journeys';
 
   /**
@@ -741,6 +747,10 @@
         if (wasSent(shipment?.status) && !journeys.includes(order)) {
           sessionStorage.setItem(JOURNEYS, JSON.stringify([...journeys, order]));
           await read(`https://core.vinted.fr/api/v2/transactions/${order}/shipment/journey_summary`);
+        }
+        // Its shipping label (a link that works for 7 days), as the sale's own page loads it.
+        if (toSend(shipment, vintedMember() ?? localStorage.getItem(VINTED_MEMBER_KEY))) {
+          await read(`https://core.vinted.fr/api/v2/shipments/${shipment.id}/label_url`);
         }
       }
       const count = `${ids.length} open ${1 === ids.length ? 'order' : 'orders'}`;

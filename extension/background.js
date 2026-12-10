@@ -393,7 +393,7 @@ const orderLists = site =>
 const readInBackground = async site => {
   const ids = await takeTurn(site);
   if (!ids) return;
-  const {siteHeaders = {}} = await chrome.storage.local.get('siteHeaders');
+  const {siteHeaders = {}, vintedMember} = await chrome.storage.local.get(['siteHeaders', 'vintedMember']);
   const read = async url => {
     const response = await fetch(url, {credentials: 'include', headers: siteHeaders[new URL(url).hostname] ?? {}});
     const body = await response.text();
@@ -429,6 +429,15 @@ const readInBackground = async site => {
       const status = Number(shipment?.status);
       if (300 <= status && status < 500) {
         await read(`https://core.vinted.fr/api/v2/transactions/${order}/shipment/journey_summary`);
+      }
+      // A sale of yours still to send (230, paid): its shipping label, a link that works for 7 days.
+      if (
+        230 === status &&
+        vintedMember &&
+        String(shipment.sender_id) === vintedMember &&
+        /^\d+$/.test(String(shipment.id))
+      ) {
+        await read(`https://core.vinted.fr/api/v2/shipments/${shipment.id}/label_url`);
       }
     }
   } catch (error) {

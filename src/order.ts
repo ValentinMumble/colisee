@@ -106,6 +106,26 @@ export const isFollowable = (order: Order) =>
   Boolean(order.stage) &&
   !['delivered', 'done', 'cancelled'].includes(order.stage ?? '');
 
+/**
+ * A sale's shipping label while it waits to be sent and its link still works: Vinted's is a signed link that stops after
+ * its `X-Amz-Expires` seconds (7 days) from `X-Amz-Date`; Leboncoin's has no end.
+ */
+export const labelOf = (order: Order, now = Date.now()): string | undefined => {
+  if (!order.labelUrl || 'paid' !== order.stage) return undefined;
+  try {
+    const query = new URL(order.labelUrl).searchParams;
+    const signed = query.get('X-Amz-Date')?.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+    const lasts = Number(query.get('X-Amz-Expires'));
+    if (!signed || !lasts) return order.labelUrl;
+    const [, year, month, day, hour, minute, second] = signed;
+    const end = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`) + lasts * 1000;
+
+    return now < end ? order.labelUrl : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** An order's price in euro cents: its own, or the converted one for another currency (undefined if no rate yet). */
 export const eurosOf = (order: Order): number | undefined =>
   !order.currency || 'EUR' === order.currency ? order.price : order.euros;

@@ -24,6 +24,7 @@ import {
   readVintedConversation,
   readVintedInbox,
   readVintedJourney,
+  readVintedLabel,
   readVintedOrder,
   readVintedShipment,
   type Fact,
@@ -96,6 +97,7 @@ export const READERS: Reader[] = [
   },
   {site: 'vinted', page: /\/escrow_orders\/\d+\/shipment$/, body: 'json', facts: readVintedShipment},
   {site: 'vinted', page: /\/transactions\/\d+\/shipment\/journey_summary$/, body: 'json', facts: readVintedJourney},
+  {site: 'vinted', page: /\/shipments\/\d+\/label_url$/, body: 'json', facts: readVintedLabel},
   {site: 'vinted', page: /^www\.vinted\.fr\//, body: 'text', ads: readVintedAds},
 
   {site: 'leboncoin', page: /\/pages\/transactions$/, body: 'json', facts: readLeboncoinTransactions},

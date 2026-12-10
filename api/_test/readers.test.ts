@@ -63,6 +63,40 @@ describe('Vinted', () => {
     });
   });
 
+  it('ties a shipping label to its sale through the shipment, whichever page comes first', () => {
+    const label = 'https://labels.example.com/abc.pdf?X-Amz-Date=20251202T100000Z&X-Amz-Expires=604800';
+    const conversation = {
+      site: 'vinted' as const,
+      id: '900',
+      orderId: '123',
+      title: 'A desk lamp',
+      side: 'sale' as const,
+    };
+    const [shipment] = readCapture({
+      site: 'vinted',
+      url: 'https://core.vinted.fr/api/v2/escrow_orders/123/shipment',
+      body: {id: 4567, status: 230, sender_id: 1, carrier: {name: 'Mondial Relay'}},
+    });
+    const [labelFact] = readCapture({
+      site: 'vinted',
+      url: 'https://core.vinted.fr/api/v2/shipments/4567/label_url',
+      body: {label_url: label, code: 0},
+    });
+
+    expect(shipment).toMatchObject({orderId: '123', shipmentId: '4567'});
+    expect(labelFact).toEqual({site: 'vinted', shipmentId: '4567', labelUrl: label});
+    for (const facts of [
+      [conversation, shipment, labelFact],
+      [conversation, labelFact, shipment],
+    ]) {
+      const [order] = mergeFacts(facts);
+      expect(order).toMatchObject({key: 'vinted:900', labelUrl: label, carrier: 'Mondial Relay'});
+      expect(order).not.toHaveProperty('shipmentId');
+    }
+    // A label whose shipment was never read stays out: it names no order.
+    expect(mergeFacts([labelFact])).toEqual([]);
+  });
+
   it('reads nothing from a conversation that is no order', () => {
     expect(
       readCapture({site: 'vinted', url: 'https://api.vinted.fr/messaging/main/conversations/x', body: {}}),

@@ -114,7 +114,10 @@ export type Order = {
   adKeys?: string[];
   /** The pick-up point the parcel goes to (where a purchase waits for you). */
   point?: PickupPoint;
-  /** A sale's shipping label, to print or show at the drop-off point (Leboncoin's voucher). */
+  /**
+   * A sale's shipping label, to print or show at the drop-off point: Leboncoin's voucher, or Vinted's PDF (a link that
+   * works for 7 days, read again while the sale waits to be sent).
+   */
   labelUrl?: string;
 };
 
@@ -131,6 +134,8 @@ export type Fact = Partial<Omit<Order, 'key' | 'site' | 'timeline'>> & {
   id?: string;
   /** Vinted's order number: its order and shipment pages name it, not the conversation. */
   orderId?: string;
+  /** Vinted's shipment number: its label call names only that, and its shipment call ties it to the order number. */
+  shipmentId?: string;
   timeline?: Step[];
   /**
    * A name for an order this page lists without its items (a shop's order list): it stands in until a page that names
@@ -342,7 +347,21 @@ export const readVintedShipment = (url: URL, body: Json): Fact[] => {
       ? {name: body.pickup_point_name ?? undefined, address: body.pickup_point_address ?? undefined}
       : undefined;
 
-  return [{site: 'vinted', orderId, carrier: body.carrier.name, point}];
+  const shipmentId = 'number' === typeof body.id || 'string' === typeof body.id ? String(body.id) : undefined;
+
+  return [{site: 'vinted', orderId, shipmentId, carrier: body.carrier.name, point}];
+};
+
+/**
+ * Vinted's shipping label for a sale (`/shipments/<n>/label_url`, which its page loads when you open a sale to send): a
+ * link to the PDF that works for 7 days. It names only the shipment, which its shipment call ties to the order.
+ */
+export const readVintedLabel = (url: URL, body: Json): Fact[] => {
+  const shipmentId = url.pathname.match(/\/shipments\/(\d+)\/label_url$/)?.[1];
+  const labelUrl =
+    'string' === typeof body.label_url && body.label_url.startsWith('https://') ? body.label_url : undefined;
+
+  return shipmentId && labelUrl ? [{site: 'vinted', shipmentId, labelUrl}] : [];
 };
 
 /** French weekday abbreviations ("Mar. - Ven.", "Sam.") in English ("Tue–Fri", "Sat"). */
@@ -753,7 +772,7 @@ export const readEbayPurchases = (url: URL, body: unknown): Fact[] => {
 };
 
 /** Fields that only tie facts together, or merge their own way. */
-const LINKS = ['key', 'id', 'orderId', 'timeline', 'stage', 'conversation', 'untitled'];
+const LINKS = ['key', 'id', 'orderId', 'shipmentId', 'timeline', 'stage', 'conversation', 'untitled'];
 
 /**
  * A time as UTC ("2026-12-09T22:13:00.000Z"), whatever form a page gave it in ("+01:00", "Z", a day alone; one with no
@@ -814,6 +833,22 @@ export function listOrders(orders: Iterable<Order>): Order[] {
   return [...orders].filter(order => order.title).sort((one, other) => latest(other).localeCompare(latest(one)));
 }
 
+/** The Vinted shipment numbers some of these facts tie to their order number (the shipment calls). */
+export function shipmentTiesOf(facts: Fact[]): Map<string, string> {
+  const tied = new Map<string, string>();
+  for (const fact of facts) if (fact.shipmentId && fact.orderId) tied.set(fact.shipmentId, fact.orderId);
+
+  return tied;
+}
+
+/** Facts that name only a Vinted shipment (a label) given the order number it belongs to; untied ones stay as they are. */
+export const withShipmentOrders = (facts: Fact[], orderOf: Map<string, string>): Fact[] =>
+  facts.map(fact =>
+    fact.shipmentId && !fact.id && !fact.orderId && orderOf.has(fact.shipmentId)
+      ? {...fact, orderId: orderOf.get(fact.shipmentId)}
+      : fact,
+  );
+
 /** The Vinted order numbers some of these facts tie to their conversation. */
 export function tiesOf(facts: Fact[]): Map<string, string> {
   const tied = new Map<string, string>();
@@ -873,7 +908,8 @@ export function layFacts(
 }
 
 /** One order per key, from facts in the order they were saved: the merge the server runs, over an empty store. */
-export function mergeFacts(facts: Fact[]): Order[] {
+export function mergeFacts(saved: Fact[]): Order[] {
+  const facts = withShipmentOrders(saved, shipmentTiesOf(saved));
   const orders = new Map<string, Order>();
   layFacts(orders, planFacts(facts, tiesOf(facts)));
 

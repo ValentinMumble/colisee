@@ -3,7 +3,19 @@ import type {Order, PickupPoint, ScanSource, Stage} from '../api/_lib/orders.ts'
 import {clock, day, moment, moneyText, rounded} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away} from './marks.tsx';
-import {eurosOf, isFollowable, noteOf, rowId, signOf, sourceOf, stageLabel, STEPS, stepsOf, withWhom} from './order.ts';
+import {
+  eurosOf,
+  isFollowable,
+  labelOf,
+  noteOf,
+  rowId,
+  signOf,
+  sourceOf,
+  stageLabel,
+  STEPS,
+  stepsOf,
+  withWhom,
+} from './order.ts';
 import {outside, siteName, SITES} from './sites.ts';
 
 /** The site, in small capitals: colour is kept for the stage. */
@@ -136,6 +148,7 @@ type RowProps = {order: Order; open: boolean; flip?: Flip; actions: Actions};
  */
 const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: string}) => {
   const {onFollow, onUnmark, onIgnore} = actions;
+  const label = labelOf(order);
   // With scans, a site step that only says again the note under the title ("Expected 11 Dec to 15 Dec") goes, and so
   // does the newest step when it repeats that line.
   const scanned = 0 < (order.scans?.length ?? 0);
@@ -181,8 +194,8 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: s
       )}
       {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
       <p className="links">
-        {order.labelUrl && 'paid' === order.stage && (
-          <a href={order.labelUrl} {...outside}>
+        {label && (
+          <a href={label} {...outside}>
             Label
             <Away />
           </a>
