@@ -1,5 +1,6 @@
 import type {Order, ScanSource, Side, Site, Stage, Step} from '../api/_lib/orders.ts';
 import {day, rounded, weekday} from './format.ts';
+import {dayAfter} from './items.ts';
 import {SITES} from './sites.ts';
 
 /** What a tab lists: everything, or one side. */
@@ -186,20 +187,50 @@ export const ORDER_SORTS = [
 
 export type OrderSort = (typeof ORDER_SORTS)[number]['id'];
 
+/**
+ * The first day a parcel on its way should come, "2026-12-11": the carrier's planned day, else the site's "Expected 11
+ * Dec to 15 Dec". None for any other order.
+ */
+export const expectedDayOf = (order: Order): string | undefined => {
+  if ('shipped' !== order.stage) return undefined;
+  if (order.expected) return order.expected.day;
+  const step = [...order.timeline].reverse().find(entry => entry.detail?.startsWith('Expected '));
+
+  return step?.detail ? dayAfter(step.detail, step.at)?.slice(0, 10) : undefined;
+};
+
+/**
+ * Parcels on their way, soonest expected first (those with no expected day after them), in the places they hold in
+ * the list: the other orders stay where they are.
+ */
+const soonestFirst = (orders: Order[]): Order[] => {
+  const onTheWay = orders.filter(order => 'shipped' === order.stage);
+  const soonest = [...onTheWay].sort((one, other) => {
+    const [first, second] = [expectedDayOf(one), expectedDayOf(other)];
+    if (first && second) return first.localeCompare(second);
+
+    return first ? -1 : second ? 1 : 0;
+  });
+  let next = 0;
+
+  return orders.map(order => ('shipped' === order.stage ? soonest[next++] : order));
+};
+
 /** Sorting by status: what needs you first (to send), then parcels on their way, then the rest; not opened last. */
 const BY_STATUS: Stage[] = ['paid', 'ongoing', 'shipped', 'pickup', 'delivered', 'done', 'cancelled'];
 
 /**
  * The list in the chosen order, within each section: newest first (by the day it was placed; with no day, last), by
- * price in euros, or by status (newest first within one status).
+ * price in euros, or by status (newest first within one status). Newest and status put parcels on their way soonest
+ * expected first.
  */
 export const sorted = (orders: Order[], sort: OrderSort): Order[] => {
   const newest = [...orders].sort((one, other) => (other.createdAt ?? '').localeCompare(one.createdAt ?? ''));
-  if ('newest' === sort) return newest;
+  if ('newest' === sort) return soonestFirst(newest);
   if ('status' === sort) {
     const rank = (order: Order) => (order.stage ? BY_STATUS.indexOf(order.stage) : BY_STATUS.length);
 
-    return newest.sort((one, other) => rank(one) - rank(other));
+    return soonestFirst(newest.sort((one, other) => rank(one) - rank(other)));
   }
   const value = (order: Order) => eurosOf(order) ?? order.price ?? 0;
 

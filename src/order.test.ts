@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {expectedOf, labelOf} from './order.ts';
+import {expectedDayOf, expectedOf, labelOf, sorted} from './order.ts';
 
 const sale = (labelUrl: string, stage: Order['stage'] = 'paid'): Order => ({
   key: 'vinted:900',
@@ -41,5 +41,41 @@ describe('expectedOf', () => {
   it('says nothing once the day has passed or the parcel has come', () => {
     expect(expectedOf(parcel('shipped', {day: '2026-12-12'}), '2026-12-13')).toBeUndefined();
     expect(expectedOf(parcel('delivered', {day: '2026-12-12'}), '2026-12-11')).toBeUndefined();
+  });
+});
+
+describe('sorted', () => {
+  const made = (key: string, stage: Order['stage'], createdAt: string, rest: Partial<Order> = {}) =>
+    ({key, site: 'vinted', title: key, stage, createdAt, timeline: [], ...rest}) as Order;
+  const expected = (from: string, at = '2026-12-08T10:00:00Z') => ({
+    timeline: [{at, label: 'On its way', detail: `Expected ${from} to 20 Dec`}],
+  });
+  const orders = [
+    made('sent', 'paid', '2026-12-09T10:00:00Z'),
+    made('later', 'shipped', '2026-12-08T10:00:00Z', expected('16 Dec')),
+    made('no day', 'shipped', '2026-12-07T10:00:00Z'),
+    made('planned', 'shipped', '2026-12-06T10:00:00Z', {expected: {day: '2026-12-12'}}),
+    made('sooner', 'shipped', '2026-12-05T10:00:00Z', expected('14 Dec')),
+    made('done', 'done', '2026-12-04T10:00:00Z'),
+  ];
+
+  it("reads a parcel's first expected day, from its carrier's plan or the site's note", () => {
+    expect(expectedDayOf(orders[1])).toBe('2026-12-16');
+    expect(expectedDayOf(orders[3])).toBe('2026-12-12');
+    expect(
+      expectedDayOf(made('late', 'shipped', '2026-12-28T10:00:00Z', expected('2 Jan', '2026-12-28T10:00:00Z'))),
+    ).toBe('2027-01-02');
+    expect(expectedDayOf(orders[5])).toBeUndefined();
+  });
+
+  it('puts parcels on their way soonest expected first, the others where newest puts them', () => {
+    expect(sorted(orders, 'newest').map(order => order.key)).toEqual([
+      'sent',
+      'planned',
+      'sooner',
+      'later',
+      'no day',
+      'done',
+    ]);
   });
 });
