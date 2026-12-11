@@ -433,6 +433,8 @@ const VINTED_JOURNEY: Record<string, {label: string; stage?: Stage}> = {
   shipped: {label: 'Handed to the carrier', stage: 'shipped'},
   in_transit: {label: 'In transit', stage: 'shipped'},
   out_for_delivery: {label: 'Out for delivery', stage: 'shipped'},
+  // "Ton colis est en cours de livraison": on its way to you or your pick-up point, not there yet.
+  in_delivery: {label: 'Out for delivery', stage: 'shipped'},
   delivered: {label: 'Delivered', stage: 'delivered'},
 };
 
@@ -440,7 +442,8 @@ const vintedJourneyOf = (status: string): {label: string; stage?: Stage} => {
   const known = VINTED_JOURNEY[status];
   if (known) return known;
   if (/pick.?up|relay|point|locker|available/.test(status)) return {label: 'At the pick-up point', stage: 'pickup'};
-  if (/deliver|collected|received/.test(status)) return {label: 'Delivered', stage: 'delivered'};
+  // Delivered as a word of its own ("delivered_to_buyer"), never "in_delivery" or "delivery_failed".
+  if (/(^|_)delivered($|_)|collected|received/.test(status)) return {label: 'Delivered', stage: 'delivered'};
   if (/return/.test(status)) return {label: spelledOut(status)};
   if (/transit|ship|sent|sorting|hub/.test(status)) return {label: spelledOut(status), stage: 'shipped'};
 

@@ -104,6 +104,37 @@ describe('Vinted', () => {
   });
 });
 
+describe('Vinted tracking window', () => {
+  it('reads a parcel on its way to you as on its way, not delivered', () => {
+    const [fact] = readCapture({
+      site: 'vinted',
+      url: 'https://www.vinted.fr/api/v2/transactions/1000000001/shipment/journey_summary',
+      body: {
+        journey_summary: {
+          status: 'in_delivery',
+          details: [
+            {
+              timestamp: '2026-12-11T05:55:13+01:00',
+              message: 'Ton colis est en cours de livraison',
+              status: 'in_delivery',
+            },
+            {
+              timestamp: '2026-12-11T01:07:39+01:00',
+              message: 'Ton colis vient d’arriver au centre de tri',
+              status: 'in_depot',
+            },
+            {timestamp: '2026-12-12T09:00:00+01:00', message: 'Problème de livraison', status: 'delivery_failed'},
+          ],
+        },
+      },
+    });
+
+    expect(fact.stage).toBe('shipped');
+    expect(fact.timeline?.map(step => step.label)).not.toContain('Delivered');
+    expect(fact.timeline?.[0]).toEqual({at: '2026-12-11T04:55:13.000Z', label: 'Out for delivery'});
+  });
+});
+
 describe('Leboncoin', () => {
   const transaction = (seller: boolean) =>
     readCapture({
