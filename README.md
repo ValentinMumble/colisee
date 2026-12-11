@@ -160,9 +160,11 @@ the shop's name and followed by its specs, bought before, Vinted's "Lot 2 articl
 out; an order of several items stands as each of them, each resold once and costing its own price where the shop gives
 one (Origin Hobbies and other WooCommerce shops, AliExpress, Decathlon, Fnac), else the whole order's; what each made
 or lost, fees and postage left out; a tap opens the sale), To check (first while it has pairs, with a yellow "n to check" tag under the title bar's totals:
-pairs Colisée is unsure of: two shared words or more, a spelling aside, making most of the shorter title or with the
-same model code ("TX16S MKII" and "TX16S Mark 2"), or three with the same model mark in a shop's long title ("M6D"),
-never two different model numbers, nor an item sold for under a fifth of its price in an order of several; "Same
+pairs Colisée is unsure of: two shared words or more, a spelling or a plural aside, making most of the shorter title
+(the shop it was bought from counts, as "Decathlon" in the ad), or with the same model code ("TX16S MKII" and "TX16S
+Mark 2"), or three with the same model mark or set number in a shop's long title ("M6D", "9496"), never two different
+model numbers (sizes like 700x28 are none), nor an item sold for under a fifth of its price in an order of several;
+when you say an order of several is the same, the item sharing the most words is the one resold; "Same
 item" counts one in Resales, "Not the same" never pairs those two again; Redis `colisee:pairs`, POST `/api/orders`
 `{key, pair, same}`), and the average and biggest sale and purchase. Ignored and
 cancelled orders count nowhere.

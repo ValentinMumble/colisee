@@ -69,8 +69,25 @@ const BUNDLE = /^lot (de )?\d+ articles?$/i;
 /** Colisée's own note on an order of several items ("Pneu + 2 more"): no part of the item's name. */
 const itemName = (title: string) => title.replace(/\s+\+\s+\d+ more$/, '');
 
-/** Short words that a number follows without naming a model ("lot de 20"). */
-const NOT_MODELS = new Set(['a', 'au', 'de', 'des', 'du', 'en', 'et', 'la', 'le', 'les', 'of', 'the', 'to', 'un', 'x']);
+/** Short words that a number follows without naming a model ("lot de 20", "Star Wars TM - 9496"). */
+const NOT_MODELS = new Set([
+  'a',
+  'au',
+  'de',
+  'des',
+  'du',
+  'en',
+  'et',
+  'la',
+  'le',
+  'les',
+  'of',
+  'the',
+  'tm',
+  'to',
+  'un',
+  'x',
+]);
 
 /** A title's words with a model code written apart put together ("Bf 109", "XT-1100": "bf109", "xt1100"). */
 const joinedWordsOf = (title: string): ReadonlySet<string> =>
@@ -140,9 +157,13 @@ const nearlySpelled = (one: string, other: string): boolean => {
   return previous[other.length] <= 2;
 };
 
-/** One word in two spellings ("Adaptive" and "Adaptative", "Carbon" and "Carbone"): long ones, the same start. */
+/** One word in two spellings ("Adaptive" and "Adaptative", "Carbon" and "Carbone"): long ones, the same start. Or a
+ * word and its plural ("pneu" and "pneus", "chapeau" and "chapeaux"). */
 const alike = (one: string, other: string) =>
   one === other ||
+  (3 <= Math.min(one.length, other.length) &&
+    /^[a-z]+$/.test(one + other) &&
+    [one + 's', one + 'x'].concat(other + 's', other + 'x').some(plural => plural === one || plural === other)) ||
   (6 <= Math.min(one.length, other.length) &&
     /^[a-z]+$/.test(one + other) &&
     one.slice(0, 3) === other.slice(0, 3) &&
@@ -176,32 +197,38 @@ const FILLERS = new Set(
 const namingWordsOf = (title: string) =>
   [...wordsOf(itemName(title))].filter(word => 2 <= word.length && !FILLERS.has(word) && !/^\d+$/.test(word));
 
-/** A title's model marks: letters with digits (r1, m8100, tx16s) and numbers of three digits or more (a set: 75094). */
+/**
+ * A title's model marks: letters then digits (r1, m8100, tx16s, m6d) and numbers of three digits or more (a set:
+ * 75094). Sizes and units start with their digits (700x28, 500w): no model.
+ */
 const marksOf = (title: string) =>
-  [...joinedWordsOf(title)].filter(word => /\d/.test(word) && (/[a-z]/.test(word) || 3 <= word.length));
+  [...joinedWordsOf(title)].filter(word => /^[a-z]+\d/.test(word) || /^\d{3,}$/.test(word));
 
 /**
- * A purchase that may be the sale's item, for you to say: two of the sale's naming words or more, a spelling aside,
- * among the purchase's first words, and at least 60% of the shorter title's ("Casquette Marque" and "Gapette casquette
- * cycling cap Marque"), or the same model code (tx16s). Or three words and the same model mark (m6d), however long the
- * purchase's title. Never when both name models and no model is the same (set 75094 and set 75387, pedals M8100 and
- * M520). How sure, from 0 to 1, or 0 when not at all.
+ * A purchase that may be the sale's item, for you to say: two of the sale's naming words or more, a spelling or a
+ * plural aside, among the purchase's first words, and at least 60% of the shorter title's ("Casquette Marque" and
+ * "Gapette casquette cycling cap Marque"); the shop the purchase came from counts as one of its words ("Kettlebell
+ * Decathlon 16 kg" bought at Decathlon). Or two words and the same model code (tx16s), or three and the same model
+ * mark (m6d, set 9496), however long the purchase's title. Never when both name models and no model is the same (set
+ * 75094 and set 75387, pedals M8100 and M520). How sure: the words shared, then their share of the shorter title, or 0
+ * when not at all.
  */
 const mayResell = (sale: Order, purchase: Order): number => {
   const words = namingWordsOf(sale.title);
   const opening = namingWordsOf(purchase.title).slice(0, words.length + 3);
-  const shared = words.filter(word => opening.some(other => alike(word, other))).length;
+  const named = words.filter(word => opening.some(other => alike(word, other))).length;
+  const shop = wordsOf(purchase.shop ?? purchase.site);
+  const shared = named + words.filter(word => shop.has(word) && !opening.some(other => alike(word, other))).length;
   const share = shared / Math.max(1, Math.min(words.length, opening.length));
   // Or the same model code (tx16s): one item named two ways ("MKII", "Mark 2 ... MK ii"), or in two languages.
   const sameCode = [...codesOf(sale.title)].some(code => codesOf(purchase.title).has(code));
+  // Or the same model mark with no code's shape (m6d, 9496): the shop's long title says far more than the resale's.
   const [sold, bought] = [marksOf(sale.title), marksOf(purchase.title)];
-  // Or a model mark with no code's shape (m6d): the shop's long title says far more than the resale's.
-  const lettered = (marks: string[]) => marks.filter(mark => /^[a-z]/.test(mark));
-  const sameMark = lettered(sold).some(mark => lettered(bought).includes(mark));
-  if (!((2 <= shared && (0.6 <= share || sameCode)) || (3 <= shared && sameMark))) return 0;
-  if (0 < sold.length && 0 < bought.length && !sold.some(mark => bought.includes(mark))) return 0;
+  const sameMark = sold.some(mark => bought.includes(mark));
+  if (!((2 <= shared && 0.6 <= share) || (2 <= named && sameCode) || (3 <= named && sameMark))) return 0;
+  if (0 < sold.length && 0 < bought.length && !sameMark) return 0;
 
-  return share;
+  return shared + share;
 };
 
 /**

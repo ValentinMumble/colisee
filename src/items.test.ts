@@ -158,6 +158,38 @@ describe('flipsOf', () => {
     expect(flipsOf([{...charger, title: charger.title.replace('M6D', 'M8D')}, resold], euros).size).toBe(0);
   });
 
+  it('offers plurals, the shop it came from, and a set number, but no size, as naming the item', () => {
+    const tyre = {...bought, site: 'alltricks', title: 'Pneu Route Marque Modèle Road 700c Noir'} as Order;
+    const tyres = {...sold, title: 'Paire de pneus Marque Modèle Road 700x28'};
+    expect(flipsOf([tyre, tyres], euros).get(sold.key)).toMatchObject({purchase: tyre, sure: false});
+
+    const kettlebell = {...bought, site: 'decathlon', title: 'Kettlebell en fonte et base caoutchouc 16 kg'} as Order;
+    const resold = {...sold, title: 'Kettlebell Decathlon Marque 16 kg'};
+    expect(flipsOf([kettlebell, resold], euros).get(sold.key)).toMatchObject({purchase: kettlebell, sure: false});
+    expect(flipsOf([{...kettlebell, site: 'amazon'} as Order, resold], euros).size).toBe(0);
+
+    const set = {...bought, title: 'Lego Star Wars TM - 9496 - Jeu de Construction'};
+    const skiff = {...sold, title: 'LEGO Star Wars 9496 Desert Skiff (2012, Le Retour du Jedi)'};
+    expect(flipsOf([set, skiff], euros).get(sold.key)).toMatchObject({purchase: set, sure: false});
+    expect(flipsOf([{...set, title: set.title.replace('9496', '9495')}, skiff], euros).size).toBe(0);
+  });
+
+  it('takes the item that shares the most words when you said an order of several is the same', () => {
+    const order = {
+      ...several(true),
+      items: [
+        {name: 'Marque TX16S folding handle', price: 1200},
+        {name: 'Marque TX16S Mark 2 Radio Transmitter (MK ii) - AG01 Hall', price: 40000},
+      ],
+    };
+    const sale = {
+      ...radio,
+      title: 'Marque TX16S MKII 4-en-1 Gimbals AG01 Hall CNC + valise + poignée',
+      pairs: {'shop:1': true},
+    };
+    expect(flipsOf([order, sale], euros).get(sale.key)).toMatchObject({item: {price: 40000}, sure: true});
+  });
+
   it('is never unsure of two different models', () => {
     const pedals = {...bought, title: 'Pédales Marque SPD PD-M520'};
     expect(flipsOf([pedals, {...sold, title: 'Pédales automatiques Marque SPD Deore PD-M8100'}], euros).size).toBe(0);
