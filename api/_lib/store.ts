@@ -168,9 +168,14 @@ export async function readOrders(): Promise<Order[]> {
     const [sale, purchase] = field.split(' ');
     if (sale && purchase) pairs.set(sale, {...pairs.get(sale), [purchase]: 'same' === answer});
   }
+  // What you said of an order: ignored, or which purchases a sale resells. Also on the sales you marked sold in person.
+  const answeredOn = (order: Order): Order => {
+    const marked = ignored?.[order.key] ? {...order, ignored: true} : order;
+
+    return pairs.has(order.key) ? {...marked, pairs: pairs.get(order.key)} : marked;
+  };
   const orders = Object.values(stored ?? {}).map(saved => {
-    const marked = ignored?.[saved.key] ? {...saved, ignored: true} : saved;
-    const kept = pairs.has(saved.key) ? {...marked, pairs: pairs.get(saved.key)} : marked;
+    const kept = answeredOn(saved);
     const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
     const order = withTrackLink(
       'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept,
@@ -183,7 +188,7 @@ export async function readOrders(): Promise<Order[]> {
     return conversation ? {...order, conversationUrl: `https://www.leboncoin.fr/messages/id/${conversation}`} : order;
   });
 
-  return listOrders([...orders.map(settledToday), ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
+  return listOrders([...orders.map(settledToday), ...salesInPerson(ads ?? {}, marks ?? {}, orders).map(answeredOn)]);
 }
 
 /** What a sale or purchase made in person is: added by hand, as there is no page to read it from. */
