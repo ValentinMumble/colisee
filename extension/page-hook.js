@@ -767,6 +767,8 @@
         false,
       );
     }
+    // Lets a tab the extension opened for this read close.
+    post({kind: 'sweep-done'});
   };
 
   /** Asks Colisée (through relay.js) for this site's open orders a few seconds in, once the page's own calls went out. */

@@ -68,9 +68,10 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   shipment, tracking, and the label of a sale to send; Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
   their pages also reads your ads (at most every 5 minutes): Vinted's profile page, Leboncoin's "Mes annonces" call
   (kept from the last visit to that page).
-  In Chrome and Safari it also does so every 30 minutes with no page open, sending the headers those sites' pages last
-  sent (kept in the extension's storage); the sites may refuse such calls, and the popup's log then says so. Leboncoin
-  answers them; Vinted refuses them (403), so its open orders update when you open one of its pages.
+  In Chrome and Safari it also does so with no page open. For Leboncoin, every 30 minutes, it sends the calls itself
+  with the headers its pages last sent (kept in the extension's storage; refusals go to the popup's log). Vinted refuses
+  calls that do not come from its pages, so while it has open orders not read for an hour (by either browser), the
+  extension opens its inbox in a background tab, lets the page read them, and closes it when done (3 minutes at most).
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, Orange Connex). Where the site and the carrier tell the same moment, the
@@ -93,9 +94,9 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 ## Orders
 
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
-(IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list, with All, Sales, Purchases and Ads in the dock (the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
+(IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, an empty one folded into a narrow strip; finished stays a list under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
-for a purchase); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
+for a purchase; a green ↑ or a white ↓ on the photo's corner says which too); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when each was
 last read; the two sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
 history, a scan both give at the same minute shows once, and a run of the same scan at one depot shows once; each step
@@ -110,12 +111,14 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
 
 - In red, an item sold on one site whose ad is still up on the other (with a link to take it down), and a site whose
   order page Colisée could not read (the site changed it: a reader to update). A site with open orders not read for
-  12 hours says so too.
+  12 hours says so too, and to open one of its pages in Chrome or Safari on the Mac.
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
 - Search (title, person, carrier or tracking number), and the sites menu says when each site was last read. On a
   phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a
-  tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it.
+  tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it. An open page loads
+  its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15
+  seconds: Redis `colisee:changed-at`).
 
 A tap on the totals in the title bar opens **Stats** (`/stats`): the balance (sold, bought, the difference), each
 year's sales and purchases as bars, each site's, your resales (things you bought and sold again: same item by title,

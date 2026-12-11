@@ -31,7 +31,7 @@ export const ProblemNotice = ({problem, what}: {problem: Problem | null; what: '
   );
 };
 
-/** A site with open orders not read for this long gets a word: the Mac (Chrome) may be off. */
+/** A site with open orders not read for this long gets a word: the Mac may be off, or none of its pages opened. */
 const STALE = 12 * 3600 * 1000;
 
 /**
@@ -59,7 +59,8 @@ export const SiteNotices = memo(function SiteNotices({orders, status}: {orders: 
 
         return (
           <p key={`stale-${site}`} className="notice">
-            {SITES[site].name} was last read {ago(at)}. Open Chrome on your Mac to bring its orders up to date.
+            {SITES[site].name} was last read {ago(at)}. Open a {SITES[site].name} page in Chrome or Safari on your Mac
+            to bring its orders up to date.
           </p>
         );
       })}

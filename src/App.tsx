@@ -4,6 +4,7 @@ import {forget} from './cache.ts';
 import {Orders} from './Orders.tsx';
 import {captureOwnerKey, ownerKey, setOwnerKey} from './owner.ts';
 import {PullToRefresh} from './PullToRefresh.tsx';
+import {useRefreshWhenChanged} from './changes.ts';
 import {useRefreshWhenBack} from './refresh.ts';
 import {pathOf, routeOf, type Route, type Tab} from './route.ts';
 import {Stats} from './Stats.tsx';
@@ -171,6 +172,7 @@ export function App() {
   const {tab} = route;
   const index = TABS.findIndex(entry => entry.id === tab);
   useRefreshWhenBack();
+  useRefreshWhenChanged();
 
   useEffect(() => {
     const back = () => setRoute(routeOf(window.location.pathname));
@@ -263,6 +265,15 @@ export function App() {
             <span>{entry.label}</span>
           </button>
         ))}
+        {/* On a wide screen, Stats is a tab too, last; on a phone the totals open it. */}
+        <button
+          type="button"
+          className="dock-tab wide-only"
+          aria-current={'stats' === tab ? 'page' : undefined}
+          onClick={() => choose('stats')}
+        >
+          <span>Stats</span>
+        </button>
       </nav>
     </div>
   );

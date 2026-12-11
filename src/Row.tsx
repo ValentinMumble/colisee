@@ -270,6 +270,16 @@ export const Row = memo(function Row({order, open, flip, actions}: RowProps) {
           ) : (
             <span className="no-photo" />
           )}
+          {/* Which way the money went, as the title bar counts them: up for a sale, down for a purchase. */}
+          {order.side && (
+            <span
+              className={`side-mark ${order.side}`}
+              role="img"
+              aria-label={'sale' === order.side ? 'Sale' : 'Purchase'}
+            >
+              {'sale' === order.side ? '↑' : '↓'}
+            </span>
+          )}
           <span className={`badge ${order.site}`} aria-hidden="true">
             {order.shop ? order.shop.charAt(0).toUpperCase() : SITES[order.site].initial}
           </span>

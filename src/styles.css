@@ -333,9 +333,18 @@ code {
 
 /* Wide screens: the tabs sit in the top bar, on the right, as poster type: bold words in a row, no glass or icons,
    the chosen one reversed out of white (from 1000px: four tabs, the name and the totals need the room). */
+/* Stats is a tab of its own on a wide screen only. */
+.dock-tab.wide-only {
+  display: none;
+}
+
 @media (min-width: 1000px) {
   .topbar {
-    padding-right: calc(420px + 2 * max(20px, env(safe-area-inset-right)));
+    padding-right: calc(500px + 2 * max(20px, env(safe-area-inset-right)));
+  }
+
+  .dock-tab.wide-only {
+    display: flex;
   }
 
   .dock {

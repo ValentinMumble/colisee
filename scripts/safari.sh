@@ -33,10 +33,16 @@ ditto "$built" "$app"
 pluginkit -r "$built/Contents/PlugIns/Colisee Extension.appex" 2>/dev/null || true
 "$lsregister" -u "$built"
 rm -rf "$built"
+# Both copies have the same id, so taking the build folder's away also takes the installed one's place in Safari's
+# list: it is put back from /Applications.
+"$lsregister" -f "$app"
+pluginkit -a "$app/Contents/PlugIns/Colisee Extension.appex"
 if [ "$first" = yes ]; then
   # Opened once, the app hands the extension to Safari and offers to open its settings to turn it on.
   open "$app"
-else
-  "$lsregister" -f "$app"
+fi
+if ! pluginkit -m -i dev.vumble.colisee.Extension | grep -q .; then
+  echo "Safari does not list the extension: open /Applications/Colisee.app once."
+  exit 1
 fi
 echo "Colisée $version is in Safari: Settings, Extensions."

@@ -42,23 +42,23 @@
   --tone: var(--to-send);
 }
 
-.order[data-stage='ongoing'] {
+:is(.order, .column)[data-stage='ongoing'] {
   --tone: var(--ink);
 }
 
-.order[data-stage='paid'] {
+:is(.order, .column)[data-stage='paid'] {
   --tone: var(--to-send);
 }
 
-.order[data-stage='shipped'] {
+:is(.order, .column)[data-stage='shipped'] {
   --tone: var(--on-its-way);
 }
 
-.order[data-stage='pickup'] {
+:is(.order, .column)[data-stage='pickup'] {
   --tone: var(--pickup);
 }
 
-.order[data-stage='delivered'] {
+:is(.order, .column)[data-stage='delivered'] {
   --tone: var(--delivered);
 }
 
@@ -66,7 +66,7 @@
   --tone: var(--cancelled);
 }
 
-.order[data-stage='none'] {
+:is(.order, .column)[data-stage='none'] {
   --tone: var(--unread);
 }
 
@@ -471,6 +471,104 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* On a wide screen the open orders are a board across the whole window, at least as tall as it: one lane per stage
+   as a parcel goes, each a short list under a rule in its stage's colour, its rows a little smaller (the title on two
+   lines, the price under it). Finished stays a list under it, at the list's width. */
+.page:has(> .board) {
+  max-width: none;
+}
+
+.page:has(> .board) > .section.compact {
+  max-width: 1080px;
+  margin-inline: auto;
+}
+
+.board {
+  --photo: 48px;
+  --row-x: 12px;
+  --folded: 44px;
+}
+
+.board .columns {
+  display: grid;
+  gap: 20px;
+  min-height: calc(100dvh - 240px);
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.board .column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.board h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.board .column .orders {
+  flex: 1;
+  border-top-color: var(--tone);
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+/* An empty column, folded into a narrow strip: its rule on top, then its name and its 0 down it, in grey. */
+.board .column.folded {
+  position: relative;
+}
+
+.board .column.folded h3 {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: translateX(-50%);
+}
+
+.board .column.folded .orders {
+  margin-top: 30px;
+}
+
+.board .order[open] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.board .order summary {
+  gap: 12px;
+  align-items: start;
+}
+
+.board .order .head {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board .order .title {
+  display: -webkit-box;
+  font-size: 15px;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.board .order .price {
+  align-items: flex-start;
+  font-size: 19px;
+}
+
 /* The end of a long section's drawn rows: the next ones load as it comes near. */
 .section .end {
   height: 1px;
@@ -653,6 +751,31 @@
   right: -5px;
   bottom: -5px;
   box-shadow: 0 0 0 2px var(--page);
+}
+
+/* Which way the money went, on the photo's other corner: a green square with an up arrow for a sale, a white one with
+   a down arrow for a purchase (square, where the site's mark is a disc). */
+.order .side-mark {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--page);
+  box-shadow: 0 0 0 2px var(--page);
+}
+
+.order .side-mark.sale {
+  background: var(--money-in);
+}
+
+.order .side-mark.purchase {
+  background: var(--ink);
 }
 
 /* An item on two sites: the first site's disc just left of the other, in the order the row names them. */

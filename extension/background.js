@@ -236,14 +236,14 @@ const queue = async task => {
 const SWEEP_EVERY = 15 * 60 * 1000;
 
 /** The site's open orders, by their ids there, from `npm run dev` or else the live site with your key. */
-const openOrders = async site => {
+const askOpen = async site => {
   const ask = async (url, key) => {
     try {
       const headers = key ? {authorization: `Bearer ${key}`} : {};
       const response = await fetch(`${url}?open=${site}`, {cache: 'no-store', headers});
       const answer = response.ok ? await response.json() : null;
 
-      return Array.isArray(answer?.ids) ? answer.ids : null;
+      return Array.isArray(answer?.ids) ? answer : null;
     } catch {
       return null;
     }
@@ -254,6 +254,9 @@ const openOrders = async site => {
 
   return ownerKey ? ask(LIVE_URL, ownerKey) : null;
 };
+
+/** A site's open order ids, from Colisée, or null when it does not answer. */
+const openOrders = async site => (await askOpen(site))?.ids ?? null;
 
 /** The servers each site's pages load your orders from, and whose headers a page hands over. */
 const READ_HOSTS = {vinted: ['api.vinted.fr', 'core.vinted.fr'], leboncoin: ['api.leboncoin.fr']};
@@ -448,7 +451,57 @@ const readInBackground = async site => {
   }
 };
 
-/** Every 30 minutes while the browser runs: Vinted, then Leboncoin. */
+/**
+ * Vinted refuses calls that do not come from its own pages. So while it has open orders and none of its orders was read
+ * for an hour (in this browser or another: Colisée says when), a Vinted page opens in a background tab, reads them as
+ * any of its pages does (page-hook.js's sweep), and closes when that is done, or after 3 minutes at most.
+ */
+const VINTED_TAB_EVERY = 60 * 60 * 1000;
+const VINTED_PAGE = 'https://www.vinted.fr/inbox';
+/** The tab opened for that (its id, in this browser's session), and the alarm that closes it if its read never ends. */
+const OPENED_TAB = 'openedVintedTab';
+const CLOSE_ALARM = 'close-vinted-tab';
+
+const closeVintedTab = async () => {
+  const {[OPENED_TAB]: opened} = await chrome.storage.session.get(OPENED_TAB);
+  if (undefined === opened) return;
+  await chrome.storage.session.remove(OPENED_TAB);
+  await chrome.alarms.clear(CLOSE_ALARM);
+  await chrome.tabs.remove(opened).catch(() => {});
+};
+
+const isOpenedTab = async tabId => {
+  const {[OPENED_TAB]: opened} = await chrome.storage.session.get(OPENED_TAB);
+
+  return undefined !== tabId && opened === tabId;
+};
+
+const openVintedTab = async () => {
+  const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
+  if (!recording || Date.now() - (sweptAt.vinted ?? 0) < SWEEP_EVERY) return;
+  if ((await chrome.storage.session.get(OPENED_TAB))[OPENED_TAB] !== undefined) return;
+  const open = await askOpen('vinted');
+  if (!open?.ids.length) return;
+  const readAt = Date.parse(open.readAt ?? '') || (sweptAt.vinted ?? 0);
+  if (Date.now() - readAt < VINTED_TAB_EVERY) return;
+  try {
+    const tab = await chrome.tabs.create({url: VINTED_PAGE, active: false});
+    await chrome.storage.session.set({[OPENED_TAB]: tab.id});
+    await chrome.alarms.create(CLOSE_ALARM, {delayInMinutes: 3});
+  } catch (error) {
+    // No browser window open: the next alarm tries again.
+    console.warn('Colisée could not open a Vinted tab', error);
+  }
+};
+
+chrome.alarms?.onAlarm.addListener(alarm => {
+  if (CLOSE_ALARM === alarm.name) void closeVintedTab();
+});
+chrome.tabs.onRemoved.addListener(async tabId => {
+  if (await isOpenedTab(tabId)) await chrome.storage.session.remove(OPENED_TAB);
+});
+
+/** Every 30 minutes while the browser runs: Vinted (in a tab of its own, see above), then Leboncoin. */
 const READ_ALARM = 'read-open-orders';
 const keepReading = async () => {
   if (!chrome.alarms) return;
@@ -457,7 +510,7 @@ const keepReading = async () => {
 };
 chrome.alarms?.onAlarm.addListener(async alarm => {
   if (READ_ALARM !== alarm.name) return;
-  await readInBackground('vinted');
+  await openVintedTab();
   await readInBackground('leboncoin');
 });
 void keepReading();
@@ -487,9 +540,24 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if ('sweep' !== message?.type || !sender.tab?.url) return false;
   const site = siteOf(sender.tab.url);
   if ('vinted' !== site && 'leboncoin' !== site) return false;
-  void (async () => reply({ids: await takeTurn(site)}))();
+  void (async () => {
+    const ids = await takeTurn(site);
+    reply({ids});
+    // The tab opened to read Vinted, with nothing to read after all: closed once its own page calls went out.
+    if (!ids && (await isOpenedTab(sender.tab.id))) setTimeout(() => void closeVintedTab(), 5000);
+  })();
 
   return true;
+});
+
+/** A page's sweep ended: the tab opened for it closes. */
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if ('sweep-done' !== message?.type) return false;
+  void (async () => {
+    if (await isOpenedTab(sender.tab?.id)) await closeVintedTab();
+  })();
+
+  return false;
 });
 
 chrome.runtime.onMessage.addListener((message, sender) => {

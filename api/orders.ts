@@ -1,11 +1,24 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {isOwner} from './_lib/owner.js';
-import {addByHand, answerPair, ignoreOrder, readOrders, readStatus, removeByHand, type ByHand} from './_lib/store.js';
+import {
+  addByHand,
+  answerPair,
+  changedAt,
+  ignoreOrder,
+  readOrders,
+  readStatus,
+  removeByHand,
+  type ByHand,
+} from './_lib/store.js';
 
-/** GET /api/orders: the owner's orders, most recent first, with when each site was last read. */
+/**
+ * GET /api/orders: the owner's orders, most recent first, with when each site was last read. With `?changed`, only when
+ * the extension last saved something, for an open page to tell whether to load them again.
+ */
 export function GET(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
+    if (new URL(request.url).searchParams.has('changed')) return json({changedAt: await changedAt()});
 
     const [orders, status] = await Promise.all([readOrders(), readStatus()]);
 

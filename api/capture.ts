@@ -2,7 +2,7 @@ import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
-import {noteRead, openOrderIds, saveAds, saveFacts, saveScans} from './_lib/store.js';
+import {noteChanged, noteRead, openOrderIds, readStatus, saveAds, saveFacts, saveScans} from './_lib/store.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -33,7 +33,7 @@ export function OPTIONS(request: Request) {
 /** GET /api/capture: the extension's popup asks whether Colisée answers. */
 /**
  * Answers the extension: that Colisée runs, or (`?open=vinted`, `?open=leboncoin`, owner only) which of that site's
- * orders are still under way, for it to read again.
+ * orders are still under way, for it to read again, and when its orders were last read (by any browser).
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -45,7 +45,9 @@ export async function GET(request: Request) {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
       if ('vinted' !== site && 'leboncoin' !== site) throw new HttpError(400, 'Expected vinted or leboncoin');
 
-      return json({ids: await openOrderIds(site)});
+      const [ids, status] = await Promise.all([openOrderIds(site), readStatus()]);
+
+      return json({ids, readAt: status.readAt[site] ?? null});
     }),
   );
 }
@@ -55,7 +57,11 @@ export async function GET(request: Request) {
  * it). Colisée reads its orders out of it and lays them over the stored ones; the page itself is not kept.
  */
 export async function POST(request: Request) {
-  return allowExtension(request, await read(request));
+  const answer = await read(request);
+  // Something read: the app's open pages load their lists again (GET /api/orders?changed).
+  if (answer.ok && 0 < Number(((await answer.clone().json()) as {read?: number}).read ?? 0)) await noteChanged();
+
+  return allowExtension(request, answer);
 }
 
 const read = (request: Request) =>

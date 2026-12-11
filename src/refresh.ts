@@ -24,6 +24,9 @@ export const markLoaded = () => {
   loadedAt = Date.now();
 };
 
+/** When the tab shown last had its list from the server. */
+export const lastLoaded = () => loadedAt;
+
 /**
  * Loads the lists shown again, once at a time. Except on a quiet return, the page carries `is-refreshing` meanwhile,
  * which runs the bar under the title.

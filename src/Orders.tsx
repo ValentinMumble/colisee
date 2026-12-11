@@ -13,6 +13,7 @@ import {
   type Answer,
   type Problem,
 } from './api.ts';
+import {Board, useWide} from './Board.tsx';
 import {cached, keep} from './cache.ts';
 import {duesOf, flipsOf, matches} from './items.ts';
 import {ProblemNotice, SiteNotices, StillOnSale, ToDo} from './Notices.tsx';
@@ -46,6 +47,7 @@ type OrdersProps = {
 /** Your orders: the ones kept from the last visit first, then the server's (Redis, filled by the extension). */
 export function Orders({totals, side, selected, onSelect}: OrdersProps) {
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const wide = useWide();
   const [status, setStatus] = useState<ReadStatus>({readAt: {}, missed: {}});
   // What the server says again (coming back, a pull) keeps the objects on screen: nothing it did not change redraws.
   const take = (answer: Answer) => {
@@ -282,23 +284,36 @@ export function Orders({totals, side, selected, onSelect}: OrdersProps) {
       {'purchase' !== side && <StillOnSale ads={ads} />}
       <ToDo dues={lists.dues} onOpen={openOrder} />
       {query && 0 === lists.shown.length && <p className="no-match">Nothing matches "{query}".</p>}
-      <Section
-        title="Open"
-        months={'newest' === sort}
-        orders={lists.open}
-        selected={selected}
-        flips={flips}
-        actions={actions}
-      />
-      <Section
-        title="Not opened yet"
-        hint="Vinted only lists these in your inbox. Open each one on Vinted to read where it is."
-        months={'newest' === sort}
-        orders={lists.unopened}
-        selected={selected}
-        flips={flips}
-        actions={actions}
-      />
+      {/* On a wide screen the open orders are a board, one column per stage; on a phone, lists. */}
+      {wide ? (
+        <Board
+          side={side}
+          orders={[...lists.unopened, ...lists.open]}
+          selected={selected}
+          flips={flips}
+          actions={actions}
+        />
+      ) : (
+        <>
+          <Section
+            title="Open"
+            months={'newest' === sort}
+            orders={lists.open}
+            selected={selected}
+            flips={flips}
+            actions={actions}
+          />
+          <Section
+            title="Not opened yet"
+            hint="Vinted only lists these in your inbox. Open each one on Vinted to read where it is."
+            months={'newest' === sort}
+            orders={lists.unopened}
+            selected={selected}
+            flips={flips}
+            actions={actions}
+          />
+        </>
+      )}
       <Section
         // Drawn afresh on each tab: a list scrolled to 500 rows on All does not draw 500 at once on Purchases.
         key={side}

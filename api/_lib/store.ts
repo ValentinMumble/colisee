@@ -40,6 +40,8 @@ export const IGNORED = 'colisee:ignored';
 export const PAIRS = 'colisee:pairs';
 /** When each site's orders or ads were last read, by site. */
 export const READ_AT = 'colisee:read-at';
+/** When something changed with no page asking (the extension saved a page, a 17TRACK read found new scans). */
+export const CHANGED_AT = 'colisee:changed-at';
 /** A site whose order page gave nothing for an order Colisée knows (its reader no longer fits): when, and which page. */
 export const MISSED = 'colisee:missed';
 
@@ -63,6 +65,16 @@ export async function noteRead(site: string, read: boolean, expected?: {key: str
   await pipeline.exec();
 
   return false;
+}
+
+/** Something changed with no page asking: open pages of the app load their lists again. */
+export async function noteChanged(): Promise<void> {
+  await redis().set(CHANGED_AT, new Date().toISOString());
+}
+
+/** When something last changed with no page asking, if ever. */
+export async function changedAt(): Promise<string | null> {
+  return (await redis().get<string>(CHANGED_AT)) ?? null;
 }
 
 export async function readStatus(): Promise<ReadStatus> {

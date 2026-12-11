@@ -48,6 +48,19 @@ export const fetchOrders = async (): Promise<Answer | {problem: Problem}> => {
   return 'value' in loaded ? answerOf(loaded.value) : loaded;
 };
 
+/** When the extension last saved something on the server (null: never), or undefined when it could not say. */
+export const fetchChangedAt = async (): Promise<string | null | undefined> => {
+  try {
+    const response = await fetch('/api/orders?changed', {cache: 'no-store', headers: authHeaders()});
+    if (!response.ok) return undefined;
+    const {changedAt} = (await response.json()) as {changedAt?: string | null};
+
+    return changedAt ?? null;
+  } catch {
+    return undefined;
+  }
+};
+
 /** Your ads (kept for the next visit), or why the server could not give them. */
 export const fetchAds = async (): Promise<{ads: Ad[]} | {problem: Problem}> => {
   const loaded = await fetchKept<Ad[]>('/api/ads', KEPT_ADS);

@@ -182,6 +182,10 @@
       if (TOP) void askSweep();
       return;
     }
+    if ('sweep-done' === kind) {
+      if (TOP && connected()) chrome.runtime.sendMessage({type: 'sweep-done'}).catch(() => {});
+      return;
+    }
     if ('can-save-ask' === kind) {
       void (async () => {
         let ok = false;
