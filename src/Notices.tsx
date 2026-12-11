@@ -6,7 +6,7 @@ import {ago, clock, day, weekday} from './format.ts';
 import {isSoldStillUp, itemsOf, type Due} from './items.ts';
 import {Away} from './marks.tsx';
 import {OPEN} from './order.ts';
-import {outside, SITES} from './sites.ts';
+import {outside, READ_PAGE, SITES} from './sites.ts';
 
 /** Why the list on screen may be old, or a change was not saved; with a link to Setup when the browser has no key. */
 export const ProblemNotice = ({problem, what}: {problem: Problem | null; what: 'orders' | 'ads'}) => {
@@ -52,15 +52,18 @@ export const SiteNotices = memo(function SiteNotices({orders, status}: {orders: 
           </p>
         );
       })}
-      {(['vinted', 'leboncoin'] as Site[]).map(site => {
+      {(['vinted', 'leboncoin'] as const).map(site => {
         const at = status.readAt[site];
         const open = orders.some(order => order.site === site && order.stage && OPEN.includes(order.stage));
         if (!at || !open || Date.now() - Date.parse(at) < STALE) return null;
 
         return (
           <p key={`stale-${site}`} className="notice">
-            {SITES[site].name} was last read {ago(at)}. Open a {SITES[site].name} page in Chrome or Safari on your Mac
-            to bring its orders up to date.
+            {SITES[site].name} was last read {ago(at)}.{' '}
+            <a href={READ_PAGE[site]} {...outside}>
+              Open {SITES[site].name}
+            </a>{' '}
+            in Chrome or Safari on your Mac to bring its orders up to date.
           </p>
         );
       })}

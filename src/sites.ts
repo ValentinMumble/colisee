@@ -28,3 +28,12 @@ export const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
 
 /** A link to a site opens in a new tab (or the site's app, where it claims the address), so Colisée stays open. */
 export const outside = {target: '_blank', rel: 'noreferrer'};
+
+/**
+ * The page to open so the extension reads a site you browse yourself again: any of its pages starts the read of its
+ * open orders, ads and wallet; these are the ones you would look at anyway.
+ */
+export const READ_PAGE = {
+  vinted: 'https://www.vinted.fr/inbox',
+  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions',
+} as const;

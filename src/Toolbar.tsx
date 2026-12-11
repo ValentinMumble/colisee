@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import type {Site} from '../api/_lib/orders.ts';
 import {ago, clock, moment} from './format.ts';
-import {SITES} from './sites.ts';
+import {outside, READ_PAGE, SITES} from './sites.ts';
 
 type SitePickerProps = {
   options: {site: Site; count: number; readAt?: string}[];
@@ -69,7 +69,7 @@ const BROWSED = ['vinted', 'leboncoin'] as const;
 
 /**
  * When Vinted and Leboncoin were last read (as you browse them, or the extension's background read): the time today,
- * else the day and time. The full moment on hover.
+ * else the day and time, the full moment on hover. Each opens its site in a new tab, which the extension reads again.
  */
 export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site, string>>}) => {
   const today = new Date().toDateString();
@@ -83,9 +83,14 @@ export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site, string>>}) => 
   return (
     <p className="read-times">
       {shown.map(({site, at}) => (
-        <span key={site} title={`${SITES[site].name} last read ${moment(at)}`}>
+        <a
+          key={site}
+          href={READ_PAGE[site]}
+          {...outside}
+          title={`${SITES[site].name} last read ${moment(at)}: open it to read it again`}
+        >
           {SITES[site].name} <time dateTime={at}>{today === new Date(at).toDateString() ? clock(at) : moment(at)}</time>
-        </span>
+        </a>
       ))}
     </p>
   );

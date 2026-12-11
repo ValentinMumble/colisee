@@ -272,6 +272,18 @@
   white-space: nowrap;
 }
 
+.read-times a {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .read-times a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
 .read-times time {
   font-weight: 700;
   font-variant-numeric: tabular-nums;

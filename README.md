@@ -152,7 +152,7 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   site loads it (Redis `colisee:wallets`, served with `/api/orders`).
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
-- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button). On a
+- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button, each a link that opens the site so the extension reads it again). On a
   phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a
   tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it. An open page loads
   its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15
