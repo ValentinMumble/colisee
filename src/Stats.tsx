@@ -1,4 +1,4 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import type {Order, Site} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
@@ -353,8 +353,11 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
     setProblem(null);
   };
 
+  // Pairing reads every sale against every item bought: worked out once for each list, not on each draw.
+  const counted = useMemo(() => countedOf(orders ?? []), [orders]);
+  const paired = useMemo(() => [...new Set(flipsOf(counted, eurosOf).values())], [counted]);
+
   if (null === orders) return null;
-  const counted = countedOf(orders);
   const sales = counted.filter(order => 'sale' === order.side);
   const purchases = counted.filter(order => 'purchase' === order.side);
   if (0 === counted.length) {
@@ -365,7 +368,6 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
       </div>
     );
   }
-  const paired = [...new Set(flipsOf(counted, eurosOf).values())];
   const flips = paired.filter(flip => flip.sure);
   const unsure = paired.filter(flip => !flip.sure);
 

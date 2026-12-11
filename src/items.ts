@@ -89,17 +89,38 @@ const NOT_MODELS = new Set([
   'x',
 ]);
 
+/**
+ * Something worked out from a title, kept once worked out: pairing compares every sale with every item of every
+ * purchase, a thousand of them, so each title is read once instead of a hundred times.
+ */
+const byTitle = <Value>(work: (title: string) => Value): ((title: string) => Value) => {
+  const kept = new Map<string, Value>();
+
+  return title => {
+    let value = kept.get(title);
+    if (undefined === value) {
+      value = work(title);
+      kept.set(title, value);
+    }
+
+    return value;
+  };
+};
+
 /** A title's words with a model code written apart put together ("Bf 109", "XT-1100": "bf109", "xt1100"). */
-const joinedWordsOf = (title: string): ReadonlySet<string> =>
+const joinedWordsOf = byTitle((title): ReadonlySet<string> =>
   wordsOf(
     title.replace(/\b([a-z]{1,3})[\s-]+(\d{2,})\b/gi, (whole, letters: string, digits: string) =>
       NOT_MODELS.has(letters.toLowerCase()) ? whole : letters + digits,
     ),
-  );
+  ),
+);
 
 /** A title's model codes: letters then two digits or more (bf109, tx16s). Sizes and units start with their digits. */
-export const codesOf = (title: string): ReadonlySet<string> =>
-  new Set([...joinedWordsOf(title)].filter(word => 4 <= word.length && /^[a-z]+\d{2,}[a-z]*$/.test(word)));
+export const codesOf = byTitle(
+  (title): ReadonlySet<string> =>
+    new Set([...joinedWordsOf(title)].filter(word => 4 <= word.length && /^[a-z]+\d{2,}[a-z]*$/.test(word))),
+);
 
 /**
  * A purchase's title opens on the sale's model code, after nothing but words of the sale (its brand), and goes on with
@@ -157,17 +178,20 @@ const nearlySpelled = (one: string, other: string): boolean => {
   return previous[other.length] <= 2;
 };
 
-/** One word in two spellings ("Adaptive" and "Adaptative", "Carbon" and "Carbone"): long ones, the same start. Or a
- * word and its plural ("pneu" and "pneus", "chapeau" and "chapeaux"). */
-const alike = (one: string, other: string) =>
-  one === other ||
-  (3 <= Math.min(one.length, other.length) &&
-    /^[a-z]+$/.test(one + other) &&
-    [one + 's', one + 'x'].concat(other + 's', other + 'x').some(plural => plural === one || plural === other)) ||
-  (6 <= Math.min(one.length, other.length) &&
-    /^[a-z]+$/.test(one + other) &&
-    one.slice(0, 3) === other.slice(0, 3) &&
-    nearlySpelled(one, other));
+/**
+ * One word in two spellings ("Adaptive" and "Adaptative", "Carbon" and "Carbone"): long ones, the same start. Or a
+ * word and its plural ("pneu" and "pneus", "chapeau" and "chapeaux"). Both start alike, which settles most pairs of
+ * words at their first letter: pairing compares millions of them.
+ */
+const alike = (one: string, other: string) => {
+  if (one === other) return true;
+  if (one[0] !== other[0] || one[1] !== other[1] || one[2] !== other[2]) return false;
+  const [shorter, longer] = one.length <= other.length ? [one, other] : [other, one];
+  if (shorter.length < 3 || !/^[a-z]+$/.test(one) || !/^[a-z]+$/.test(other)) return false;
+  if (longer === `${shorter}s` || longer === `${shorter}x`) return true;
+
+  return 6 <= shorter.length && nearlySpelled(one, other);
+};
 
 /** Words that say nothing of the item ("de", "pour"), and Colisée's own "+ 2 more". */
 const FILLERS = new Set(
@@ -194,15 +218,17 @@ const FILLERS = new Set(
 );
 
 /** What names an item in a title: its words, fillers and bare numbers (sizes, counts) left out. */
-const namingWordsOf = (title: string) =>
-  [...wordsOf(itemName(title))].filter(word => 2 <= word.length && !FILLERS.has(word) && !/^\d+$/.test(word));
+const namingWordsOf = byTitle((title): readonly string[] =>
+  [...wordsOf(itemName(title))].filter(word => 2 <= word.length && !FILLERS.has(word) && !/^\d+$/.test(word)),
+);
 
 /**
  * A title's model marks: letters then digits (r1, m8100, tx16s, m6d) and numbers of three digits or more (a set:
  * 75094). Sizes and units start with their digits (700x28, 500w): no model.
  */
-const marksOf = (title: string) =>
-  [...joinedWordsOf(title)].filter(word => /^[a-z]+\d/.test(word) || /^\d{3,}$/.test(word));
+const marksOf = byTitle((title): readonly string[] =>
+  [...joinedWordsOf(title)].filter(word => /^[a-z]+\d/.test(word) || /^\d{3,}$/.test(word)),
+);
 
 /**
  * A purchase that may be the sale's item, for you to say: two of the sale's naming words or more, a spelling or a
@@ -274,6 +300,8 @@ export const flipsOf = (orders: Order[], euros: (order: Order) => number | undef
           id: `${purchase.key}#${index}`,
         }))
       : [{purchase, as: purchase, id: purchase.key}];
+  // Every item of every purchase, oldest purchase first, made once for all the sales.
+  const everyItem = purchases.flatMap(candidatesOf);
   const taken = new Set<string>();
   // An item's own price, in euros as its order's, or the whole order's when the shop gave none.
   const ownPrice = ({purchase, item}: Candidate) => !item || (undefined !== item.price && Boolean(purchase.price));
@@ -325,15 +353,14 @@ export const flipsOf = (orders: Order[], euros: (order: Order) => number | undef
     pair(sale, chosen ?? {purchase: said, as: said, id: said.key}, true, true);
   }
   for (const sale of sales.filter(order => !flips.has(order.key))) {
-    const candidate = purchases
-      .flatMap(candidatesOf)
+    const candidate = everyItem
       .filter(free(sale))
       .filter(({as}) => resells(sale, as))
       .at(-1);
     if (candidate) pair(sale, candidate, true);
   }
   for (const sale of sales.filter(order => !flips.has(order.key))) {
-    const candidate = likeliestOf(sale, purchases.flatMap(candidatesOf).filter(free(sale)));
+    const candidate = likeliestOf(sale, everyItem.filter(free(sale)));
     if (candidate) pair(sale, candidate, false);
   }
 
