@@ -146,9 +146,10 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
 - In red, an item sold on one site whose ad is still up on the other (with a link to take it down), and a site whose
   order page Colisée could not read (the site changed it: a reader to update). A site with open orders not read for
   12 hours says so too, and to open one of its pages in Chrome or Safari on the Mac.
-- On All and Sales, money left on your Vinted or Leboncoin wallet (porte-monnaie): what you can withdraw, what is on
-  its way, and a link to withdraw it. The extension reads each wallet at the end of each read of that site's open orders,
-  and whenever a page of the site loads it (Redis `colisee:wallets`, served with `/api/orders`).
+- In the title bar, before the totals, the money you can withdraw from your Vinted and Leboncoin wallets (porte-monnaie),
+  each after its site's disc, in green; its tooltip says what is on its way. On a phone it shows in place of the totals while there
+  is any. The extension reads each wallet at the end of each read of that site's open orders, and whenever a page of the
+  site loads it (Redis `colisee:wallets`, served with `/api/orders`).
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
 - Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button). On a

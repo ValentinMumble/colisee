@@ -125,8 +125,9 @@ code {
 .topbar .totals {
   flex: 1;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: clamp(20px, 4vw, 40px);
   min-width: 0;
   margin: 0 0 0 auto;
   padding: 0 0 0 clamp(16px, 6vw, 48px);

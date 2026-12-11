@@ -31,7 +31,7 @@ import {
   type Site,
 } from './orders.js';
 import {isObject} from './parse.js';
-import {readLeboncoinWallet, readVintedWallet, type WalletRead} from './wallets.js';
+import {readLeboncoinWallet, readVintedInvoice, readVintedWallet, type WalletRead} from './wallets.js';
 import {
   readAliexpress,
   readAlltricksList,
@@ -102,6 +102,12 @@ export const READERS: Reader[] = [
   {site: 'vinted', page: /\/shipments\/\d+\/label_url$/, body: 'json', facts: readVintedLabel},
   {site: 'vinted', page: /^www\.vinted\.fr\//, body: 'text', ads: readVintedAds},
   {site: 'vinted', page: /^api\.vinted\.fr\/ledger\/wallet\/balance$/, body: 'json', wallet: readVintedWallet},
+  {
+    site: 'vinted',
+    page: /^core\.vinted\.fr\/api\/v2\/wallet\/invoices\/current$/,
+    body: 'json',
+    wallet: readVintedInvoice,
+  },
 
   {site: 'leboncoin', page: /\/pages\/transactions$/, body: 'json', facts: readLeboncoinTransactions},
   {

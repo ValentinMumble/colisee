@@ -59,6 +59,40 @@
   background: var(--pickup);
 }
 
+/* Your wallets' money to withdraw, before the totals and level with their amounts (under the bar and its gap): each
+   site's disc, then its amount in bold green, as money in; "to withdraw" in grey after them. */
+.totals .wallet {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 6px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.totals .wallet .held {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.totals .wallet .badge {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+
+.totals .wallet b {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--money-in);
+}
+
+.totals .wallet .count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 /* The Ads tab's: one amount, on the right. */
 .totals .ends.asking {
   justify-content: flex-end;
@@ -97,5 +131,23 @@
 
   .totals .ends .count {
     font-size: 11px;
+  }
+
+  /* No room for both: the wallets' money first, alone and as big as on a wide screen; the totals while it is none. */
+  .totals .wallet + .split {
+    display: none;
+  }
+
+  /* On a very narrow phone, the second site's goes under the first's, on the right. */
+  .totals .wallet {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px 10px;
+    padding-top: 0;
+  }
+
+  /* The discs say whose money it is: "to withdraw" is in the tooltip, for room. */
+  .totals .wallet .count {
+    display: none;
   }
 }

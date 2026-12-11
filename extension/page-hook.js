@@ -687,7 +687,7 @@
 
   /** Your wallet on the site: the money you can withdraw, read last in each sweep (Colisée reminds you of it). */
   const WALLETS = {
-    vinted: 'https://api.vinted.fr/ledger/wallet/balance',
+    vinted: 'https://core.vinted.fr/api/v2/wallet/invoices/current',
     leboncoin: 'https://api.leboncoin.fr/api/ewallet-account-public-api/v1/ewallet',
   };
 

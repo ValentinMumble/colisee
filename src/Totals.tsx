@@ -1,6 +1,6 @@
 import {memo} from 'react';
-import type {Order, Side} from '../api/_lib/orders.ts';
-import {rounded} from './format.ts';
+import type {Order, ReadStatus, Side, Site} from '../api/_lib/orders.ts';
+import {day, rounded} from './format.ts';
 import {Amount} from './marks.tsx';
 import {totalsOf} from './order.ts';
 import {SITES} from './sites.ts';
@@ -55,6 +55,38 @@ export const Totals = memo(function Totals({orders, toCheck = 0}: {orders: Order
           {toCheck} to check
         </span>
       )}
+    </span>
+  );
+});
+
+/**
+ * In the title bar, before the totals: the money you can withdraw from your Vinted and Leboncoin wallets, each after
+ * its site's disc, in green, so it is not forgotten there. Its tooltip also says what is still on its way, and when each
+ * was read. Nothing while the wallets hold nothing to withdraw; on a phone, while they do, it shows in place of the
+ * totals (totals.css).
+ */
+export const WalletTotal = memo(function WalletTotal({wallets}: {wallets: ReadStatus['wallets']}) {
+  const held = Object.entries(wallets ?? {}).filter(([, wallet]) => 0 < wallet.available);
+  if (0 === held.length) return null;
+  const lines = held.map(([site, wallet]) => {
+    const coming = 0 < wallet.coming ? `, ${rounded(wallet.coming)} on its way` : '';
+
+    return `${SITES[site as Site]?.name ?? site}: ${rounded(wallet.available)} to withdraw${coming} (read ${day(wallet.at)})`;
+  });
+
+  return (
+    <span className="wallet" title={lines.join('\n')}>
+      {held.map(([site, wallet]) => (
+        <span key={site} className="held">
+          <span className={`badge ${site}`} aria-label={SITES[site as Site]?.name ?? site}>
+            {SITES[site as Site]?.initial ?? site.charAt(0).toUpperCase()}
+          </span>
+          <b>
+            <Amount cents={wallet.available} />
+          </b>
+        </span>
+      ))}
+      <span className="count">to withdraw</span>
     </span>
   );
 });

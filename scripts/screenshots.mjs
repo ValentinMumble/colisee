@@ -256,6 +256,12 @@ const ORDERS = [
   }),
 ];
 
+/** Money left on the wallets (made up), shown in the title bar. */
+const WALLETS = {
+  vinted: {available: 1250, coming: 3000, at: new Date().toISOString()},
+  leboncoin: {available: 4500, coming: 0, at: new Date().toISOString()},
+};
+
 const ADS = [
   {title: 'Road bike, 54 cm, 2019', emoji: '🚴', background: '#2f4f43', price: 42000, ago: 3, views: 58, favourites: 6},
   {title: 'Espresso machine', emoji: '☕', background: '#4b3a2e', price: 9000, ago: 8, views: 31, favourites: 2},
@@ -286,7 +292,7 @@ const browser = await chromium.launch();
 /** A page of the app at this size, its /api answered with the sample orders. */
 const open = async (viewport, path = '/', ready = '.order') => {
   const context = await browser.newContext({viewport, deviceScaleFactor: 2, colorScheme: 'dark'});
-  await context.route('**/api/orders', route => route.fulfill({json: ORDERS}));
+  await context.route('**/api/orders', route => route.fulfill({json: {orders: ORDERS, wallets: WALLETS}}));
   await context.route('**/api/ads', route => route.fulfill({json: ADS}));
   await context.route('**/api/capture', route => route.fulfill({json: {running: true}}));
   const page = await context.newPage();

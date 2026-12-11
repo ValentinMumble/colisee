@@ -22,6 +22,20 @@ export const readVintedWallet = (body: Json): WalletRead | undefined => {
 };
 
 /**
+ * Vinted's wallet page (core.vinted.fr/api/v2/wallet/invoices/current): `balance` is what you can withdraw,
+ * `pending_balance` what is still held for parcels not yet received. Amounts in euros, as text.
+ */
+export const readVintedInvoice = (body: Json): WalletRead | undefined => {
+  const {balance, pending_balance: pending} = body as {balance?: Json; pending_balance?: Json};
+  if (!isObject(balance) || 'EUR' !== balance.currency_code) return undefined;
+  const available = cents(balance.amount);
+  if (undefined === available) return undefined;
+  const coming = isObject(pending) && 'EUR' === pending.currency_code ? (cents(pending.amount) ?? 0) : 0;
+
+  return {available, coming};
+};
+
+/**
  * Leboncoin (api.leboncoin.fr/api/ewallet-account-public-api/v1/ewallet): `available` to withdraw, `incoming` for sales
  * whose parcel is not yet received, both already in cents.
  */

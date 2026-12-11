@@ -9,7 +9,7 @@ import {useRefreshWhenChanged} from './changes.ts';
 import {useRefresh, useRefreshWhenBack} from './refresh.ts';
 import {pathOf, routeOf, type Route, type Tab} from './route.ts';
 import {Stats} from './Stats.tsx';
-import {Totals} from './Totals.tsx';
+import {Totals, WalletTotal} from './Totals.tsx';
 import {scrollToTop} from './tuck.ts';
 
 captureOwnerKey();
@@ -174,7 +174,7 @@ export function App() {
   const [route, setRoute] = useState<Route>(firstRoute);
   const {tab} = route;
   // The orders and ads, loaded once for every tab; the title bar's totals come from them.
-  const {orders, ads} = useData();
+  const {orders, ads, status} = useData();
   useEffect(() => {
     void loadData();
   }, []);
@@ -246,8 +246,10 @@ export function App() {
         >
           <h1>colisée</h1>
         </a>
-        {/* The totals (on Ads, what your ads ask for); a tap opens Stats, or scrolls it to the top. None on Setup. */}
+        {/* Your wallets' money, then the totals (on Ads, what your ads ask for); a tap opens Stats, or scrolls it to the
+            top. None on Setup. */}
         <button type="button" className="totals" onClick={() => choose('stats')}>
+          {'setup' !== tab && <WalletTotal wallets={status.wallets} />}
           {'setup' === tab
             ? null
             : 'ads' === tab

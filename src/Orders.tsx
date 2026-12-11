@@ -6,7 +6,7 @@ import {Board, useWide} from './Board.tsx';
 import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
 import {duesOf, matches} from './items.ts';
-import {ProblemNotice, SiteNotices, StillOnSale, ToDo, Wallets} from './Notices.tsx';
+import {ProblemNotice, SiteNotices, StillOnSale, ToDo} from './Notices.tsx';
 import {OPEN, ORDER_SORTS, rowId, sorted, stepsOf, type Filter} from './order.ts';
 import {refreshNow} from './refresh.ts';
 import type {Actions} from './Row.tsx';
@@ -194,7 +194,6 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       {notice}
       <SiteNotices orders={counted} status={status} />
       {'purchase' !== side && <StillOnSale ads={ads ?? []} />}
-      {'purchase' !== side && <Wallets wallets={status.wallets} />}
       <ToDo dues={lists.dues} onOpen={openOrder} />
       {query && 0 === lists.shown.length && <p className="no-match">Nothing matches "{query}".</p>}
       {/* On a wide screen the open orders are a board, one column per stage; on a phone, lists. */}

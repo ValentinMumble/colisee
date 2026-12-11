@@ -379,7 +379,7 @@ const pause = milliseconds => new Promise(resolve => setTimeout(resolve, millise
 /** The lists of your orders on a site, which bring in the ones started since. */
 /** Your wallet on each site (the same calls as page-hook.js's sweep). */
 const WALLETS = {
-  vinted: 'https://api.vinted.fr/ledger/wallet/balance',
+  vinted: 'https://core.vinted.fr/api/v2/wallet/invoices/current',
   leboncoin: 'https://api.leboncoin.fr/api/ewallet-account-public-api/v1/ewallet',
 };
 

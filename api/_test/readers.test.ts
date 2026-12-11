@@ -689,6 +689,19 @@ describe('Wallets', () => {
     expect(facts).toEqual([]);
   });
 
+  it("reads what Vinted's wallet page shows: the balance, and what is pending", () => {
+    const {wallet} = readPage({
+      site: 'vinted',
+      url: 'https://core.vinted.fr/api/v2/wallet/invoices/current',
+      body: {
+        balance: {amount: '20.75', currency_code: 'EUR'},
+        pending_balance: {amount: '8.0', currency_code: 'EUR'},
+        invoice_lines: [],
+      },
+    });
+    expect(wallet).toEqual({available: 2075, coming: 800});
+  });
+
   it('reads what Leboncoin holds, already in cents', () => {
     const {wallet} = readPage({
       site: 'leboncoin',
