@@ -84,14 +84,20 @@ const CopyNumber = ({number}: {number: string}) => {
   );
 };
 
-/** The other half of a flip: what an item you sold cost you, or what one you bought sold for, and the gain. */
+/**
+ * The other half of a flip, under its label: what an item you sold cost you, or what one you bought sold for, and the
+ * gain.
+ */
 const FlipLine = ({order, flip}: {order: Order; flip: Flip}) => {
   const other = 'sale' === order.side ? flip.purchase : flip.sale;
 
   return (
     <p className="flip">
-      {'sale' === order.side ? 'Bought for' : 'Sold for'}{' '}
-      {rounded(('sale' === order.side ? flip.cost : eurosOf(other)) ?? 0)} on {siteName(other)}, {day(other.createdAt)}
+      <span>
+        <span className="flip-label">Resale</span> {'sale' === order.side ? 'Bought for' : 'Sold for'}{' '}
+        {rounded(('sale' === order.side ? flip.cost : eurosOf(other)) ?? 0)} on {siteName(other)},{' '}
+        {day(other.createdAt)}
+      </span>
       <b className={0 <= flip.gain ? 'gain' : 'loss'}>
         {0 <= flip.gain ? '+' : '−'}
         {moneyText(Math.abs(flip.gain))}
@@ -364,7 +370,13 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
             {note && <span className="note">{note}</span>}
             {order.ignored && <span className="ignored">Ignored</span>}
           </span>
-          {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
+          {/* The carrier's disc once there is one, then the four dashes. */}
+          {order.stage && STEPS.includes(order.stage) && (
+            <span className="progress-line">
+              {order.carrier && <CarrierBadge carrier={order.carrier} alone />}
+              <Progress stage={order.stage} />
+            </span>
+          )}
         </span>
         {0 < peeked.length && <Timeline order={order} steps={peeked} className="timeline peek" />}
       </summary>

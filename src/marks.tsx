@@ -16,12 +16,13 @@ export const Amount = ({cents, currency = 'EUR', sign = '', whole = false}: Amou
   );
 };
 
-/** A carrier's initial on a small disc of its own colour. */
-export const CarrierBadge = ({carrier}: {carrier: string}) => {
+/** A carrier's initial on a small disc of its own colour; `alone`, with no name beside it, it names the carrier. */
+export const CarrierBadge = ({carrier, alone = false}: {carrier: string; alone?: boolean}) => {
   const mark = carrierMark(carrier);
+  const named = alone ? {role: 'img', 'aria-label': carrier, title: carrier} : {'aria-hidden': true};
 
   return (
-    <span className="carrier-badge" style={{color: mark.ink ?? '#fff', background: mark.color}} aria-hidden="true">
+    <span className="carrier-badge" style={{color: mark.ink ?? '#fff', background: mark.color}} {...named}>
       {mark.initial}
     </span>
   );
