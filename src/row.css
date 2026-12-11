@@ -216,7 +216,7 @@
 .order .body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -329,6 +329,18 @@
   color: var(--muted);
 }
 
+/* Under its stage, a purchase's pick-up point: its name in white, whole (on two lines if it must). */
+.order .where {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.order .where b {
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* Beside the date: an order you ignored, which counts nowhere. */
 .order .ignored {
   flex: none;
@@ -365,7 +377,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .progress-line .progress {

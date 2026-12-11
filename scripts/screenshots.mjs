@@ -105,6 +105,7 @@ const ORDERS = [
     stage: 'pickup',
     person: 'Martin',
     carrier: 'Mondial Relay',
+    point: {name: 'CORNER SHOP, 12 HIGH STREET', address: '12 High Street, 75011 Paris'},
     steps: [
       {at: day(3), label: 'Handed to the carrier'},
       {at: day(0), label: 'At the pick-up point', detail: `Collect by ${short(-8)}`},

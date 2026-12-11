@@ -16,7 +16,7 @@
 
 .board {
   --photo: 48px;
-  --row-x: 12px;
+  --row-x: 16px;
   --folded: 44px;
   --card: 320px;
   --card-gap: 8px;
@@ -108,7 +108,7 @@
 }
 
 .board .timeline.peek li {
-  padding-bottom: 4px;
+  padding-bottom: 7px;
   padding-left: 15px;
 }
 
@@ -170,14 +170,21 @@
   }
 }
 
+/* Room inside a card: around it, beside the photo, and between its lines. */
 .board .order summary {
-  gap: 12px;
+  gap: 16px;
   align-items: start;
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+
+.board .order .body {
+  gap: 8px;
 }
 
 .board .order .head {
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .board .order .title {

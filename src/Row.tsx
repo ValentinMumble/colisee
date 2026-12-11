@@ -1,6 +1,6 @@
 import {memo, useState} from 'react';
 import type {Order, PickupPoint, ScanSource, Stage, Step} from '../api/_lib/orders.ts';
-import {clock, day, moment, moneyText, rounded} from './format.ts';
+import {clock, day, moment, moneyText, rounded, unshouted} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away, CarrierBadge} from './marks.tsx';
 import {
@@ -118,11 +118,18 @@ const mapUrl = (point: PickupPoint): string => {
   return `https://www.google.com/maps/search/?${query}`;
 };
 
+/** The pick-up point a purchase goes to, from when it is paid until you collect it. */
+const waitsAt = (order: Order): PickupPoint | undefined =>
+  'purchase' === order.side && order.stage && ['paid', 'shipped', 'pickup'].includes(order.stage)
+    ? order.point
+    : undefined;
+
 /** Where a purchase waits for you: the point's name and hours, and a map (which finds it by its address). */
 const Point = ({point, ready}: {point: PickupPoint; ready: boolean}) => (
   <div className="point">
     <p>
-      <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span> {point.name && <b>{point.name}</b>}
+      <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span>{' '}
+      {point.name && <b>{unshouted(point.name)}</b>}
     </p>
     {point.hours && 0 < point.hours.length && <p className="point-hours">{point.hours.join(' · ')}</p>}
     <a href={mapUrl(point)} {...outside}>
@@ -204,6 +211,7 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
   const label = labelOf(order);
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = shownSteps(order, note);
+  const point = waitsAt(order);
 
   return (
     <div className="details">
@@ -215,12 +223,7 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
       )}
       <div className="about">
         {flip && <FlipLine order={order} flip={flip} />}
-        {order.point &&
-          'purchase' === order.side &&
-          order.stage &&
-          ['paid', 'shipped', 'pickup'].includes(order.stage) && (
-            <Point point={order.point} ready={'pickup' === order.stage} />
-          )}
+        {point && <Point point={point} ready={'pickup' === order.stage} />}
         {(order.carrier || order.trackingNumber) && (
           <p className="parcel">
             {order.carrier && (
@@ -303,6 +306,14 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
 export const Row = memo(function Row({order, open, flip, actions, peek, apart}: RowProps) {
   const note = noteOf(order);
   const peeked = peek && (!open || apart) ? shownSteps(order, note).slice(0, peek) : [];
+  // Its pick-up point on the closed row too; open, its details say it, with the hours and a map.
+  const point = !open || apart ? waitsAt(order) : undefined;
+  const pointName = point?.name ?? point?.address;
+  const pointLine = pointName && (
+    <span className="where" title={point?.address && unshouted(point.address)}>
+      {'pickup' === order.stage ? 'Collect at' : 'To'} <b>{unshouted(pointName)}</b>
+    </span>
+  );
 
   return (
     <details
@@ -370,6 +381,7 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
             {note && <span className="note">{note}</span>}
             {order.ignored && <span className="ignored">Ignored</span>}
           </span>
+          {pointLine}
           {/* The carrier's disc once there is one, then the four dashes. */}
           {order.stage && STEPS.includes(order.stage) && (
             <span className="progress-line">

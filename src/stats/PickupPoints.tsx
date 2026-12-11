@@ -1,7 +1,7 @@
 import type {Order} from '../../api/_lib/orders.ts';
 import {daysText, typical} from '../delivery.ts';
 import {pointsOf} from '../points.ts';
-import {day} from '../format.ts';
+import {day, unshouted} from '../format.ts';
 import {CarrierBadge} from '../marks.tsx';
 import {plural} from './parts.tsx';
 
@@ -39,8 +39,10 @@ export const PickupPoints = ({purchases}: {purchases: Order[]}) => {
                   <span className="place">
                     {point.carriers[0] && <CarrierBadge carrier={point.carriers[0]} />}
                     <span>
-                      {point.name}
-                      <small>{[point.town, ...point.carriers].filter(Boolean).join(' · ')}</small>
+                      {unshouted(point.name)}
+                      <small>
+                        {[point.town && unshouted(point.town), ...point.carriers].filter(Boolean).join(' · ')}
+                      </small>
                     </span>
                   </span>
                 </th>

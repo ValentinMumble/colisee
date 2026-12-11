@@ -96,3 +96,41 @@ export const moneyText = (cents: number, currency = 'EUR', whole = false): strin
 
 /** An amount rounded to the unit, as text: "1 234 €". */
 export const rounded = (cents: number, currency = 'EUR'): string => moneyText(cents, currency, true);
+
+/** Short words left in lower case inside a name (French and English), as a person would write them. */
+const SMALL = new Set([
+  'de',
+  'du',
+  'des',
+  'la',
+  'le',
+  'les',
+  'et',
+  'au',
+  'aux',
+  'en',
+  'sur',
+  'sous',
+  'à',
+  'of',
+  'the',
+  'and',
+]);
+
+/**
+ * A name written all in capitals, as Vinted gives pick-up points ("SUPERETTE DU MARCHE"), in normal case:
+ * "Superette du Marche", "Tabac de la Gare", "Saint-Malo", "L'Arche". A name with any small letter is kept.
+ */
+export const unshouted = (text: string): string => {
+  if (text !== text.toUpperCase() || text === text.toLowerCase()) return text;
+
+  return text
+    .toLowerCase()
+    .split(' ')
+    .map((word, index) =>
+      0 < index && SMALL.has(word)
+        ? word
+        : word.replace(/(^|[-'’])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase()),
+    )
+    .join(' ');
+};
