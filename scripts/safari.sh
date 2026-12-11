@@ -34,9 +34,16 @@ pluginkit -r "$built/Contents/PlugIns/Colisee Extension.appex" 2>/dev/null || tr
 "$lsregister" -u "$built"
 rm -rf "$built"
 # Both copies have the same id, so taking the build folder's away also takes the installed one's place in Safari's
-# list: it is put back from /Applications.
-"$lsregister" -f "$app"
-pluginkit -a "$app/Contents/PlugIns/Colisee Extension.appex"
+# list, a few seconds later (macOS notices the copy is gone on its own time): it is put back from /Applications once
+# that has happened, and again if it still goes.
+appex="$app/Contents/PlugIns/Colisee Extension.appex"
+for attempt in 1 2 3; do
+  sleep 4
+  "$lsregister" -f "$app"
+  pluginkit -a "$appex"
+  sleep 2
+  pluginkit -m -i dev.vumble.colisee.Extension | grep -q . && break
+done
 if [ "$first" = yes ]; then
   # Opened once, the app hands the extension to Safari and offers to open its settings to turn it on.
   open "$app"

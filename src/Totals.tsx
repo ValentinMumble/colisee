@@ -66,7 +66,11 @@ export const Totals = memo(function Totals({orders, toCheck = 0}: {orders: Order
  * totals (totals.css).
  */
 export const WalletTotal = memo(function WalletTotal({wallets}: {wallets: ReadStatus['wallets']}) {
-  const held = Object.entries(wallets ?? {}).filter(([, wallet]) => 0 < wallet.available);
+  // In the sites' own order (Vinted, then Leboncoin): Redis gives them back in any order, and they should not swap.
+  const order = Object.keys(SITES);
+  const held = Object.entries(wallets ?? {})
+    .filter(([, wallet]) => 0 < wallet.available)
+    .sort(([one], [other]) => order.indexOf(one) - order.indexOf(other));
   if (0 === held.length) return null;
   const lines = held.map(([site, wallet]) => {
     const coming = 0 < wallet.coming ? `, ${rounded(wallet.coming)} on its way` : '';
@@ -76,16 +80,18 @@ export const WalletTotal = memo(function WalletTotal({wallets}: {wallets: ReadSt
 
   return (
     <span className="wallet" title={lines.join('\n')}>
-      {held.map(([site, wallet]) => (
-        <span key={site} className="held">
-          <span className={`badge ${site}`} aria-label={SITES[site as Site]?.name ?? site}>
-            {SITES[site as Site]?.initial ?? site.charAt(0).toUpperCase()}
+      <span className="held">
+        {held.map(([site, wallet]) => (
+          <span key={site} className="site">
+            <span className={`badge ${site}`} aria-label={SITES[site as Site]?.name ?? site}>
+              {SITES[site as Site]?.initial ?? site.charAt(0).toUpperCase()}
+            </span>
+            <b>
+              <Amount cents={wallet.available} />
+            </b>
           </span>
-          <b>
-            <Amount cents={wallet.available} />
-          </b>
-        </span>
-      ))}
+        ))}
+      </span>
       <span className="count">to withdraw</span>
     </span>
   );
