@@ -1,3 +1,4 @@
+import {carrierMark} from './carriers.ts';
 import {figureOf} from './format.ts';
 
 type AmountProps = {cents: number; currency?: string; sign?: string; whole?: boolean};
@@ -11,6 +12,17 @@ export const Amount = ({cents, currency = 'EUR', sign = '', whole = false}: Amou
       {sign}
       {figure}
       <span className="currency">{symbol}</span>
+    </span>
+  );
+};
+
+/** A carrier's initial on a small disc of its own colour. */
+export const CarrierBadge = ({carrier}: {carrier: string}) => {
+  const mark = carrierMark(carrier);
+
+  return (
+    <span className="carrier-badge" style={{color: mark.ink ?? '#fff', background: mark.color}} aria-hidden="true">
+      {mark.initial}
     </span>
   );
 };

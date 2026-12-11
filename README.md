@@ -127,7 +127,7 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list (on a wide screen the open ones are a board, a lane per stage
-growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps, an open one across its lane; sorted by newest or
+growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps, an open one staying in its place with its steps and links in a panel under its row; sorted by newest or
 status, parcels on their way come soonest expected first) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, an empty one folded into a narrow strip; finished stays a list under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
 for a purchase; a green ↑ or a white ↓ on the photo's corner says which too); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
@@ -167,7 +167,8 @@ Mark 2"), or three with the same model mark or set number in a shop's long title
 model numbers (sizes like 700x28 are none), nor an item sold for under a fifth of its price in an order of several;
 when you say an order of several is the same, the item sharing the most words is the one resold; "Same
 item" counts one in Resales, "Not the same" never pairs those two again; Redis `colisee:pairs`, POST `/api/orders`
-`{key, pair, same}`), and the average and biggest sale and purchase. Ignored and
+`{key, pair, same}`), the average and biggest sale and purchase, and delivery times (typical days from payment to the door or pick-up point,
+how fast you send a sale, by site and by carrier, over 45 days left out). Ignored and
 cancelled orders count nowhere.
 
 Coming back

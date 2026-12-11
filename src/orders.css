@@ -540,7 +540,6 @@
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 100%), 1fr));
-  grid-auto-flow: row dense;
   gap: var(--card-gap);
   align-content: start;
   padding-top: var(--card-gap);
@@ -554,6 +553,10 @@
 
 .board .order + .order {
   border-top: 0;
+}
+
+.board details.order:not([open]) {
+  cursor: pointer;
 }
 
 /* An empty column, folded into a narrow strip: its rule on top, then its name and its 0 down it, in grey. */
@@ -604,13 +607,33 @@
   font-size: 11px;
 }
 
-/* An open order takes its lane's whole width, for its steps and links; the cards after it fill the row it leaves
-   (dense). Where that is wide, its steps on the left, the rest on the right, each column no wider than a phone's
-   so a step's time stays beside it. */
+/* An open card stays in its place, lit; its steps, carrier and links come in a panel across the lane under its row,
+   lit the same, a notch in the gap pointing up at the card. Where the panel is wide, its steps on the left, the rest
+   on the right, each column no wider than a phone's so a step's time stays beside it. */
 .board .order[open] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+.board .order-panel {
+  --detail-x: calc(var(--bar) + var(--row-x));
+  --notch: 16px;
+  position: relative;
   grid-column: 1 / -1;
   container-type: inline-size;
+  padding-top: 8px;
   background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+.board .order-panel::before {
+  position: absolute;
+  bottom: 100%;
+  left: calc(
+    (100% + var(--card-gap)) / var(--per-row) * var(--at) + var(--bar) + var(--row-x) + var(--photo) / 2 - var(--notch)
+  );
+  border: solid transparent;
+  border-width: 0 var(--notch) var(--card-gap);
+  border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent);
+  content: '';
 }
 
 @container (min-width: 720px) {
@@ -1294,7 +1317,7 @@
   text-decoration: none;
 }
 
-/* One line over a thin rule: the carrier and its number (tap to copy). */
+/* One line over a thin rule: the carrier (its initial on a disc of its colour) and its number (tap to copy). */
 .order .parcel {
   display: flex;
   flex-wrap: wrap;
@@ -1318,6 +1341,30 @@
   background: none;
   border: 0;
   cursor: copy;
+}
+
+.carrier-badge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+/* The disc centred on the carrier's name, the name on the line's baseline with the number. */
+.order .parcel .carrier {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.order .parcel .carrier .carrier-badge {
+  align-self: center;
 }
 
 .order .parcel .copy {

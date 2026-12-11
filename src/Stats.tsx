@@ -2,10 +2,11 @@ import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import type {Order, Site} from '../api/_lib/orders.ts';
 import {cached, keep} from './cache.ts';
+import {daysNumber, daysText, deliveryOf, LONGEST_DAYS, typical, type Delivery} from './delivery.ts';
 import {flipsOf, type Flip} from './items.ts';
 import {answerOf, fetchOrders, KEPT, postJson, type Answer, type Problem} from './api.ts';
 import {day, moneyText} from './format.ts';
-import {Amount} from './marks.tsx';
+import {Amount, CarrierBadge} from './marks.tsx';
 import {ProblemNotice} from './Notices.tsx';
 import {counts, eurosOf} from './order.ts';
 import {siteName, SITES} from './sites.ts';
@@ -264,6 +265,114 @@ const ToCheck = ({flips, onAnswer}: {flips: Flip[]; onAnswer: (flip: Flip, same:
   );
 };
 
+/** A table cell with the typical days and how many parcels it comes from, or a dash for none. */
+const DaysCell = ({values}: {values: number[]}) => {
+  const value = typical(values);
+
+  return undefined === value ? (
+    <td className="none">–</td>
+  ) : (
+    <td>
+      {daysText(value)}
+      <small>{plural(values.length, 'parcel')}</small>
+    </td>
+  );
+};
+
+/** The typical days as a big figure, or nothing when no parcel says. */
+const DaysFigure = ({label, values, note}: {label: string; values: number[]; note: string}) => {
+  const value = typical(values);
+  if (undefined === value) return null;
+
+  return (
+    <Figure label={label} note={`${plural(values.length, note)}`}>
+      {daysNumber(value)}
+      <small className="unit">{'1' === daysNumber(value) ? 'day' : 'days'}</small>
+    </Figure>
+  );
+};
+
+/**
+ * How long parcels take, typical (half take less, half more): how fast you send a sale, how fast sales and purchases
+ * arrive, then by site and by carrier.
+ */
+const Deliveries = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
+  const sold = sales.flatMap(order => deliveryOf(order) ?? []);
+  const bought = purchases.flatMap(order => deliveryOf(order) ?? []);
+  const every = [...sold, ...bought];
+  if (0 === every.length) return null;
+  const grouped = (by: (delivery: Delivery) => string | undefined) => {
+    const groups = new Map<string, Delivery[]>();
+    for (const delivery of every) {
+      const name = by(delivery);
+      if (name) groups.set(name, [...(groups.get(name) ?? []), delivery]);
+    }
+
+    return [...groups].sort((one, other) => other[1].length - one[1].length);
+  };
+  const days = (deliveries: Delivery[]) => deliveries.map(delivery => delivery.days);
+  const onTheRoad = (deliveries: Delivery[]) => deliveries.flatMap(delivery => delivery.onTheRoad ?? []);
+
+  return (
+    <section className="section stats">
+      <h2>Delivery</h2>
+      <p className="hint">
+        From payment to the door or the pick-up point; half the parcels take less, half more. Over {LONGEST_DAYS} days
+        is left out: a shop marking its orders delivered months later.
+      </p>
+      <div className="figures">
+        <DaysFigure label="You send a sale in" values={sold.flatMap(delivery => delivery.sending ?? [])} note="sale" />
+        <DaysFigure label="Your sales arrive in" values={days(sold)} note="sale" />
+        <DaysFigure label="Your purchases arrive in" values={days(bought)} note="purchase" />
+      </div>
+      <table className="sites days">
+        <thead>
+          <tr>
+            <th>Site</th>
+            <th>Sales</th>
+            <th>Purchases</th>
+          </tr>
+        </thead>
+        <tbody>
+          {grouped(delivery => delivery.order.site).map(([site, deliveries]) => (
+            <tr key={site}>
+              <th>
+                <span className={`badge ${site}`} aria-hidden="true">
+                  {SITES[site as Site].initial}
+                </span>
+                {SITES[site as Site].name}
+              </th>
+              <DaysCell values={days(deliveries.filter(delivery => 'sale' === delivery.order.side))} />
+              <DaysCell values={days(deliveries.filter(delivery => 'purchase' === delivery.order.side))} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="sites days">
+        <thead>
+          <tr>
+            <th>Carrier</th>
+            <th>From payment</th>
+            <th>On the road</th>
+          </tr>
+        </thead>
+        <tbody>
+          {grouped(delivery => delivery.carrier).map(([carrier, deliveries]) => (
+            <tr key={carrier}>
+              <th>
+                <CarrierBadge carrier={carrier} />
+                {carrier}
+              </th>
+              <DaysCell values={days(deliveries)} />
+              <DaysCell values={onTheRoad(deliveries)} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+};
+
 /** A few numbers: the average sale and purchase, and the biggest of each. */
 const InNumbers = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
   const average = (orders: Order[]) => (0 < orders.length ? Math.round(euros(orders) / orders.length) : 0);
@@ -383,6 +492,7 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
       <BySite sales={sales} purchases={purchases} />
       <Resales flips={flips} onOpen={onOpen} />
       <InNumbers sales={sales} purchases={purchases} />
+      <Deliveries sales={sales} purchases={purchases} />
     </>
   );
 }

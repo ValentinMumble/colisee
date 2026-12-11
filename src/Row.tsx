@@ -2,7 +2,7 @@ import {memo, useState} from 'react';
 import type {Order, PickupPoint, ScanSource, Stage, Step} from '../api/_lib/orders.ts';
 import {clock, day, moment, moneyText, rounded} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
-import {Amount, Away} from './marks.tsx';
+import {Amount, Away, CarrierBadge} from './marks.tsx';
 import {
   eurosOf,
   isFollowable,
@@ -147,6 +147,8 @@ type RowProps = {
   actions: Actions;
   /** On the board: the parcel's latest steps under the title of a closed card, as many as this. */
   peek?: number;
+  /** On the board: an open card stays a card, its details drawn in a panel under its row (Board.tsx). */
+  apart?: boolean;
 };
 
 /**
@@ -189,9 +191,9 @@ const Timeline = ({order, steps, className = 'timeline'}: {order: Order; steps: 
 
 /**
  * What an open row shows under its title: the timeline and where the scans come from, then the flip, the pick-up
- * point, the parcel, the links and what you can do (side by side on a wide board card). Drawn only while open.
+ * point, the parcel, the links and what you can do (side by side in the board's panel). Drawn only while open.
  */
-const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek'> & {note: string}) => {
+export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek' | 'apart'> & {note: string}) => {
   const {onFollow, onUnmark, onIgnore} = actions;
   const label = labelOf(order);
   const scanned = 0 < (order.scans?.length ?? 0);
@@ -215,13 +217,21 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek'> &
           )}
         {(order.carrier || order.trackingNumber) && (
           <p className="parcel">
-            {order.carrier && <span>{order.carrier}</span>}
+            {order.carrier && (
+              <span className="carrier">
+                <CarrierBadge carrier={order.carrier} />
+                {order.carrier}
+              </span>
+            )}
             {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
           </p>
         )}
         {order.lastMile && (
           <p className="parcel">
-            <span>Then {order.lastMile.carrier}</span>
+            <span className="carrier">
+              <CarrierBadge carrier={order.lastMile.carrier} />
+              Then {order.lastMile.carrier}
+            </span>
             <CopyNumber number={order.lastMile.number} />
           </p>
         )}
@@ -284,9 +294,9 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek'> &
  * An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. It redraws
  * only when its order, its flip or whether it is open changes: opening a row redraws that row and the one it closes.
  */
-export const Row = memo(function Row({order, open, flip, actions, peek}: RowProps) {
+export const Row = memo(function Row({order, open, flip, actions, peek, apart}: RowProps) {
   const note = noteOf(order);
-  const peeked = peek && !open ? shownSteps(order, note).slice(0, peek) : [];
+  const peeked = peek && (!open || apart) ? shownSteps(order, note).slice(0, peek) : [];
 
   return (
     <details
@@ -302,6 +312,10 @@ export const Row = memo(function Row({order, open, flip, actions, peek}: RowProp
         const nowOpen = event.currentTarget.open;
         if (!nowOpen && document.querySelector('details.order[open]')) return;
         if (nowOpen !== open) actions.onSelect(nowOpen ? order.key : null);
+      }}
+      // A board card is as tall as the tallest in its row: a click under its summary, on the card itself, opens it too.
+      onClick={event => {
+        if (!open && event.target === event.currentTarget) actions.onSelect(order.key);
       }}
     >
       <summary>
@@ -354,7 +368,7 @@ export const Row = memo(function Row({order, open, flip, actions, peek}: RowProp
         </span>
         {0 < peeked.length && <Timeline order={order} steps={peeked} className="timeline peek" />}
       </summary>
-      {open && <Details order={order} flip={flip} actions={actions} note={note} />}
+      {open && !apart && <Details order={order} flip={flip} actions={actions} note={note} />}
     </details>
   );
 });

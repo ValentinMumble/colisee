@@ -1,8 +1,8 @@
-import {useEffect, useState} from 'react';
+import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
 import type {Order, Stage} from '../api/_lib/orders.ts';
-import type {Filter} from './order.ts';
+import {noteOf, type Filter} from './order.ts';
 import type {Flip} from './items.ts';
-import {Row, type Actions} from './Row.tsx';
+import {Details, Row, type Actions} from './Row.tsx';
 
 /** From this width the open orders are a board (as the tabs move to the top bar); narrower, a list. */
 const WIDE = '(min-width: 1000px)';
@@ -44,6 +44,77 @@ const COLUMNS: Column[] = [
 /** How many of a parcel's latest steps a closed card shows, where its tracking is what you watch. */
 const PEEK: Partial<Record<Column['stage'], number>> = {shipped: 3, pickup: 2};
 
+/** How many cards a lane's grid has side by side, kept up to date as it is resized. */
+const useCardsPerRow = () => {
+  const [perRow, setPerRow] = useState(1);
+  const observer = useRef<ResizeObserver>(undefined);
+  const grid = useCallback((element: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    if (!element) return;
+    observer.current = new ResizeObserver(() =>
+      setPerRow(Math.max(1, getComputedStyle(element).gridTemplateColumns.split(' ').length)),
+    );
+    observer.current.observe(element);
+  }, []);
+
+  return [grid, perRow] as const;
+};
+
+type LaneProps = {
+  column: Column & {orders: Order[]};
+  side: Filter;
+  selected?: string;
+  flips?: Map<string, Flip>;
+  actions: Actions;
+};
+
+/**
+ * A lane: its orders as cards side by side, in the list's order. An open card stays in its place, marked, and its
+ * steps, carrier and links come in a panel across the lane under its row, a notch pointing up at it.
+ */
+const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
+  const [grid, perRow] = useCardsPerRow();
+  const at = column.orders.findIndex(order => order.key === selected);
+  const open = 0 <= at ? column.orders[at] : undefined;
+  const rowEnd = Math.min(column.orders.length - 1, (Math.floor(at / perRow) + 1) * perRow - 1);
+
+  return (
+    <section
+      className={0 < column.orders.length ? 'column' : 'column folded'}
+      data-stage={column.stage}
+      style={{['--cards' as string]: column.orders.length}}
+    >
+      <h3>
+        {column.title[side]} <span className="count">{column.orders.length}</span>
+      </h3>
+      {column.hint && 0 < column.orders.length && <p className="hint">{column.hint}</p>}
+      <div className="orders" ref={grid} style={{['--per-row' as string]: perRow}}>
+        {column.orders.map((order, index) => (
+          <Fragment key={order.key}>
+            <Row
+              order={order}
+              open={order.key === selected}
+              flip={flips?.get(order.key)}
+              actions={actions}
+              peek={PEEK[column.stage]}
+              apart
+            />
+            {open && index === rowEnd && (
+              <div
+                className="order order-panel"
+                data-stage={open.stage ?? 'none'}
+                style={{['--at' as string]: at % perRow}}
+              >
+                <Details order={open} flip={flips?.get(open.key)} actions={actions} note={noteOf(open)} />
+              </div>
+            )}
+          </Fragment>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 type BoardProps = {
   side: Filter;
   /** The open orders and those not opened yet, in the list's sort. */
@@ -56,8 +127,8 @@ type BoardProps = {
 /**
  * The open orders on a wide screen: one column per stage, as a parcel goes (to send, on its way, at a pick-up point,
  * delivered), wider the more orders it holds, its orders as cards side by side (the same rows as on a phone), a parcel
- * on its way or at a pick-up point showing its latest steps; an empty one folds into a narrow strip with its name down
- * it. Finished orders stay a list under it.
+ * on its way or at a pick-up point showing its latest steps, an open one's details under its row; an empty one folds
+ * into a narrow strip with its name down it. Finished orders stay a list under it.
  */
 export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
   if (0 === orders.length) return null;
@@ -73,29 +144,7 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
       </h2>
       <div className="columns">
         {columns.map(column => (
-          <section
-            key={column.stage}
-            className={0 < column.orders.length ? 'column' : 'column folded'}
-            data-stage={column.stage}
-            style={{['--cards' as string]: column.orders.length}}
-          >
-            <h3>
-              {column.title[side]} <span className="count">{column.orders.length}</span>
-            </h3>
-            {column.hint && 0 < column.orders.length && <p className="hint">{column.hint}</p>}
-            <div className="orders">
-              {column.orders.map(order => (
-                <Row
-                  key={order.key}
-                  order={order}
-                  open={order.key === selected}
-                  flip={flips?.get(order.key)}
-                  actions={actions}
-                  peek={PEEK[column.stage]}
-                />
-              ))}
-            </div>
-          </section>
+          <Lane key={column.stage} column={column} side={side} selected={selected} flips={flips} actions={actions} />
         ))}
       </div>
     </section>

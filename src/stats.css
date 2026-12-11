@@ -191,6 +191,27 @@
   color: var(--muted);
 }
 
+.sites tbody th .carrier-badge {
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  font-size: 12px;
+  vertical-align: -5px;
+}
+
+/* Delivery: the figures' unit smaller than the number, and a gap above each table. */
+.figure-value .unit {
+  margin-left: 6px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.figures + .days,
+.days + .days {
+  margin-top: 28px;
+}
+
 /* The resales' total, at the right end of their heading. */
 .heading-total {
   margin-left: auto;
