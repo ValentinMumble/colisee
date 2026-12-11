@@ -24,7 +24,7 @@ import type {Actions} from './Row.tsx';
 import {Section} from './Section.tsx';
 import {SITES} from './sites.ts';
 import {useSavedSort} from './sort.ts';
-import {SitePicker, SortMenu} from './Toolbar.tsx';
+import {ReadTimes, SitePicker, SortMenu} from './Toolbar.tsx';
 import {Totals} from './Totals.tsx';
 import {useTuckedToolbar} from './tuck.ts';
 import './orders.css';
@@ -278,6 +278,7 @@ export function Orders({totals, side, selected, onSelect}: OrdersProps) {
           </svg>
         </button>
         {refreshed && 'signed-out' !== problem && <span className="refreshed">{refreshed}</span>}
+        <ReadTimes readAt={status.readAt} />
       </div>
       {notice}
       <SiteNotices orders={counted} status={status} />

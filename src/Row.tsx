@@ -188,8 +188,8 @@ const Timeline = ({order, steps, className = 'timeline'}: {order: Order; steps: 
 );
 
 /**
- * What an open row shows under its title: the timeline, where the scans come from, the flip, the pick-up point, the
- * parcel, then the links and what you can do. Drawn only while open.
+ * What an open row shows under its title: the timeline and where the scans come from, then the flip, the pick-up
+ * point, the parcel, the links and what you can do (side by side on a wide board card). Drawn only while open.
  */
 const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek'> & {note: string}) => {
   const {onFollow, onUnmark, onIgnore} = actions;
@@ -198,79 +198,85 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek'> &
   const steps = shownSteps(order, note);
 
   return (
-    <>
-      {0 < steps.length && <Timeline order={order} steps={steps} />}
-      {scanned && <Sources order={order} />}
-      {flip && <FlipLine order={order} flip={flip} />}
-      {order.point &&
-        'purchase' === order.side &&
-        order.stage &&
-        ['paid', 'shipped', 'pickup'].includes(order.stage) && (
-          <Point point={order.point} ready={'pickup' === order.stage} />
-        )}
-      {(order.carrier || order.trackingNumber) && (
-        <p className="parcel">
-          {order.carrier && <span>{order.carrier}</span>}
-          {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
-        </p>
+    <div className="details">
+      {(0 < steps.length || scanned) && (
+        <div className="steps">
+          {0 < steps.length && <Timeline order={order} steps={steps} />}
+          {scanned && <Sources order={order} />}
+        </div>
       )}
-      {order.lastMile && (
-        <p className="parcel">
-          <span>Then {order.lastMile.carrier}</span>
-          <CopyNumber number={order.lastMile.number} />
+      <div className="about">
+        {flip && <FlipLine order={order} flip={flip} />}
+        {order.point &&
+          'purchase' === order.side &&
+          order.stage &&
+          ['paid', 'shipped', 'pickup'].includes(order.stage) && (
+            <Point point={order.point} ready={'pickup' === order.stage} />
+          )}
+        {(order.carrier || order.trackingNumber) && (
+          <p className="parcel">
+            {order.carrier && <span>{order.carrier}</span>}
+            {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
+          </p>
+        )}
+        {order.lastMile && (
+          <p className="parcel">
+            <span>Then {order.lastMile.carrier}</span>
+            <CopyNumber number={order.lastMile.number} />
+          </p>
+        )}
+        {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
+        <p className="links">
+          {label && (
+            <a href={label} {...outside}>
+              Label
+              <Away />
+            </a>
+          )}
+          {order.trackingUrl && (
+            <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
+              Track
+              <Away />
+            </a>
+          )}
+          {order.lastMile?.url && order.lastMile.url !== order.trackingUrl && (
+            <a href={order.lastMile.url} title={order.lastMile.number} {...outside}>
+              Last mile
+              <Away />
+            </a>
+          )}
+          {(order.conversationUrl ?? order.url) && (
+            <a href={order.conversationUrl ?? order.url} {...outside}>
+              Open on {siteName(order)}
+              <Away />
+            </a>
+          )}
+          {onFollow && isFollowable(order) && (
+            <button type="button" onClick={() => onFollow(order.key, !order.followed)}>
+              {order.followed ? 'Stop following' : 'Follow on 17TRACK'}
+            </button>
+          )}
+          {order.adKeys && onUnmark && (
+            <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
+              Not sold
+            </button>
+          )}
+          {onIgnore && !order.adKeys && (
+            <button
+              type="button"
+              onClick={() => onIgnore(order.key, !order.ignored)}
+              title={
+                order.ignored
+                  ? 'Count it in the totals, flips and To do again'
+                  : 'Not yours (bought for someone else): leave it out of the totals, flips and To do'
+              }
+            >
+              {order.ignored ? 'Count it again' : 'Ignore'}
+            </button>
+          )}
         </p>
-      )}
-      {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
-      <p className="links">
-        {label && (
-          <a href={label} {...outside}>
-            Label
-            <Away />
-          </a>
-        )}
-        {order.trackingUrl && (
-          <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
-            Track
-            <Away />
-          </a>
-        )}
-        {order.lastMile?.url && order.lastMile.url !== order.trackingUrl && (
-          <a href={order.lastMile.url} title={order.lastMile.number} {...outside}>
-            Last mile
-            <Away />
-          </a>
-        )}
-        {(order.conversationUrl ?? order.url) && (
-          <a href={order.conversationUrl ?? order.url} {...outside}>
-            Open on {siteName(order)}
-            <Away />
-          </a>
-        )}
-        {onFollow && isFollowable(order) && (
-          <button type="button" onClick={() => onFollow(order.key, !order.followed)}>
-            {order.followed ? 'Stop following' : 'Follow on 17TRACK'}
-          </button>
-        )}
-        {order.adKeys && onUnmark && (
-          <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
-            Not sold
-          </button>
-        )}
-        {onIgnore && !order.adKeys && (
-          <button
-            type="button"
-            onClick={() => onIgnore(order.key, !order.ignored)}
-            title={
-              order.ignored
-                ? 'Count it in the totals, flips and To do again'
-                : 'Not yours (bought for someone else): leave it out of the totals, flips and To do'
-            }
-          >
-            {order.ignored ? 'Count it again' : 'Ignore'}
-          </button>
-        )}
-      </p>
-    </>
+      </div>
+    </div>
   );
 };
 

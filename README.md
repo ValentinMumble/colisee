@@ -127,7 +127,7 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 
 `api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list (on a wide screen the open ones are a board, a lane per stage
-growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, an empty one folded into a narrow strip; finished stays a list under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
+growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps, an open one across its lane) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, an empty one folded into a narrow strip; finished stays a list under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage and, while open, a four-dash status bar) and its price (+ in green for a sale, − in white
 for a purchase; a green ↑ or a white ↓ on the photo's corner says which too); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when each was
@@ -147,7 +147,7 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   12 hours says so too, and to open one of its pages in Chrome or Safari on the Mac.
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
-- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read. On a
+- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button). On a
   phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a
   tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it. An open page loads
   its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15

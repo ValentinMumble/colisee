@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import type {Site} from '../api/_lib/orders.ts';
-import {ago} from './format.ts';
+import {ago, clock, moment} from './format.ts';
 import {SITES} from './sites.ts';
 
 type SitePickerProps = {
@@ -61,6 +61,33 @@ export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
         </div>
       )}
     </div>
+  );
+};
+
+/** The sites you browse yourself, whose orders are only as fresh as their last read. */
+const BROWSED = ['vinted', 'leboncoin'] as const;
+
+/**
+ * When Vinted and Leboncoin were last read (as you browse them, or the extension's background read): the time today,
+ * else the day and time. The full moment on hover.
+ */
+export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site, string>>}) => {
+  const today = new Date().toDateString();
+  const shown = BROWSED.flatMap(site => {
+    const at = readAt[site];
+
+    return at ? [{site, at}] : [];
+  });
+  if (0 === shown.length) return null;
+
+  return (
+    <p className="read-times">
+      {shown.map(({site, at}) => (
+        <span key={site} title={`${SITES[site].name} last read ${moment(at)}`}>
+          {SITES[site].name} <time dateTime={at}>{today === new Date(at).toDateString() ? clock(at) : moment(at)}</time>
+        </span>
+      ))}
+    </p>
   );
 };
 
