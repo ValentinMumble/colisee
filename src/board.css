@@ -1,10 +1,10 @@
 /* The wide-screen board: the open orders as cards, one lane per stage, and an open card's panel. */
 
-/* On a wide screen the open orders are a board across the whole window, at least as tall as it: one lane per stage
-   as a parcel goes, under a rule in its stage's colour, its orders as cards side by side, a little smaller than a
-   phone's rows (the title on two lines, the price under it). A lane grows with its orders, never wider than all of
-   them in one row, so a lane of one is one card wide and a lane of ten takes the room. Finished stays a list under
-   it, at the list's width. */
+/* On a wide screen the open orders are a board across the whole window: one lane per stage as a parcel goes, under a
+   rule in its stage's colour, its orders as cards side by side, a little smaller than a phone's rows (the title on two
+   lines, the price under it). A lane grows with its orders, never wider than all of them in one row, so a lane of one
+   is one card wide and a lane of ten takes the room. It ends where the window leaves room for the top of Finished, a
+   list under it at the list's width; a taller lane scrolls on its own. */
 .page:has(> .board) {
   max-width: none;
 }
@@ -27,7 +27,6 @@
 .board .columns {
   display: flex;
   gap: 20px;
-  min-height: calc(100dvh - 240px);
   margin-top: 16px;
   overflow-x: auto;
 }
@@ -36,6 +35,7 @@
   display: flex;
   flex: var(--cards) 1 0;
   flex-direction: column;
+  max-height: var(--lane-room, none);
   min-width: var(--card);
   max-width: calc(var(--cards) * (var(--card) + var(--card-gap)));
 }
@@ -51,9 +51,34 @@
   line-height: 1.1;
 }
 
+/* A lane with more cards than it shows fades out at the bottom while there is more to scroll to (where the browser
+   can tell; elsewhere the cut card says it). */
+@property --lane-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes lane-more {
+  from {
+    --lane-fade: 48px;
+  }
+
+  to {
+    --lane-fade: 0px;
+  }
+}
+
 .board .column .orders {
   display: grid;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 25%, transparent) transparent;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--lane-fade)), transparent);
+  animation: lane-more linear both;
+  animation-timeline: scroll(self);
   grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 100%), 1fr));
   gap: var(--card-gap);
   align-content: start;

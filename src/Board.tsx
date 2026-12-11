@@ -60,6 +60,33 @@ const useCardsPerRow = () => {
   return [grid, perRow] as const;
 };
 
+/** What the window keeps under the board for Finished: its heading and its first rows, so you see it is there. */
+const FINISHED_ROOM = 250;
+/** The least a lane is given on a short window, so a card or two still show whole. */
+const LEAST_LANE = 340;
+
+/**
+ * How tall a lane may be: from the board's top down to where the window leaves room for the top of Finished. Measured
+ * again when the window is resized or anything above the board (the To do strip, notices) changes height.
+ */
+const useLaneRoom = () => {
+  const [room, setRoom] = useState<number>();
+  const observer = useRef<ResizeObserver>(undefined);
+  const columns = useCallback((element: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    if (!element) return;
+    const measure = () => {
+      const top = element.getBoundingClientRect().top + window.scrollY;
+      setRoom(Math.max(LEAST_LANE, Math.round(window.innerHeight - top - FINISHED_ROOM)));
+    };
+    observer.current = new ResizeObserver(measure);
+    observer.current.observe(document.body);
+  }, []);
+  useEffect(() => () => observer.current?.disconnect(), []);
+
+  return [columns, room] as const;
+};
+
 type LaneProps = {
   column: Column & {orders: Order[]};
   side: Filter;
@@ -128,9 +155,11 @@ type BoardProps = {
  * The open orders on a wide screen: one column per stage, as a parcel goes (to send, on its way, at a pick-up point,
  * delivered), wider the more orders it holds, its orders as cards side by side (the same rows as on a phone), a parcel
  * on its way or at a pick-up point showing its latest steps, an open one's details under its row; an empty one folds
- * into a narrow strip with its name down it. Finished orders stay a list under it.
+ * into a narrow strip with its name down it. A lane taller than the window scrolls on its own, so the top of
+ * Finished, a list under the board, shows without scrolling the page.
  */
 export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
+  const [lanes, room] = useLaneRoom();
   if (0 === orders.length) return null;
   const columns = COLUMNS.map(column => ({
     ...column,
@@ -142,7 +171,7 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
       <h2>
         Open <span className="count">{orders.length}</span>
       </h2>
-      <div className="columns">
+      <div className="columns" ref={lanes} style={room ? {['--lane-room' as string]: `${room}px`} : undefined}>
         {columns.map(column => (
           <Lane key={column.stage} column={column} side={side} selected={selected} flips={flips} actions={actions} />
         ))}
