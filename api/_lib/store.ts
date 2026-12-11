@@ -18,6 +18,7 @@ import {
   withShipmentOrders,
 } from './orders.js';
 import {withShopPhoto} from './photos.js';
+import {settledToday} from './shops.js';
 import {withEuros} from './rates.js';
 
 /** Every order, by key (`vinted:<conversation>`, `leboncoin:<purchase>`). */
@@ -182,7 +183,7 @@ export async function readOrders(): Promise<Order[]> {
     return conversation ? {...order, conversationUrl: `https://www.leboncoin.fr/messages/id/${conversation}`} : order;
   });
 
-  return listOrders([...orders, ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
+  return listOrders([...orders.map(settledToday), ...salesInPerson(ads ?? {}, marks ?? {}, orders)]);
 }
 
 /** What a sale or purchase made in person is: added by hand, as there is no page to read it from. */

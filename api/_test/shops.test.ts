@@ -1,8 +1,9 @@
 // The shop readers against small made-up pages, shaped like the shops' own (no real orders, names or numbers). Shops
 // leave orders open, so a reader settles an old one by its age: the clock is fixed for these tests.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {Site} from '../_lib/orders.js';
+import type {Order, Site} from '../_lib/orders.js';
 import {readPage} from '../_lib/readers.js';
+import {settledToday} from '../_lib/shops.js';
 
 // The made-up pages go through the readers' table, as api/capture.ts sends a copied page.
 const readShop = (site: Site, url: string, body: unknown) => readPage({site, url, body}).facts;
@@ -16,6 +17,39 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('settledToday', () => {
+  const order = (site: Site, stage: Order['stage'], days: number): Order =>
+    ({
+      key: `${site}:1`,
+      site,
+      side: 'purchase',
+      title: 'Made-up item',
+      timeline: [],
+      stage,
+      createdAt: new Date(Date.parse(NOW) - days * 24 * 3600 * 1000).toISOString(),
+    }) as Order;
+
+  it('closes a shop order a week after delivery, and anything else not cancelled two months on', () => {
+    expect(settledToday(order('tradeinn', 'delivered', 8)).stage).toBe('done');
+    expect(settledToday(order('tradeinn', 'delivered', 3)).stage).toBe('delivered');
+    expect(settledToday(order('fnac', 'shipped', 61)).stage).toBe('done');
+    expect(settledToday(order('fnac', 'shipped', 20)).stage).toBe('shipped');
+    expect(settledToday(order('amazon', 'cancelled', 400)).stage).toBe('cancelled');
+  });
+
+  it("closes an eBay order two months after it was placed, and leaves Vinted's and Leboncoin's to their sites", () => {
+    expect(settledToday(order('ebay', 'delivered', 61)).stage).toBe('done');
+    expect(settledToday(order('ebay', 'delivered', 30)).stage).toBe('delivered');
+    expect(settledToday(order('vinted', 'delivered', 90)).stage).toBe('delivered');
+    expect(settledToday(order('leboncoin', 'shipped', 90)).stage).toBe('shipped');
+  });
+
+  it('keeps the same order when nothing changes', () => {
+    const open = order('tradeinn', 'shipped', 2);
+    expect(settledToday(open)).toBe(open);
+  });
 });
 
 describe('eBay', () => {

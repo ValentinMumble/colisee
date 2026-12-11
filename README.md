@@ -186,5 +186,7 @@ bar down each order in its stage's colour, with four dashes for where the parcel
 - Links open in a new tab, or in the site's app where it claims the address (Vinted's inbox, Leboncoin's messages).
 - eBay: purchases from the "Purchases" page (ebay.fr, .co.uk, .com), with the tracking link when eBay has one. Your
   sales pages (My eBay's sold list, Seller Hub's orders) are saved, with no reader yet. eBay
-  never closes an order, so one is over once its return window has closed or 60 days after it was placed. Prices in
+  never closes an order, so one is over once its return window has closed or 60 days after it was placed. The shops
+  leave theirs open too: a delivered one is over a week later, anything else not cancelled after 60 days. Colisée
+  applies both by the date each time it serves your orders, so they move to Finished with no new read. Prices in
   pounds or dollars are converted to euros at the European Central Bank's rate of the order's day (Frankfurter).

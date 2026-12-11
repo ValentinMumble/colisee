@@ -5,7 +5,7 @@
 
 import {fromParis} from './carriers.js';
 import {decodeEntities} from './entities.js';
-import type {Fact, Site, Stage, Step} from './orders.js';
+import type {Fact, Order, Site, Stage, Step} from './orders.js';
 import {cents, moneyOf, ONE_DAY, textOf, type Json} from './parse.js';
 
 /**
@@ -18,6 +18,29 @@ const settle = (stage: Stage, at: string | undefined): Stage => {
   if ('done' !== stage && 'cancelled' !== stage && age > 60 * ONE_DAY) return 'done';
 
   return stage;
+};
+
+/** The sites that close their orders themselves (and orders added by hand, done from the start). */
+const SELF_CLOSING: Site[] = ['vinted', 'leboncoin', 'person'];
+/** eBay never closes an order: one placed this long ago is over (its reader also reads the return window). */
+const EBAY_SETTLED = 60 * ONE_DAY;
+
+/**
+ * An order as it stands today: the shops' and eBay's are closed by Colisée as the days pass (a delivered shop order a
+ * week on, anything else two months on, eBay's two months after it was placed), each time the orders are served, not
+ * only when their pages are read again.
+ */
+export const settledToday = (order: Order): Order => {
+  if (!order.stage || SELF_CLOSING.includes(order.site)) return order;
+  const placed = Date.parse(order.createdAt ?? '');
+  const stage =
+    'ebay' === order.site
+      ? 'done' !== order.stage && 'cancelled' !== order.stage && Date.now() - placed > EBAY_SETTLED
+        ? 'done'
+        : order.stage
+      : settle(order.stage, order.updatedAt ?? order.createdAt);
+
+  return stage === order.stage ? order : {...order, stage};
 };
 
 /** A shop's price: in euros unless it says otherwise. */
