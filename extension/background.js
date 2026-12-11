@@ -232,8 +232,13 @@ const queue = async task => {
   working = false;
 };
 
-/** A site's open orders are read again from its pages (page-hook.js's sweep) at most this often. */
+/** A site's open orders are read again in the background (and in a tab opened for that) at most this often. */
 const SWEEP_EVERY = 15 * 60 * 1000;
+/**
+ * And from a page you open yourself (page-hook.js's sweep) at most this often: you are looking, so it reads unless it
+ * just did, whichever page of the site it is (the home page as much as an order's).
+ */
+const PAGE_SWEEP_EVERY = 2 * 60 * 1000;
 
 /** The site's open orders, by their ids there, from `npm run dev` or else the live site with your key. */
 const askOpen = async site => {
@@ -270,13 +275,16 @@ const setSwept = async (site, at) => {
 /** The sites whose turn is being taken now: two asks at the same moment (two tabs, a tab and the alarm) read once. */
 const taking = new Set();
 
-/** Takes a site's turn to read its open orders again, if it is time: a page's sweep and the background read share it. */
-const takeTurn = async site => {
+/**
+ * Takes a site's turn to read its open orders again, if the last read is older than `every`: a page's sweep and the
+ * background read share it, a page waiting less.
+ */
+const takeTurn = async (site, every = SWEEP_EVERY) => {
   if (taking.has(site)) return null;
   taking.add(site);
   try {
     const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
-    if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return null;
+    if (!recording || Date.now() - (sweptAt[site] ?? 0) < every) return null;
     await setSwept(site, Date.now());
     const ids = await openOrders(site);
     if (!ids) await setSwept(site, sweptAt[site]);
@@ -456,59 +464,86 @@ const readInBackground = async site => {
     // reads them with fresh headers rather than wait 15 minutes. Not when the site asked to slow down.
     if (429 !== error?.status) await setSwept(site, undefined);
     console.warn('Colisée background read stopped', error);
+    // Leboncoin refused: one of its pages reads them instead, in a tab of its own (below).
+    if ('leboncoin' === site && undefined !== error?.status && 429 !== error.status) await openLeboncoinTab();
   }
 };
 
 /**
- * Vinted refuses calls that do not come from its own pages. So while it has open orders and none of its orders was read
- * for an hour (in this browser or another: Colisée says when), a Vinted page opens in a background tab, reads them as
- * any of its pages does (page-hook.js's sweep), and closes when that is done, or after 3 minutes at most. Checked a
- * little under the hour: the read lands a few seconds after its alarm, so two alarms later (an hour) it is just under
- * an hour old, and a full hour would skip that turn and read only every hour and a half.
+ * A page of each site opened in a background tab to read it, as any of its pages does (page-hook.js's sweep): the tab
+ * closes when that is done, or after 3 minutes at most. Vinted refuses calls that do not come from its own pages, so
+ * it is always read that way; Leboncoin only when it refused the background read (its kept sign-in expired).
  */
-const VINTED_TAB_EVERY = 55 * 60 * 1000;
-const VINTED_PAGE = 'https://www.vinted.fr/inbox';
-/** The tab opened for that (its id, in this browser's session), and the alarm that closes it if its read never ends. */
-const OPENED_TAB = 'openedVintedTab';
-const CLOSE_ALARM = 'close-vinted-tab';
+const READ_PAGES = {
+  vinted: 'https://www.vinted.fr/inbox',
+  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions',
+};
+/** The tab opened for a site (its id, in this browser's session), and the alarm that closes it if its read never ends. */
+const openedKey = site => `opened-${site}-tab`;
+const closeAlarm = site => `close-${site}-tab`;
 
-const closeVintedTab = async () => {
-  const {[OPENED_TAB]: opened} = await chrome.storage.session.get(OPENED_TAB);
+const closeOpenedTab = async site => {
+  const key = openedKey(site);
+  const {[key]: opened} = await chrome.storage.session.get(key);
   if (undefined === opened) return;
-  await chrome.storage.session.remove(OPENED_TAB);
-  await chrome.alarms.clear(CLOSE_ALARM);
+  await chrome.storage.session.remove(key);
+  await chrome.alarms.clear(closeAlarm(site));
   await chrome.tabs.remove(opened).catch(() => {});
 };
 
-const isOpenedTab = async tabId => {
-  const {[OPENED_TAB]: opened} = await chrome.storage.session.get(OPENED_TAB);
+/** The site a tab was opened to read, if it was one of those. */
+const openedFor = async tabId => {
+  if (undefined === tabId) return undefined;
+  const sites = Object.keys(READ_PAGES);
+  const opened = await chrome.storage.session.get(sites.map(openedKey));
 
-  return undefined !== tabId && opened === tabId;
+  return sites.find(site => opened[openedKey(site)] === tabId);
 };
 
-const openVintedTab = async () => {
+/**
+ * Opens a site's page in a background tab to read it, unless one is open already, or it is not time: the last read of
+ * its orders (in this browser or another: Colisée says when) is younger than `every`.
+ */
+const openReadTab = async (site, every) => {
   const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
-  if (!recording || Date.now() - (sweptAt.vinted ?? 0) < SWEEP_EVERY) return;
-  if ((await chrome.storage.session.get(OPENED_TAB))[OPENED_TAB] !== undefined) return;
-  const open = await askOpen('vinted');
+  if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return;
+  if (undefined !== (await chrome.storage.session.get(openedKey(site)))[openedKey(site)]) return;
+  const open = await askOpen(site);
   if (!open?.ids.length) return;
-  const readAt = Date.parse(open.readAt ?? '') || (sweptAt.vinted ?? 0);
-  if (Date.now() - readAt < VINTED_TAB_EVERY) return;
+  const readAt = Date.parse(open.readAt ?? '') || (sweptAt[site] ?? 0);
+  if (Date.now() - readAt < every) return;
   try {
-    const tab = await chrome.tabs.create({url: VINTED_PAGE, active: false});
-    await chrome.storage.session.set({[OPENED_TAB]: tab.id});
-    await chrome.alarms.create(CLOSE_ALARM, {delayInMinutes: 3});
+    const tab = await chrome.tabs.create({url: READ_PAGES[site], active: false});
+    await chrome.storage.session.set({[openedKey(site)]: tab.id});
+    await chrome.alarms.create(closeAlarm(site), {delayInMinutes: 3});
   } catch (error) {
     // No browser window open: the next alarm tries again.
-    console.warn('Colisée could not open a Vinted tab', error);
+    console.warn(`Colisée could not open a ${site} tab`, error);
   }
 };
 
+/**
+ * Vinted: while it has open orders and none was read for an hour. Checked a little under the hour: the read lands a
+ * few seconds after its alarm, so two alarms later (an hour) it is just under an hour old, and a full hour would skip
+ * that turn and read only every hour and a half.
+ */
+const openVintedTab = () => openReadTab('vinted', 55 * 60 * 1000);
+
+/**
+ * Leboncoin, after it refused the background read: while it has open orders and none was read in the last 25 minutes
+ * (a little under the alarm's 30, so another browser's read just now is enough).
+ */
+const openLeboncoinTab = () => openReadTab('leboncoin', 25 * 60 * 1000);
+
 chrome.alarms?.onAlarm.addListener(alarm => {
-  if (CLOSE_ALARM === alarm.name) void closeVintedTab();
+  const site = Object.keys(READ_PAGES).find(each => closeAlarm(each) === alarm.name);
+  if (site) void closeOpenedTab(site);
 });
 chrome.tabs.onRemoved.addListener(async tabId => {
-  if (await isOpenedTab(tabId)) await chrome.storage.session.remove(OPENED_TAB);
+  const site = await openedFor(tabId);
+  if (!site) return;
+  await chrome.storage.session.remove(openedKey(site));
+  await chrome.alarms.clear(closeAlarm(site));
 });
 
 /** Every 30 minutes while the browser runs: Vinted (in a tab of its own, see above), then Leboncoin. */
@@ -551,10 +586,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const site = siteOf(sender.tab.url);
   if ('vinted' !== site && 'leboncoin' !== site) return false;
   void (async () => {
-    const ids = await takeTurn(site);
+    const opened = await openedFor(sender.tab.id);
+    const ids = await takeTurn(site, opened ? SWEEP_EVERY : PAGE_SWEEP_EVERY);
     reply({ids});
-    // The tab opened to read Vinted, with nothing to read after all: closed once its own page calls went out.
-    if (!ids && (await isOpenedTab(sender.tab.id))) setTimeout(() => void closeVintedTab(), 5000);
+    // A tab opened to read the site, with nothing to read after all: closed once its own page calls went out.
+    if (!ids && opened) setTimeout(() => void closeOpenedTab(opened), 5000);
   })();
 
   return true;
@@ -564,7 +600,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 chrome.runtime.onMessage.addListener((message, sender) => {
   if ('sweep-done' !== message?.type) return false;
   void (async () => {
-    if (await isOpenedTab(sender.tab?.id)) await closeVintedTab();
+    const opened = await openedFor(sender.tab?.id);
+    if (opened) await closeOpenedTab(opened);
   })();
 
   return false;

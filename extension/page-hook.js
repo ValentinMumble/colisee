@@ -4,9 +4,9 @@
 // Vinted order's parcel has been sent, the tracking that the order's "informations de suivi" link would load, once per
 // order and tab; on an Amazon orders page, the other years and pages of your order history (see loadAmazonHistory);
 // after you post, edit or take down an ad on Leboncoin or Vinted, your list of ads, as its page would load it (see
-// readAds, also run 5 s after any of their pages opens, at most every 5 minutes); and
-// on any Vinted or Leboncoin page, every 15 minutes at most, your open orders there, each as its own page would load
-// it, so you need not open them one by one (see sweep). It also hands background.js the headers the page sends to
+// readAds, also run 5 s after any of their pages opens, at most every 5 minutes); and on any Vinted or Leboncoin page,
+// unless they were read in the last 2 minutes, your open orders there, each as its own page would load it, so you need
+// not open them one by one (see sweep). It also hands background.js the headers the page sends to
 // those sites' servers, which its own reads every 30 minutes send too (see noteHeaders).
 //
 // It also notes every data call the page makes (from the browser's own timing list), so relay.js can tell when a call
@@ -704,10 +704,10 @@
 
   /**
    * Your open orders on this site, brought up to date without opening each one: their ids come from Colisée (through
-   * relay.js and background.js, which let a site's sweep run every 15 minutes at most), and each is read with the calls
-   * its own page makes, with the page's own headers, one at a time. On Vinted: the conversation (its steps), the
-   * shipment, and once the parcel is sent its tracking. On Leboncoin: the transaction (carrier, tracking, parcel step).
-   * The notice on the page says how far it got.
+   * relay.js and background.js, which let a page read them unless they were read in the last 2 minutes), and each is
+   * read with the calls its own page makes, with the page's own headers, one at a time. On Vinted: the conversation (its
+   * steps), the shipment, and once the parcel is sent its tracking. On Leboncoin: the transaction (carrier, tracking,
+   * parcel step). The notice on the page says how far it got.
    */
   const sweep = async (site, ids) => {
     const progress = (text, ongoing) => post({kind: 'progress', url: location.href, text, ongoing});

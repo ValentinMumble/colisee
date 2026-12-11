@@ -92,13 +92,15 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   open each order once for its items. On Tradeinn, "Mon compte" shows only your last 5 orders: pick each year in its
   year filter for the older ones. The extension also loads the tracking of each sent parcel there, as its tracking
   button does (carrier steps and the Mondial Relay link).
-- On any Vinted or Leboncoin page (every 15 minutes at most per site) it brings your open orders there up to date
+- On any Vinted or Leboncoin page, the home page as much as an order's (unless they were read in the last 2 minutes),
+  it brings your open orders there up to date
   itself: the order lists for new ones, then each open order as its page would load it (Vinted's conversation,
   shipment, tracking, and the label of a sale to send; Leboncoin's transaction), one call every 1.5 s. No need to open each conversation. Any of
   their pages also reads your ads (at most every 5 minutes): Vinted's profile page, Leboncoin's "Mes annonces" call
   (kept from the last visit to that page).
   In Chrome and Safari it also does so with no page open. For Leboncoin, every 30 minutes, it sends the calls itself
-  with the headers its pages last sent (kept in the extension's storage; refusals go to the popup's log). Vinted refuses
+  with the headers its pages last sent (kept in the extension's storage; refusals go to the popup's log); when Leboncoin
+  refuses them (that sign-in expired), it opens "Mes transactions" in a background tab instead, as for Vinted. Vinted refuses
   calls that do not come from its pages, so while it has open orders not read for an hour (by either browser), the
   extension opens its inbox in a background tab, lets the page read them, and closes it when done (3 minutes at most).
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
