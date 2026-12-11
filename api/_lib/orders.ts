@@ -525,13 +525,17 @@ const leboncoinOrderUrl = (purchaseId: unknown) => `https://www.leboncoin.fr/com
 const LEBONCOIN_PARCEL: Record<string, {label: string; stage: Stage}> = {
   shipped_by_sender: {label: 'Handed to the carrier', stage: 'shipped'},
   in_transit: {label: 'On its way', stage: 'shipped'},
+  // "En cours de livraison": with the carrier's driver, on its way to the buyer or the pick-up point.
+  managed_by_delivery_person: {label: 'Out for delivery', stage: 'shipped'},
+  delivered: {label: 'Delivered', stage: 'delivered'},
 };
 
 const leboncoinParcelOf = (event: string): {label: string; stage?: Stage} => {
   const known = LEBONCOIN_PARCEL[event];
   if (known) return known;
   if (/pick.?up|relay|available|point/.test(event)) return {label: 'At the pick-up point', stage: 'pickup'};
-  if (/deliver|picked|collected|received/.test(event)) return {label: 'Delivered', stage: 'delivered'};
+  // Delivered as a word of its own, never a parcel with its delivery person or a delivery that failed.
+  if (/(^|_)delivered($|_)|picked|collected|received/.test(event)) return {label: 'Delivered', stage: 'delivered'};
   if (/transit|ship|sent|carrier/.test(event)) return {label: 'On its way', stage: 'shipped'};
 
   return {label: spelledOut(event)};

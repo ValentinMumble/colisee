@@ -188,6 +188,27 @@ describe('Leboncoin', () => {
   it('gives a sale its shipping label', () => {
     expect(transaction(true)).toMatchObject({side: 'sale', labelUrl: 'https://example.com/voucher.pdf'});
   });
+
+  it('reads a parcel with its delivery person as on its way, not delivered', () => {
+    const [fact] = readCapture({
+      site: 'leboncoin',
+      url: 'https://api.leboncoin.fr/api/consumergoods/proxy/v2/pages/transactions/988',
+      body: {
+        id: 988,
+        is_seller: true,
+        item: {id: 556, title: 'Lampe de bureau'},
+        parcel: {
+          last_event_status: 'managed_by_delivery_person',
+          last_event_occurred_at: '2026-12-11T08:12:49.000000000Z',
+        },
+      },
+    });
+
+    expect(fact).toMatchObject({
+      stage: 'shipped',
+      timeline: [{at: '2026-12-11T08:12:49.000Z', label: 'Out for delivery'}],
+    });
+  });
 });
 
 describe('Fnac', () => {
