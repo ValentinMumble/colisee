@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Site} from '../api/_lib/orders.ts';
 import {fetchAds, KEPT_ADS, postJson, type Problem} from './api.ts';
-import {cached, keep} from './cache.ts';
+import {cached, keep, remembered} from './cache.ts';
 import {day} from './format.ts';
 import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
 import {Amount, Away} from './marks.tsx';
@@ -233,7 +233,8 @@ const Totals = ({items}: {items: Item[]}) => {
 
 /** Your own ads (Leboncoin's "Mes annonces", your Vinted profile), as the extension last read them: on sale first. */
 export function Ads({totals}: {totals: HTMLElement | null}) {
-  const [ads, setAds] = useState<Ad[] | null>(null);
+  // The ads in memory from another tab first, so switching here draws at once.
+  const [ads, setAds] = useState<Ad[] | null>(() => remembered<Ad[]>(KEPT_ADS) ?? null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [sort, setSort] = useSavedSort('colisee.adsSort', SORTS);
   const [sites, setSites] = useState<Site[]>([]);

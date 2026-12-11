@@ -1,4 +1,4 @@
-import {useEffect, useState, type FormEvent, type ReactNode} from 'react';
+import {useEffect, useEffectEvent, useState, type FormEvent, type ReactNode} from 'react';
 import {Ads} from './Ads.tsx';
 import {forget} from './cache.ts';
 import {Orders} from './Orders.tsx';
@@ -168,11 +168,23 @@ const Setup = () => (
 export function App() {
   const [route, setRoute] = useState<Route>(firstRoute);
   // The title bar's slot for the totals, which the Orders page fills.
-  const [totals, setTotals] = useState<HTMLAnchorElement | null>(null);
+  const [totals, setTotals] = useState<HTMLButtonElement | null>(null);
   const {tab} = route;
   const index = TABS.findIndex(entry => entry.id === tab);
   useRefreshWhenBack();
   useRefreshWhenChanged();
+
+  // How wide the tabs are, for the title bar to keep just that room on their left (on a wide screen they sit in it).
+  const [dock, setDock] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!dock) return;
+    const measure = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--dock-width', `${dock.offsetWidth}px`),
+    );
+    measure.observe(dock);
+
+    return () => measure.disconnect();
+  }, [dock]);
 
   useEffect(() => {
     const back = () => setRoute(routeOf(window.location.pathname));
@@ -208,6 +220,18 @@ export function App() {
     }
   };
 
+  // A tap on the totals opens Stats, or scrolls it to the top. Listened for on the slot itself: the page draws the
+  // totals in it through a portal, and React passes a click in a portal to the page that drew it, never to the slot.
+  // (As a link, the slot's own navigation then reloaded the whole page, a white flash.)
+  const openStats = useEffectEvent(() => choose('stats'));
+  useEffect(() => {
+    if (!totals) return;
+    const open = () => openStats();
+    totals.addEventListener('click', open);
+
+    return () => totals.removeEventListener('click', open);
+  }, [totals]);
+
   return (
     <div className="shell">
       <PullToRefresh />
@@ -222,16 +246,8 @@ export function App() {
         >
           <h1>colisée</h1>
         </a>
-        {/* The totals, which the tab shown fills; a tap opens the Stats view. */}
-        <a
-          className="totals"
-          href="/stats"
-          ref={setTotals}
-          onClick={event => {
-            event.preventDefault();
-            choose('stats');
-          }}
-        />
+        {/* The totals, which the tab shown fills; a tap opens the Stats view (listened for below). */}
+        <button type="button" className="totals" ref={setTotals} />
       </header>
       <main className="page">
         {'ads' === tab && <Ads totals={totals} />}
@@ -248,6 +264,7 @@ export function App() {
       </main>
       {/* Setup is not in the dock: it is at /setup, and the "not signed in" notice links to it. */}
       <nav
+        ref={setDock}
         className={index < 0 ? 'dock no-tab' : 'dock'}
         aria-label="Views"
         style={{['--count' as string]: TABS.length, ['--index' as string]: index}}

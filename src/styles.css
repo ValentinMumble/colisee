@@ -128,10 +128,14 @@ code {
   flex-direction: column;
   align-items: flex-end;
   min-width: 0;
-  margin-left: auto;
-  padding-left: clamp(16px, 6vw, 48px);
+  margin: 0 0 0 auto;
+  padding: 0 0 0 clamp(16px, 6vw, 48px);
+  font: inherit;
   color: inherit;
-  text-decoration: none;
+  text-align: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -332,7 +336,9 @@ code {
 }
 
 /* Wide screens: the tabs sit in the top bar, on the right, as poster type: bold words in a row, no glass or icons,
-   the chosen one reversed out of white (from 1000px: four tabs, the name and the totals need the room). */
+   the chosen one reversed out of white (from 1000px: four tabs, the name and the totals need the room). The bar keeps
+   the tabs' own width free on its right (--dock-width, measured in App.tsx), so the totals end 40px before them, and
+   the tabs are centred on the name's line, as the totals are. */
 /* Stats is a tab of its own on a wide screen only. */
 .dock-tab.wide-only {
   display: none;
@@ -340,7 +346,11 @@ code {
 
 @media (min-width: 1000px) {
   .topbar {
-    padding-right: calc(500px + 2 * max(20px, env(safe-area-inset-right)));
+    padding-right: calc(var(--dock-width, 351px) + 40px + max(20px, env(safe-area-inset-right)));
+  }
+
+  .topbar h1 {
+    line-height: 48px;
   }
 
   .dock-tab.wide-only {
@@ -349,7 +359,7 @@ code {
 
   .dock {
     position: fixed;
-    top: calc(26px + env(safe-area-inset-top));
+    top: calc(12px + (48px - 34px) / 2 + env(safe-area-inset-top));
     bottom: auto;
     left: auto;
     right: max(20px, env(safe-area-inset-right));

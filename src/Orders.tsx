@@ -14,7 +14,7 @@ import {
   type Problem,
 } from './api.ts';
 import {Board, useWide} from './Board.tsx';
-import {cached, keep} from './cache.ts';
+import {cached, keep, remembered} from './cache.ts';
 import {duesOf, flipsOf, matches} from './items.ts';
 import {ProblemNotice, SiteNotices, StillOnSale, ToDo} from './Notices.tsx';
 import {eurosOf, isFollowable, OPEN, ORDER_SORTS, rowId, sorted, stepsOf, type Filter} from './order.ts';
@@ -46,15 +46,25 @@ type OrdersProps = {
 
 /** Your orders: the ones kept from the last visit first, then the server's (Redis, filled by the extension). */
 export function Orders({totals, side, selected, onSelect}: OrdersProps) {
-  const [orders, setOrders] = useState<Order[] | null>(null);
+  // The list in memory from another tab first, so switching here draws at once.
+  const [orders, setOrders] = useState<Order[] | null>(() => {
+    const kept = remembered<Order[] | Answer>(KEPT);
+
+    return kept ? answerOf(kept).orders : null;
+  });
   const wide = useWide();
-  const [status, setStatus] = useState<ReadStatus>({readAt: {}, missed: {}});
+  const [status, setStatus] = useState<ReadStatus>(() => {
+    const kept = remembered<Order[] | Answer>(KEPT);
+    const answer = kept ? answerOf(kept) : undefined;
+
+    return {readAt: answer?.readAt ?? {}, missed: answer?.missed ?? {}};
+  });
   // What the server says again (coming back, a pull) keeps the objects on screen: nothing it did not change redraws.
   const take = (answer: Answer) => {
     setOrders(previous => reuseOrders(previous, answer.orders));
     setStatus(previous => keepIfSame(previous, {readAt: answer.readAt ?? {}, missed: answer.missed ?? {}}));
   };
-  const [ads, setAds] = useState<Ad[]>([]);
+  const [ads, setAds] = useState<Ad[]>(() => remembered<Ad[]>(KEPT_ADS) ?? []);
   const takeAds = (next: Ad[]) => setAds(previous => keepIfSame(previous, next));
   const [query, setQuery] = useState('');
   // An order opened from its address is scrolled to once the list is there.

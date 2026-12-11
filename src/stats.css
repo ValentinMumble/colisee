@@ -1,5 +1,86 @@
 /* The Stats view: the same poster as the lists, big bold numbers under heavy rules. */
 
+/* A dashboard. On a phone, one column: what to check, the headline figures, then the panels in this order. */
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+}
+
+.dashboard .section + .section {
+  margin-top: 0;
+}
+
+.dashboard-column {
+  display: contents;
+}
+
+/* The headline figures have no heading: the title bar's rule is theirs, so no second rule right under it. */
+.panel-headline .figures {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.panel-years {
+  order: 1;
+}
+
+.panel-sites {
+  order: 2;
+}
+
+.panel-resales {
+  order: 3;
+}
+
+.panel-numbers {
+  order: 4;
+}
+
+.panel-delivery {
+  order: 5;
+}
+
+.panel-points {
+  order: 6;
+}
+
+/* From 1000px wide: wider than the lists, the headline across the top in bigger type, then two columns that each
+   stack their panels, money on the wide left and the lists on the right, so a short panel leaves no hole. */
+@media (min-width: 1000px) {
+  .page:has(> .dashboard) {
+    max-width: 1440px;
+  }
+
+  .dashboard {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    align-items: start;
+    gap: 56px;
+  }
+
+  .dashboard > :not(.dashboard-column) {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-column {
+    display: flex;
+    flex-direction: column;
+    gap: 56px;
+  }
+
+  .panel-headline .figure-value {
+    font-size: clamp(44px, 4vw, 60px);
+  }
+
+  /* Delivery's two tables side by side when the column has room for both. */
+  .delivery-tables {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 0 32px;
+  }
+}
+
 .stats .sale {
   color: var(--money-in);
 }
@@ -207,9 +288,63 @@
   letter-spacing: 0;
 }
 
-.figures + .days,
+.figures + .delivery-tables > .days:first-child,
 .days + .days {
   margin-top: 28px;
+}
+
+/* Pick-up points: the carrier's disc beside the point's name, its town and carriers under it. */
+.places .place {
+  display: flex;
+  align-items: flex-start;
+}
+
+.places tbody th small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.places td {
+  white-space: nowrap;
+}
+
+.places th:not(:last-child),
+.places td:not(:last-child) {
+  padding-right: 16px;
+}
+
+/* The button under a list that shows the rest of it, a chevron after its label, pointing up once the rest shows. */
+.unfold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.fold-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  transition: transform 0.2s;
+}
+
+.unfold[aria-expanded='true'] .fold-mark {
+  transform: rotate(180deg);
 }
 
 /* The resales' total, at the right end of their heading. */

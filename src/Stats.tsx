@@ -1,9 +1,10 @@
 import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import type {Order, Site} from '../api/_lib/orders.ts';
-import {cached, keep} from './cache.ts';
+import {cached, keep, remembered} from './cache.ts';
 import {daysNumber, daysText, deliveryOf, LONGEST_DAYS, typical, type Delivery} from './delivery.ts';
 import {flipsOf, type Flip} from './items.ts';
+import {pointsOf} from './points.ts';
 import {answerOf, fetchOrders, KEPT, postJson, type Answer, type Problem} from './api.ts';
 import {day, moneyText} from './format.ts';
 import {Amount, CarrierBadge} from './marks.tsx';
@@ -31,15 +32,15 @@ const Figure = ({label, children, note}: {label: string; children: ReactNode; no
   </div>
 );
 
-/** Sold, bought, and what is left between them. */
-const Balance = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
+/** The dashboard's top: sold, bought, what is left between them, and what resales made. */
+const Headline = ({sales, purchases, flips}: {sales: Order[]; purchases: Order[]; flips: Flip[]}) => {
   const sold = euros(sales);
   const bought = euros(purchases);
   const balance = sold - bought;
+  const gain = flips.reduce((sum, flip) => sum + flip.gain, 0);
 
   return (
-    <section className="section stats">
-      <h2>Balance</h2>
+    <section className="section stats panel-headline" aria-label="Balance">
       <div className="figures">
         <Figure label="Sold" note={plural(sales.length, 'sale')}>
           <span className="sale">
@@ -54,6 +55,13 @@ const Balance = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
         <Figure label="Balance" note="Sold minus bought">
           <Amount cents={Math.abs(balance)} sign={0 <= balance ? '+' : '−'} whole />
         </Figure>
+        {0 < flips.length && (
+          <Figure label="Resales" note={`${plural(flips.length, 'thing')} sold again`}>
+            <span className={0 <= gain ? 'sale' : undefined}>
+              <Amount cents={Math.abs(gain)} sign={0 <= gain ? '+' : '−'} whole />
+            </span>
+          </Figure>
+        )}
       </div>
     </section>
   );
@@ -88,7 +96,7 @@ const ByYear = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
   if (0 === rows.length) return null;
 
   return (
-    <section className="section stats">
+    <section className="section stats panel-years">
       <h2>By year</h2>
       <Key />
       <ol className="years">
@@ -149,7 +157,7 @@ const BySite = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
     );
 
   return (
-    <section className="section stats">
+    <section className="section stats panel-sites">
       <h2>By site</h2>
       <table className="sites">
         <thead>
@@ -178,11 +186,16 @@ const BySite = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => {
   );
 };
 
+/** Resales listed before the rest folds under "Show more". */
+const RESALES_SHOWN = 20;
+
 /**
  * What you bought and sold again (items.ts pairs them by title), newest sale first: what it cost, what it sold for,
- * and the difference; the total in the heading. A tap opens the sale.
+ * and the difference; the total in the heading. The first RESALES_SHOWN show, the rest fold under a button. A tap
+ * opens the sale.
  */
 const Resales = ({flips, onOpen}: {flips: Flip[]; onOpen: (key: string) => void}) => {
+  const [unfolded, setUnfolded] = useState(false);
   if (0 === flips.length) return null;
   const gain = flips.reduce((sum, flip) => sum + flip.gain, 0);
   const signed = (cents: number) => (
@@ -192,16 +205,17 @@ const Resales = ({flips, onOpen}: {flips: Flip[]; onOpen: (key: string) => void}
     </b>
   );
   const newest = [...flips].sort((one, other) => (other.sale.createdAt ?? '').localeCompare(one.sale.createdAt ?? ''));
+  const folded = newest.length - RESALES_SHOWN;
 
   return (
-    <section className="section stats">
+    <section className="section stats panel-resales">
       <h2>
         Resales <span className="count">{flips.length}</span>
         <span className="heading-total">{signed(gain)}</span>
       </h2>
       <p className="hint">Things you bought and sold again. Fees and postage are left out.</p>
       <ul className="resales">
-        {newest.map(flip => (
+        {(unfolded ? newest : newest.slice(0, RESALES_SHOWN)).map(flip => (
           <li key={flip.sale.key}>
             <button type="button" onClick={() => onOpen(flip.sale.key)}>
               <span className="resale-title">{flip.sale.title}</span>
@@ -215,6 +229,14 @@ const Resales = ({flips, onOpen}: {flips: Flip[]; onOpen: (key: string) => void}
           </li>
         ))}
       </ul>
+      {0 < folded && (
+        <button type="button" className="unfold" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
+          {unfolded ? 'Show fewer' : `Show ${folded} more`}
+          <svg className="fold-mark" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M2.5 4.5 6 8l3.5-3.5" />
+          </svg>
+        </button>
+      )}
     </section>
   );
 };
@@ -228,7 +250,7 @@ const ToCheck = ({flips, onAnswer}: {flips: Flip[]; onAnswer: (flip: Flip, same:
   const newest = [...flips].sort((one, other) => (other.sale.createdAt ?? '').localeCompare(one.sale.createdAt ?? ''));
 
   return (
-    <section className="section stats">
+    <section className="section stats panel-check">
       <h2>
         To check <span className="count">{flips.length}</span>
       </h2>
@@ -314,7 +336,7 @@ const Deliveries = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) =>
   const onTheRoad = (deliveries: Delivery[]) => deliveries.flatMap(delivery => delivery.onTheRoad ?? []);
 
   return (
-    <section className="section stats">
+    <section className="section stats panel-delivery">
       <h2>Delivery</h2>
       <p className="hint">
         From payment to the door or the pick-up point; half the parcels take less, half more. Over {LONGEST_DAYS} days
@@ -325,48 +347,103 @@ const Deliveries = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) =>
         <DaysFigure label="Your sales arrive in" values={days(sold)} note="sale" />
         <DaysFigure label="Your purchases arrive in" values={days(bought)} note="purchase" />
       </div>
-      <table className="sites days">
+      <div className="delivery-tables">
+        <table className="sites days">
+          <thead>
+            <tr>
+              <th>Site</th>
+              <th>Sales</th>
+              <th>Purchases</th>
+            </tr>
+          </thead>
+          <tbody>
+            {grouped(delivery => delivery.order.site).map(([site, deliveries]) => (
+              <tr key={site}>
+                <th>
+                  <span className={`badge ${site}`} aria-hidden="true">
+                    {SITES[site as Site].initial}
+                  </span>
+                  {SITES[site as Site].name}
+                </th>
+                <DaysCell values={days(deliveries.filter(delivery => 'sale' === delivery.order.side))} />
+                <DaysCell values={days(deliveries.filter(delivery => 'purchase' === delivery.order.side))} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <table className="sites days">
+          <thead>
+            <tr>
+              <th>Carrier</th>
+              <th>From payment</th>
+              <th>On the road</th>
+            </tr>
+          </thead>
+          <tbody>
+            {grouped(delivery => delivery.carrier).map(([carrier, deliveries]) => (
+              <tr key={carrier}>
+                <th>
+                  <CarrierBadge carrier={carrier} />
+                  {carrier}
+                </th>
+                <DaysCell values={days(deliveries)} />
+                <DaysCell values={onTheRoad(deliveries)} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+};
+
+/**
+ * Where your purchases waited for you: each pick-up point with its carrier, how many parcels went there and when last,
+ * and how long they took from payment.
+ */
+const PickupPoints = ({purchases}: {purchases: Order[]}) => {
+  const points = pointsOf(purchases);
+  if (0 === points.length) return null;
+  const parcels = points.reduce((sum, point) => sum + point.parcels, 0);
+
+  return (
+    <section className="section stats panel-points">
+      <h2>Pick-up points</h2>
+      <p className="hint">
+        {plural(parcels, 'purchase')} collected at {plural(points.length, 'point')}; the days are from payment to the
+        point, half the parcels taking less, half more.
+      </p>
+      <table className="sites days places">
         <thead>
           <tr>
-            <th>Site</th>
-            <th>Sales</th>
-            <th>Purchases</th>
+            <th>Point</th>
+            <th>Parcels</th>
+            <th>Arrive in</th>
           </tr>
         </thead>
         <tbody>
-          {grouped(delivery => delivery.order.site).map(([site, deliveries]) => (
-            <tr key={site}>
-              <th>
-                <span className={`badge ${site}`} aria-hidden="true">
-                  {SITES[site as Site].initial}
-                </span>
-                {SITES[site as Site].name}
-              </th>
-              <DaysCell values={days(deliveries.filter(delivery => 'sale' === delivery.order.side))} />
-              <DaysCell values={days(deliveries.filter(delivery => 'purchase' === delivery.order.side))} />
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <table className="sites days">
-        <thead>
-          <tr>
-            <th>Carrier</th>
-            <th>From payment</th>
-            <th>On the road</th>
-          </tr>
-        </thead>
-        <tbody>
-          {grouped(delivery => delivery.carrier).map(([carrier, deliveries]) => (
-            <tr key={carrier}>
-              <th>
-                <CarrierBadge carrier={carrier} />
-                {carrier}
-              </th>
-              <DaysCell values={days(deliveries)} />
-              <DaysCell values={onTheRoad(deliveries)} />
-            </tr>
-          ))}
+          {points.map(point => {
+            const days = typical(point.days);
+
+            return (
+              <tr key={point.key}>
+                <th>
+                  <span className="place">
+                    {point.carriers[0] && <CarrierBadge carrier={point.carriers[0]} />}
+                    <span>
+                      {point.name}
+                      <small>{[point.town, ...point.carriers].filter(Boolean).join(' · ')}</small>
+                    </span>
+                  </span>
+                </th>
+                <td>
+                  {point.parcels}
+                  {point.lastAt && <small>last {day(point.lastAt, true)}</small>}
+                </td>
+                {undefined === days ? <td className="none">–</td> : <td>{daysText(days)}</td>}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </section>
@@ -385,7 +462,7 @@ const InNumbers = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => 
   const topPurchase = biggest(purchases);
 
   return (
-    <section className="section stats">
+    <section className="section stats panel-numbers">
       <h2>In numbers</h2>
       <div className="figures">
         <Figure label="Average sale">
@@ -418,7 +495,12 @@ const InNumbers = ({sales, purchases}: {sales: Order[]; purchases: Order[]}) => 
  * averages. Orders you ignored and cancelled ones count nowhere, as in the title bar.
  */
 export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (key: string) => void}) {
-  const [orders, setOrders] = useState<Order[] | null>(null);
+  // The list in memory from another tab first, so switching here draws at once.
+  const [orders, setOrders] = useState<Order[] | null>(() => {
+    const kept = remembered<Order[] | Answer>(KEPT);
+
+    return kept ? answerOf(kept).orders : null;
+  });
   const [problem, setProblem] = useState<Problem | null>(null);
 
   useRefresh(async () => {
@@ -480,19 +562,26 @@ export function Stats({totals, onOpen}: {totals: HTMLElement | null; onOpen: (ke
   const flips = paired.filter(flip => flip.sure);
   const unsure = paired.filter(flip => !flip.sure);
 
+  // A dashboard: the headline figures across the top, then money on the wide left (years, resales, delivery) and the
+  // lists beside it (sites, averages, pick-up points). On a phone, one column in the order of stats.css.
   return (
-    <>
+    <div className="dashboard">
       {totals &&
         createPortal(<Totals orders={orders.filter(order => !order.ignored)} toCheck={unsure.length} />, totals)}
-      {/* First while it has pairs: the tag under the totals brings you here. */}
       <ProblemNotice problem={problem} what="orders" />
+      {/* First while it has pairs: the tag under the totals brings you here. */}
       <ToCheck flips={unsure} onAnswer={answer} />
-      <Balance sales={sales} purchases={purchases} />
-      <ByYear sales={sales} purchases={purchases} />
-      <BySite sales={sales} purchases={purchases} />
-      <Resales flips={flips} onOpen={onOpen} />
-      <InNumbers sales={sales} purchases={purchases} />
-      <Deliveries sales={sales} purchases={purchases} />
-    </>
+      <Headline sales={sales} purchases={purchases} flips={flips} />
+      <div className="dashboard-column">
+        <ByYear sales={sales} purchases={purchases} />
+        <Resales flips={flips} onOpen={onOpen} />
+        <Deliveries sales={sales} purchases={purchases} />
+      </div>
+      <div className="dashboard-column">
+        <BySite sales={sales} purchases={purchases} />
+        <InNumbers sales={sales} purchases={purchases} />
+        <PickupPoints purchases={purchases} />
+      </div>
+    </div>
   );
 }

@@ -20,7 +20,7 @@ one-off; reads are free).
   <img src="docs/phone-order.png" alt="An open order on a phone: its timeline, carrier and tracking link" width="300">
 </p>
 
-![The Stats view: the balance, each year as bars, and each site's sales and purchases](docs/stats.png)
+![The Stats dashboard: the balance across the top, then each year as bars and delivery times beside each site's sales and purchases](docs/stats.png)
 
 The screenshots show made-up orders: `node scripts/screenshots.mjs` takes them again (it starts Vite on port 5199
 and answers the app's API with sample orders).
@@ -154,8 +154,9 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15
   seconds: Redis `colisee:changed-at`).
 
-A tap on the totals in the title bar opens **Stats** (`/stats`): the balance (sold, bought, the difference), each
-year's sales and purchases as bars, each site's, your resales (things you bought and sold again: same item by title,
+A tap on the totals in the title bar opens **Stats** (`/stats`), a dashboard (on a wide screen, the headline figures across the top, then
+two columns): the balance (sold, bought, the difference, what resales made), each
+year's sales and purchases as bars, each site's, your resales (the 20 newest, the rest folded under "Show more"; things you bought and sold again: same item by title,
 a short resale ad matching the start of a shop's long name, or the same model code ("Bf 109", "BF109") opening
 the shop's name and followed by its specs, bought before, Vinted's "Lot 2 articles" bundles left
 out; an order of several items stands as each of them, each resold once and costing its own price where the shop gives
@@ -168,7 +169,7 @@ model numbers (sizes like 700x28 are none), nor an item sold for under a fifth o
 when you say an order of several is the same, the item sharing the most words is the one resold; "Same
 item" counts one in Resales, "Not the same" never pairs those two again; Redis `colisee:pairs`, POST `/api/orders`
 `{key, pair, same}`), the average and biggest sale and purchase, and delivery times (typical days from payment to the door or pick-up point,
-how fast you send a sale, by site and by carrier, over 45 days left out). Ignored and
+how fast you send a sale, by site and by carrier, over 45 days left out), and the pick-up points your purchases went to (parcels, last use, days). Ignored and
 cancelled orders count nowhere.
 
 Coming back
