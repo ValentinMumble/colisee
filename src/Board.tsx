@@ -41,6 +41,9 @@ const COLUMNS: Column[] = [
   {stage: 'delivered', title: {all: 'Delivered', sale: 'Delivered', purchase: 'Delivered'}, always: true},
 ];
 
+/** How many of a parcel's latest steps a closed card shows, where its tracking is what you watch. */
+const PEEK: Partial<Record<Column['stage'], number>> = {shipped: 3, pickup: 2};
+
 type BoardProps = {
   side: Filter;
   /** The open orders and those not opened yet, in the list's sort. */
@@ -52,8 +55,9 @@ type BoardProps = {
 
 /**
  * The open orders on a wide screen: one column per stage, as a parcel goes (to send, on its way, at a pick-up point,
- * delivered), each a short list of the same rows as on a phone; an empty one folds into a narrow strip with its name
- * down it. Finished orders stay a list under it.
+ * delivered), wider the more orders it holds, its orders as cards side by side (the same rows as on a phone), a parcel
+ * on its way or at a pick-up point showing its latest steps; an empty one folds into a narrow strip with its name down
+ * it. Finished orders stay a list under it.
  */
 export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
   if (0 === orders.length) return null;
@@ -67,19 +71,13 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
       <h2>
         Open <span className="count">{orders.length}</span>
       </h2>
-      <div
-        className="columns"
-        style={{
-          gridTemplateColumns: columns
-            .map(column => (0 < column.orders.length ? 'minmax(240px, 1fr)' : 'var(--folded)'))
-            .join(' '),
-        }}
-      >
+      <div className="columns">
         {columns.map(column => (
           <section
             key={column.stage}
             className={0 < column.orders.length ? 'column' : 'column folded'}
             data-stage={column.stage}
+            style={{['--cards' as string]: column.orders.length}}
           >
             <h3>
               {column.title[side]} <span className="count">{column.orders.length}</span>
@@ -93,6 +91,7 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
                   open={order.key === selected}
                   flip={flips?.get(order.key)}
                   actions={actions}
+                  peek={PEEK[column.stage]}
                 />
               ))}
             </div>

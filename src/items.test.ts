@@ -134,6 +134,30 @@ describe('flipsOf', () => {
     expect(flipsOf([saddle, said(false)], euros).size).toBe(0);
   });
 
+  it('offers two words that make most of a short title, or three with the same model mark in a long one', () => {
+    const cap = {...bought, title: 'Casquette Marque'};
+    expect(flipsOf([cap, {...sold, title: 'Gapette casquette cycling cap Marque'}], euros).get(sold.key)).toMatchObject(
+      {
+        purchase: cap,
+        sure: false,
+      },
+    );
+    expect(
+      flipsOf(
+        [
+          {...bought, title: 'Maillot Marque'},
+          {...sold, title: 'Maillot vélo Autre taille L'},
+        ],
+        euros,
+      ).size,
+    ).toBe(0);
+
+    const charger = {...bought, title: 'Marque M6D 500W 15A High Power DC Dual Smart Charger for LiPo batteries'};
+    const resold = {...sold, title: 'Chargeur Duo LiPo Marque M6D 500 W 15 A Dual'};
+    expect(flipsOf([charger, resold], euros).get(resold.key)).toMatchObject({purchase: charger, sure: false});
+    expect(flipsOf([{...charger, title: charger.title.replace('M6D', 'M8D')}, resold], euros).size).toBe(0);
+  });
+
   it('is never unsure of two different models', () => {
     const pedals = {...bought, title: 'Pédales Marque SPD PD-M520'};
     expect(flipsOf([pedals, {...sold, title: 'Pédales automatiques Marque SPD Deore PD-M8100'}], euros).size).toBe(0);

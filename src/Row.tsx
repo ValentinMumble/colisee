@@ -1,5 +1,5 @@
 import {memo, useState} from 'react';
-import type {Order, PickupPoint, ScanSource, Stage} from '../api/_lib/orders.ts';
+import type {Order, PickupPoint, ScanSource, Stage, Step} from '../api/_lib/orders.ts';
 import {clock, day, moment, moneyText, rounded} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away} from './marks.tsx';
@@ -140,17 +140,21 @@ export type Actions = {
   onIgnore?: (key: string, ignore: boolean) => void;
 };
 
-type RowProps = {order: Order; open: boolean; flip?: Flip; actions: Actions};
+type RowProps = {
+  order: Order;
+  open: boolean;
+  flip?: Flip;
+  actions: Actions;
+  /** On the board: the parcel's latest steps under the title of a closed card, as many as this. */
+  peek?: number;
+};
 
 /**
- * What an open row shows under its title: the timeline (newest first, a carrier's repeated scans told once), where the
- * scans come from, the flip, the pick-up point, the parcel, then the links and what you can do. Drawn only while open.
+ * The steps a row shows, newest first, a carrier's repeated scans told once. With scans, a site step that only says
+ * again the note under the title ("Expected 11 Dec to 15 Dec") goes, and so does the newest step when it repeats that
+ * line.
  */
-const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: string}) => {
-  const {onFollow, onUnmark, onIgnore} = actions;
-  const label = labelOf(order);
-  // With scans, a site step that only says again the note under the title ("Expected 11 Dec to 15 Dec") goes, and so
-  // does the newest step when it repeats that line.
+const shownSteps = (order: Order, note: string) => {
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = foldRepeats(stepsOf(order))
     .filter(step => !scanned || step.scan || !step.detail || step.detail !== note)
@@ -158,26 +162,44 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: s
   const [newest] = steps;
   if (newest && newest.label === stageLabel(order) && (newest.detail ?? '') === (note ?? '')) steps.shift();
 
+  return steps;
+};
+
+/** Steps newest first, where the parcel is now under the title; each step's time, its day on the first of each day. */
+const Timeline = ({order, steps, className = 'timeline'}: {order: Order; steps: Step[]; className?: string}) => (
+  <ol className={className}>
+    {steps.map((step, index) => (
+      <li
+        key={`${step.at} ${step.label}`}
+        className={`from-${'scan' in step && step.scan ? sourceOf(order, step) : 'site'}`}
+      >
+        <span className="what">
+          {step.label}
+          {step.detail && <span className="detail">{step.detail}</span>}
+        </span>
+        <time dateTime={step.at}>
+          {[0 === index || day(steps[index - 1].at) !== day(step.at) ? day(step.at) : '', clock(step.at)]
+            .filter(Boolean)
+            .join(' ')}
+        </time>
+      </li>
+    ))}
+  </ol>
+);
+
+/**
+ * What an open row shows under its title: the timeline, where the scans come from, the flip, the pick-up point, the
+ * parcel, then the links and what you can do. Drawn only while open.
+ */
+const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek'> & {note: string}) => {
+  const {onFollow, onUnmark, onIgnore} = actions;
+  const label = labelOf(order);
+  const scanned = 0 < (order.scans?.length ?? 0);
+  const steps = shownSteps(order, note);
+
   return (
     <>
-      {0 < steps.length && (
-        <ol className="timeline">
-          {/* Newest first, where the parcel is now under the title; each step's time, its day on the first of each day. */}
-          {steps.map((step, index) => (
-            <li key={`${step.at} ${step.label}`} className={`from-${step.scan ? sourceOf(order, step) : 'site'}`}>
-              <span className="what">
-                {step.label}
-                {step.detail && <span className="detail">{step.detail}</span>}
-              </span>
-              <time dateTime={step.at}>
-                {[0 === index || day(steps[index - 1].at) !== day(step.at) ? day(step.at) : '', clock(step.at)]
-                  .filter(Boolean)
-                  .join(' ')}
-              </time>
-            </li>
-          ))}
-        </ol>
-      )}
+      {0 < steps.length && <Timeline order={order} steps={steps} />}
       {scanned && <Sources order={order} />}
       {flip && <FlipLine order={order} flip={flip} />}
       {order.point &&
@@ -256,8 +278,9 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: s
  * An order: its photo, title, who and where it stands, the price on the right; it opens onto its timeline. It redraws
  * only when its order, its flip or whether it is open changes: opening a row redraws that row and the one it closes.
  */
-export const Row = memo(function Row({order, open, flip, actions}: RowProps) {
+export const Row = memo(function Row({order, open, flip, actions, peek}: RowProps) {
   const note = noteOf(order);
+  const peeked = peek && !open ? shownSteps(order, note).slice(0, peek) : [];
 
   return (
     <details
@@ -323,6 +346,7 @@ export const Row = memo(function Row({order, open, flip, actions}: RowProps) {
           </span>
           {order.stage && STEPS.includes(order.stage) && <Progress stage={order.stage} />}
         </span>
+        {0 < peeked.length && <Timeline order={order} steps={peeked} className="timeline peek" />}
       </summary>
       {open && <Details order={order} flip={flip} actions={actions} note={note} />}
     </details>

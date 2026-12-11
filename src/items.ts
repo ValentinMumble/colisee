@@ -181,20 +181,24 @@ const marksOf = (title: string) =>
   [...joinedWordsOf(title)].filter(word => /\d/.test(word) && (/[a-z]/.test(word) || 3 <= word.length));
 
 /**
- * A purchase that may be the sale's item, for you to say: three of the sale's naming words or more, a spelling aside,
- * at least 60% of the shorter title's (or fewer with the same model code), among the purchase's first words ("Selle Marque Modèle R1 Adaptive 140" and
- * "Marque Ligne Modèle R1 Adaptative"). Never when both name models and no model is the same (set 75094 and set 75387,
- * pedals M8100 and M520). How sure, from 0 to 1, or 0 when not at all.
+ * A purchase that may be the sale's item, for you to say: two of the sale's naming words or more, a spelling aside,
+ * among the purchase's first words, and at least 60% of the shorter title's ("Casquette Marque" and "Gapette casquette
+ * cycling cap Marque"), or the same model code (tx16s). Or three words and the same model mark (m6d), however long the
+ * purchase's title. Never when both name models and no model is the same (set 75094 and set 75387, pedals M8100 and
+ * M520). How sure, from 0 to 1, or 0 when not at all.
  */
 const mayResell = (sale: Order, purchase: Order): number => {
   const words = namingWordsOf(sale.title);
   const opening = namingWordsOf(purchase.title).slice(0, words.length + 3);
   const shared = words.filter(word => opening.some(other => alike(word, other))).length;
   const share = shared / Math.max(1, Math.min(words.length, opening.length));
-  // Or the same model code (tx16s) with three words: one item named two ways ("MKII", "Mark 2 ... MK ii").
+  // Or the same model code (tx16s): one item named two ways ("MKII", "Mark 2 ... MK ii"), or in two languages.
   const sameCode = [...codesOf(sale.title)].some(code => codesOf(purchase.title).has(code));
-  if (shared < 3 || (share < 0.6 && !sameCode)) return 0;
   const [sold, bought] = [marksOf(sale.title), marksOf(purchase.title)];
+  // Or a model mark with no code's shape (m6d): the shop's long title says far more than the resale's.
+  const lettered = (marks: string[]) => marks.filter(mark => /^[a-z]/.test(mark));
+  const sameMark = lettered(sold).some(mark => lettered(bought).includes(mark));
+  if (!((2 <= shared && (0.6 <= share || sameCode)) || (3 <= shared && sameMark))) return 0;
   if (0 < sold.length && 0 < bought.length && !sold.some(mark => bought.includes(mark))) return 0;
 
   return share;

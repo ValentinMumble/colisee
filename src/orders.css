@@ -472,8 +472,10 @@
 }
 
 /* On a wide screen the open orders are a board across the whole window, at least as tall as it: one lane per stage
-   as a parcel goes, each a short list under a rule in its stage's colour, its rows a little smaller (the title on two
-   lines, the price under it). Finished stays a list under it, at the list's width. */
+   as a parcel goes, under a rule in its stage's colour, its orders as cards side by side, a little smaller than a
+   phone's rows (the title on two lines, the price under it). A lane grows with its orders, never wider than all of
+   them in one row, so a lane of one is one card wide and a lane of ten takes the room. Finished stays a list under
+   it, at the list's width. */
 .page:has(> .board) {
   max-width: none;
 }
@@ -487,10 +489,12 @@
   --photo: 48px;
   --row-x: 12px;
   --folded: 44px;
+  --card: 320px;
+  --card-gap: 8px;
 }
 
 .board .columns {
-  display: grid;
+  display: flex;
   gap: 20px;
   min-height: calc(100dvh - 240px);
   margin-top: 16px;
@@ -499,8 +503,10 @@
 
 .board .column {
   display: flex;
+  flex: var(--cards) 1 0;
   flex-direction: column;
-  min-width: 0;
+  min-width: var(--card);
+  max-width: calc(var(--cards) * (var(--card) + var(--card-gap)));
 }
 
 .board h3 {
@@ -515,15 +521,30 @@
 }
 
 .board .column .orders {
+  display: grid;
   flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 100%), 1fr));
+  gap: var(--card-gap);
+  align-content: start;
+  padding-top: var(--card-gap);
   border-top-color: var(--tone);
   border-bottom: 0;
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.board .order {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.board .order + .order {
+  border-top: 0;
 }
 
 /* An empty column, folded into a narrow strip: its rule on top, then its name and its 0 down it, in grey. */
 .board .column.folded {
   position: relative;
+  flex: 0 0 var(--folded);
+  min-width: var(--folded);
+  max-width: none;
 }
 
 .board .column.folded h3 {
@@ -540,10 +561,36 @@
 
 .board .column.folded .orders {
   margin-top: 30px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 
+/* A closed card's latest steps, under its title: smaller, the photo's column left empty. */
+.board .timeline.peek {
+  grid-column: 2;
+  padding: 2px 0 0;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+
+.board .timeline.peek li {
+  padding-bottom: 4px;
+  padding-left: 15px;
+}
+
+.board .timeline.peek li::before {
+  width: 6px;
+  height: 6px;
+}
+
+.board .timeline.peek time,
+.board .timeline.peek .detail {
+  font-size: 11px;
+}
+
+/* An open order takes its lane's whole width, for its steps and links. */
 .board .order[open] {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  grid-column: 1 / -1;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
 .board .order summary {
