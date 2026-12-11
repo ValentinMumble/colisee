@@ -9,8 +9,9 @@ None of the sites has an API for private sellers, so a Chrome extension reads wh
 order shows on its site, plus the carrier's scans: from the carrier's Track page when you open it from the order with
 the extension, and for a purchase on its way you choose to "Follow on 17TRACK", from
 [17TRACK](https://api.17track.net) (Mondial Relay, Vinted Go, Chronopost, Orange Connex and most others), read when
-the app opens, on a pull (phone) or the refresh button (computer). Following one registers its number with 17TRACK (the
-account's 200 free numbers are a one-off).
+the app opens, on a pull (phone) or the refresh button (computer), and every hour from a small machine at home (below)
+so they move with no app open. Following one registers its number with 17TRACK (the account's 200 free numbers are a
+one-off; reads are free).
 
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
@@ -35,6 +36,34 @@ npm test      # every reader and the save merge against made-up pages (api/_test
 Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one person's orders: the API answers only to
 `OWNER_KEY`, pasted once in Setup (or opened as `/#owner=<key>`). Settings: `KV_REST_API_URL`, `KV_REST_API_TOKEN`
 (the shared Upstash store), `OWNER_KEY` and `TRACK17_KEY` (the 17TRACK API account's Security Key).
+
+## Hourly tracking from a Raspberry Pi
+
+The purchases you follow on 17TRACK are only read while an app asks, so an always-on machine at home (here a Raspberry
+Pi 3) asks every hour. It keeps the key in a curl header file (`authorization: Bearer <OWNER_KEY>`, mode 600) and runs a
+systemd timer:
+
+```ini
+# /etc/systemd/system/colisee-tracking.service
+[Service]
+Type=oneshot
+User=pi
+ExecStart=/usr/bin/curl -sS --fail -m 120 -X POST -H @/home/pi/colisee-tracking/auth-header -H "content-type: application/json" -d "{}" https://colisee.vumble.dev/api/tracking
+
+# /etc/systemd/system/colisee-tracking.timer
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+`sudo systemctl enable --now colisee-tracking.timer`; each run logs `{"parcels":3,"updated":1}` (`journalctl -u
+colisee-tracking`), and a read that finds new scans updates open pages within 15 seconds. Vinted and Leboncoin orders
+are not read from there: they need a browser signed in to them (Vinted answers only its own pages), which a Pi 3 (1 GB,
+32-bit) can't run; the extension in the Mac's browsers reads them.
 
 ## The extension
 
