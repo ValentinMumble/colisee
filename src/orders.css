@@ -605,7 +605,8 @@
 }
 
 /* An open order takes its lane's whole width, for its steps and links; the cards after it fill the row it leaves
-   (dense). Where that is wide, its steps on the left, the rest on the right. */
+   (dense). Where that is wide, its steps on the left, the rest on the right, each column no wider than a phone's
+   so a step's time stays beside it. */
 .board .order[open] {
   grid-column: 1 / -1;
   container-type: inline-size;
@@ -615,8 +616,10 @@
 @container (min-width: 720px) {
   .board .order .details {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 560px) minmax(0, 480px);
+    column-gap: 24px;
     align-items: start;
+    padding-bottom: 10px;
   }
 
   .board .order .about {
