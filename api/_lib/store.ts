@@ -20,6 +20,7 @@ import {
 import {withShopPhoto} from './photos.js';
 import {settledToday} from './shops.js';
 import {withEuros} from './rates.js';
+import type {Wallet, WalletRead} from './wallets.js';
 
 /** Every order, by key (`vinted:<conversation>`, `leboncoin:<purchase>`). */
 export const ORDERS = 'colisee:orders';
@@ -45,6 +46,13 @@ export const READ_AT = 'colisee:read-at';
 export const CHANGED_AT = 'colisee:changed-at';
 /** A site whose order page gave nothing for an order Colisée knows (its reader no longer fits): when, and which page. */
 export const MISSED = 'colisee:missed';
+/** What your Vinted and Leboncoin wallets hold, by site, as their pages last loaded it (wallets.ts). */
+export const WALLETS = 'colisee:wallets';
+
+/** A wallet just read: it replaces that site's. */
+export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
+  await redis().hset(WALLETS, {[site]: {...wallet, at: new Date().toISOString()}});
+}
 
 /**
  * After a page is read: when the site was last read, and whether one of its pages that always names an order (`expected`,
@@ -79,12 +87,13 @@ export async function changedAt(): Promise<string | null> {
 }
 
 export async function readStatus(): Promise<ReadStatus> {
-  const [readAt, missed] = await Promise.all([
+  const [readAt, missed, wallets] = await Promise.all([
     redis().hgetall<Record<string, string>>(READ_AT),
     redis().hgetall<ReadStatus['missed']>(MISSED),
+    redis().hgetall<Record<string, Wallet>>(WALLETS),
   ]);
 
-  return {readAt: readAt ?? {}, missed: missed ?? {}};
+  return {readAt: readAt ?? {}, missed: missed ?? {}, wallets: wallets ?? {}};
 }
 
 let client: Redis | null = null;

@@ -2,7 +2,7 @@
 
 Your Vinted, Leboncoin and eBay sales, purchases and parcels in one place, plus your orders from Amazon,
 Cdiscount, AliExpress, Banggood, Decathlon, Darty, Fnac, IKEA, Materiel.net, Matériel Vélo, Helidigital, Origin
-Hobbies, Alltricks and Tradeinn (their readers are in `api/_lib/shops.ts`). "Colis" (parcel) + the Colosseum.
+Hobbies, Alltricks and Tradeinn (their readers are in `api/_lib/shops/`, one file per shop). "Colis" (parcel) + the Colosseum.
 
 None of the sites has an API for private sellers, so a Chrome extension reads what their pages show you while you browse
 (your orders, parcels and ads). It never clicks, posts or buys anything there. Parcel tracking is the timeline each
@@ -125,7 +125,7 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 
 ## Orders
 
-`api/_lib/orders.ts` reads each copy into orders, in English, kept in Redis (`colisee:orders`) and in the browser
+`api/_lib/orders.ts` reads each copy into orders (each site's readers in `api/_lib/orders/`), in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open, not opened yet and finished orders in a clean list (on a wide screen the open ones are a board, a lane per stage
 growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps, an open one staying in its place with its steps and links in a panel under its row, the two joined into one shape like a tab; sorted by newest or
 status, parcels on their way come soonest expected first) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, an empty one folded into a narrow strip; finished stays a list under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
@@ -146,6 +146,9 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
 - In red, an item sold on one site whose ad is still up on the other (with a link to take it down), and a site whose
   order page Colisée could not read (the site changed it: a reader to update). A site with open orders not read for
   12 hours says so too, and to open one of its pages in Chrome or Safari on the Mac.
+- On All and Sales, money left on your Vinted or Leboncoin wallet (porte-monnaie): what you can withdraw, what is on
+  its way, and a link to withdraw it. The extension reads each wallet at the end of each read of that site's open orders,
+  and whenever a page of the site loads it (Redis `colisee:wallets`, served with `/api/orders`).
 - To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
   waiting at a pick-up point, most pressing first; a tap opens the order.
 - Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button). On a

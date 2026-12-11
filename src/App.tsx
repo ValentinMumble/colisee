@@ -1,13 +1,15 @@
-import {useEffect, useEffectEvent, useState, type FormEvent, type ReactNode} from 'react';
-import {Ads} from './Ads.tsx';
+import {useEffect, useMemo, useState, type FormEvent, type ReactNode} from 'react';
+import {Ads, AdsTotals} from './Ads.tsx';
 import {forget} from './cache.ts';
+import {clearData, loadData, refreshData, reloadAds, reloadOrders, statsOf, useData} from './data.ts';
 import {Orders} from './Orders.tsx';
 import {captureOwnerKey, ownerKey, setOwnerKey} from './owner.ts';
 import {PullToRefresh} from './PullToRefresh.tsx';
 import {useRefreshWhenChanged} from './changes.ts';
-import {useRefreshWhenBack} from './refresh.ts';
+import {useRefresh, useRefreshWhenBack} from './refresh.ts';
 import {pathOf, routeOf, type Route, type Tab} from './route.ts';
 import {Stats} from './Stats.tsx';
+import {Totals} from './Totals.tsx';
 import {scrollToTop} from './tuck.ts';
 
 captureOwnerKey();
@@ -103,11 +105,14 @@ const OwnerKey = () => {
     setOwnerKey(value.trim());
     setValue('');
     setSignedIn(true);
+    void reloadOrders();
+    void reloadAds();
   };
   const signOut = async () => {
     setOwnerKey(null);
     await forget('orders');
     await forget('ads');
+    clearData();
     setSignedIn(false);
   };
 
@@ -167,9 +172,16 @@ const Setup = () => (
 
 export function App() {
   const [route, setRoute] = useState<Route>(firstRoute);
-  // The title bar's slot for the totals, which the Orders page fills.
-  const [totals, setTotals] = useState<HTMLButtonElement | null>(null);
   const {tab} = route;
+  // The orders and ads, loaded once for every tab; the title bar's totals come from them.
+  const {orders, ads} = useData();
+  useEffect(() => {
+    void loadData();
+  }, []);
+  // Coming back, a pull, or the extension saving something: the lists again, for every tab at once.
+  useRefresh(refreshData);
+  const counted = useMemo(() => orders?.filter(order => !order.ignored), [orders]);
+  const toCheck = useMemo(() => (orders ? statsOf(orders).paired.filter(flip => !flip.sure).length : 0), [orders]);
   const index = TABS.findIndex(entry => entry.id === tab);
   useRefreshWhenBack();
   useRefreshWhenChanged();
@@ -220,18 +232,6 @@ export function App() {
     }
   };
 
-  // A tap on the totals opens Stats, or scrolls it to the top. Listened for on the slot itself: the page draws the
-  // totals in it through a portal, and React passes a click in a portal to the page that drew it, never to the slot.
-  // (As a link, the slot's own navigation then reloaded the whole page, a white flash.)
-  const openStats = useEffectEvent(() => choose('stats'));
-  useEffect(() => {
-    if (!totals) return;
-    const open = () => openStats();
-    totals.addEventListener('click', open);
-
-    return () => totals.removeEventListener('click', open);
-  }, [totals]);
-
   return (
     <div className="shell">
       <PullToRefresh />
@@ -246,20 +246,25 @@ export function App() {
         >
           <h1>colisée</h1>
         </a>
-        {/* The totals, which the tab shown fills; a tap opens the Stats view (listened for below). */}
-        <button type="button" className="totals" ref={setTotals} />
+        {/* The totals (on Ads, what your ads ask for); a tap opens Stats, or scrolls it to the top. None on Setup. */}
+        <button type="button" className="totals" onClick={() => choose('stats')}>
+          {'setup' === tab
+            ? null
+            : 'ads' === tab
+              ? ads && 0 < ads.length && <AdsTotals ads={ads} />
+              : counted && 0 < counted.length && <Totals orders={counted} toCheck={toCheck} />}
+        </button>
       </header>
       <main className="page">
-        {'ads' === tab && <Ads totals={totals} />}
+        {'ads' === tab && <Ads />}
         {'setup' !== tab && 'ads' !== tab && 'stats' !== tab && (
           <Orders
-            totals={totals}
             side={'sales' === tab ? 'sale' : 'purchases' === tab ? 'purchase' : 'all'}
             selected={route.order}
             onSelect={order => go({tab, order: order ?? undefined}, true)}
           />
         )}
-        {'stats' === tab && <Stats totals={totals} onOpen={order => go({tab: 'all', order})} />}
+        {'stats' === tab && <Stats onOpen={order => go({tab: 'all', order})} />}
         {'setup' === tab && <Setup />}
       </main>
       {/* Setup is not in the dock: it is at /setup, and the "not signed in" notice links to it. */}

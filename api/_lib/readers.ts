@@ -31,6 +31,7 @@ import {
   type Site,
 } from './orders.js';
 import {isObject} from './parse.js';
+import {readLeboncoinWallet, readVintedWallet, type WalletRead} from './wallets.js';
 import {
   readAliexpress,
   readAlltricksList,
@@ -54,8 +55,8 @@ import {
 /** A copied page: the site it came from (or `carrier`), its address, and its body (JSON parsed, or the page's text). */
 export type Page = {site: Site | 'carrier'; url: string; body: unknown; request?: unknown};
 
-/** What a page gives: orders (facts), a parcel's scans, your ads, and the order it always speaks of, if any. */
-export type Read = {facts: Fact[]; scans: Scans[]; ads?: AdsPage; order?: string};
+/** What a page gives: orders (facts), a parcel's scans, your ads, your wallet, and the order it always speaks of. */
+export type Read = {facts: Fact[]; scans: Scans[]; ads?: AdsPage; wallet?: WalletRead; order?: string};
 
 type Reader = {
   site: Page['site'];
@@ -72,6 +73,7 @@ type Reader = {
   | {facts: (url: URL, body: any) => Fact[]}
   | {ads: (url: URL, body: any, request: unknown) => AdsPage | undefined}
   | {scans: (url: URL, body: any) => Scans[]}
+  | {wallet: (body: any) => WalletRead | undefined}
 );
 
 const ANY = /(?:)/;
@@ -99,6 +101,7 @@ export const READERS: Reader[] = [
   {site: 'vinted', page: /\/transactions\/\d+\/shipment\/journey_summary$/, body: 'json', facts: readVintedJourney},
   {site: 'vinted', page: /\/shipments\/\d+\/label_url$/, body: 'json', facts: readVintedLabel},
   {site: 'vinted', page: /^www\.vinted\.fr\//, body: 'text', ads: readVintedAds},
+  {site: 'vinted', page: /^api\.vinted\.fr\/ledger\/wallet\/balance$/, body: 'json', wallet: readVintedWallet},
 
   {site: 'leboncoin', page: /\/pages\/transactions$/, body: 'json', facts: readLeboncoinTransactions},
   {
@@ -133,6 +136,12 @@ export const READERS: Reader[] = [
     ads: (_, body) => readLeboncoinConversationAd(body),
   },
 
+  {
+    site: 'leboncoin',
+    page: /^api\.leboncoin\.fr\/api\/ewallet-account-public-api\/v1\/ewallet$/,
+    body: 'json',
+    wallet: readLeboncoinWallet,
+  },
   {site: 'ebay', page: ANY, facts: readEbayPurchases},
 
   {site: 'cdiscount', page: /^[^/]+\/order\/history\/filter\//, body: 'json', facts: (_, body) => readCdiscount(body)},
@@ -186,7 +195,7 @@ export const READERS: Reader[] = [
   {site: 'carrier', page: /^([^/]+\.)?laposte\.fr\//, scans: readLaPoste},
 ];
 
-const KINDS = ['facts', 'ads', 'scans'] as const;
+const KINDS = ['facts', 'ads', 'scans', 'wallet'] as const;
 
 const fits = (reader: Reader, url: URL): boolean =>
   'function' === typeof reader.page ? reader.page(url) : reader.page.test(`${url.hostname}${url.pathname}`);
@@ -206,6 +215,7 @@ export function readPage({site, url, body, request}: Page): Read {
     if (!bodyFits(reader, body)) continue;
     if ('facts' in reader) read.facts = reader.facts(address, body);
     if ('ads' in reader) read.ads = reader.ads(address, body, request);
+    if ('wallet' in reader) read.wallet = reader.wallet(body);
     // A carrier's Track page also gives the link to open it at that parcel.
     if ('scans' in reader)
       read.scans = reader.scans(address, body).map(scans => {

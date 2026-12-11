@@ -23,27 +23,15 @@ const run = async <Result>(mode: IDBTransactionMode, work: (store: IDBObjectStor
   }
 };
 
-/**
- * The same answers in memory once read or kept, for a tab opened again to draw them at once: waiting for IndexedDB left
- * the page empty for a moment at each switch.
- */
-const memory = new Map<string, unknown>();
-
-export const remembered = <Value>(key: string): Value | undefined => memory.get(key) as Value | undefined;
-
 export async function cached<Value>(key: string): Promise<Value | undefined> {
   try {
-    const value = await run<Value | undefined>('readonly', store => store.get(key));
-    if (undefined !== value && !memory.has(key)) memory.set(key, value);
-
-    return value;
+    return await run<Value | undefined>('readonly', store => store.get(key));
   } catch {
     return undefined;
   }
 }
 
 export async function keep(key: string, value: unknown) {
-  memory.set(key, value);
   try {
     await run('readwrite', store => store.put(value, key));
   } catch {
@@ -52,7 +40,6 @@ export async function keep(key: string, value: unknown) {
 }
 
 export async function forget(key: string) {
-  memory.delete(key);
   try {
     await run('readwrite', store => store.delete(key));
   } catch {

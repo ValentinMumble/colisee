@@ -377,6 +377,12 @@ const READ_PAUSE = 1500;
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 /** The lists of your orders on a site, which bring in the ones started since. */
+/** Your wallet on each site (the same calls as page-hook.js's sweep). */
+const WALLETS = {
+  vinted: 'https://api.vinted.fr/ledger/wallet/balance',
+  leboncoin: 'https://api.leboncoin.fr/api/ewallet-account-public-api/v1/ewallet',
+};
+
 const orderLists = site =>
   'vinted' === site
     ? ['https://api.vinted.fr/messaging/main/inbox']
@@ -443,6 +449,8 @@ const readInBackground = async site => {
         await read(`https://core.vinted.fr/api/v2/shipments/${shipment.id}/label_url`);
       }
     }
+    // Last, your wallet on the site: the money you can withdraw, which Colisée reminds you of.
+    await read(WALLETS[site]);
   } catch (error) {
     // Refused (the headers kept have expired) or cut off: the turn goes back, so the next page you open on the site
     // reads them with fresh headers rather than wait 15 minutes. Not when the site asked to slow down.
@@ -454,9 +462,11 @@ const readInBackground = async site => {
 /**
  * Vinted refuses calls that do not come from its own pages. So while it has open orders and none of its orders was read
  * for an hour (in this browser or another: Colisée says when), a Vinted page opens in a background tab, reads them as
- * any of its pages does (page-hook.js's sweep), and closes when that is done, or after 3 minutes at most.
+ * any of its pages does (page-hook.js's sweep), and closes when that is done, or after 3 minutes at most. Checked a
+ * little under the hour: the read lands a few seconds after its alarm, so two alarms later (an hour) it is just under
+ * an hour old, and a full hour would skip that turn and read only every hour and a half.
  */
-const VINTED_TAB_EVERY = 60 * 60 * 1000;
+const VINTED_TAB_EVERY = 55 * 60 * 1000;
 const VINTED_PAGE = 'https://www.vinted.fr/inbox';
 /** The tab opened for that (its id, in this browser's session), and the alarm that closes it if its read never ends. */
 const OPENED_TAB = 'openedVintedTab';

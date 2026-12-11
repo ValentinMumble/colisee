@@ -4,7 +4,7 @@ import type {Order, ReadStatus, Site} from '../api/_lib/orders.ts';
 import type {Problem} from './api.ts';
 import {ago, clock, day, weekday} from './format.ts';
 import {isSoldStillUp, itemsOf, type Due} from './items.ts';
-import {Away} from './marks.tsx';
+import {Amount, Away} from './marks.tsx';
 import {OPEN} from './order.ts';
 import {outside, SITES} from './sites.ts';
 
@@ -64,6 +64,52 @@ export const SiteNotices = memo(function SiteNotices({orders, status}: {orders: 
           </p>
         );
       })}
+    </>
+  );
+});
+
+/** Where you withdraw the money on each site. */
+const WALLET_PAGES: Partial<Record<Site, string>> = {
+  vinted: 'https://www.vinted.fr/wallet/balance',
+  leboncoin: 'https://www.leboncoin.fr/compte/porte-monnaie',
+};
+
+/**
+ * Money left on a site's wallet, so it is not forgotten there: what you can withdraw (and what is still on its way), as
+ * the site's pages last gave it, with when if that was over a day ago, and a link to withdraw it. Read from Vinted's
+ * and Leboncoin's own calls (opening their pages, or the extension's reads); nothing while a wallet is empty.
+ */
+export const Wallets = memo(function Wallets({wallets}: {wallets: ReadStatus['wallets']}) {
+  return (
+    <>
+      {Object.entries(wallets ?? {})
+        .filter(([, wallet]) => 0 < wallet.available)
+        .map(([site, wallet]) => {
+          const name = SITES[site as Site]?.name ?? site;
+          const page = WALLET_PAGES[site as Site];
+
+          return (
+            <p key={`wallet-${site}`} className="notice wallet">
+              <b>
+                <Amount cents={wallet.available} />
+              </b>{' '}
+              to withdraw from your {name} wallet
+              {0 < wallet.coming && (
+                <>
+                  {' '}
+                  (<Amount cents={wallet.coming} /> more on its way)
+                </>
+              )}
+              {Date.now() - Date.parse(wallet.at) > 24 * 3600 * 1000 && `, as of ${day(wallet.at)}`}.{' '}
+              {page && (
+                <a href={page} {...outside}>
+                  Withdraw
+                  <Away />
+                </a>
+              )}
+            </p>
+          );
+        })}
     </>
   );
 });

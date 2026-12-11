@@ -1,0 +1,101 @@
+/* The title bar's totals (Orders and Ads): what you sold and bought on a split bar, each amount at its end. */
+
+/* What you sold and bought: a thin bar split in proportion (green, a 2px gap, red), and under it each amount in bold
+   at its own end, how many beside it in grey. */
+/* At least 260px, wider when the amounts need it, never past the title bar's own margin. */
+.totals .split {
+  display: grid;
+  gap: 5px;
+  width: max-content;
+  min-width: min(260px, 100%);
+  max-width: 100%;
+}
+
+.totals .bar {
+  display: flex;
+  gap: 2px;
+  height: 3px;
+}
+
+.totals .bar i {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.totals .bar .sale {
+  background: var(--money-in);
+}
+
+.totals .bar .purchase {
+  background: var(--money-out);
+}
+
+.totals .ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.totals .ends b {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.totals .ends .count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Pairs waiting in Stats' To check: a small yellow tag under the totals, on the right. */
+.totals .to-check {
+  justify-self: end;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+  color: var(--page);
+  background: var(--pickup);
+}
+
+/* The Ads tab's: one amount, on the right. */
+.totals .ends.asking {
+  justify-content: flex-end;
+}
+
+.totals .ends .sale b {
+  color: var(--money-in);
+}
+
+.totals .ends .purchase b {
+  color: var(--money-out);
+}
+
+/* On a phone: the bar takes the room beside the name, with smaller amounts; on a very narrow one the purchases go
+   under the sales, on the right. */
+@media (max-width: 560px) {
+  .totals .split {
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    max-width: 200px;
+  }
+
+  .totals .ends {
+    font-size: 13px;
+  }
+
+  .totals .ends {
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+
+  .totals .ends .purchase {
+    margin-left: auto;
+  }
+
+  .totals .ends .count {
+    font-size: 11px;
+  }
+}

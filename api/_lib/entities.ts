@@ -1,5 +1,5 @@
 // HTML entities the sites leave in their text: eBay's titles ("Her&#x27;s", "H&eacute;licopt&egrave;re"), Amazon's,
-// the shops' pages. Its own module, so orders.ts and shops.ts both use it (orders.ts imports shops.ts).
+// the shops' pages. Its own module, so eBay's reader (orders/ebay.ts) and the shops' (shops/common.ts) both use it.
 
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',

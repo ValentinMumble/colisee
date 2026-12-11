@@ -2,7 +2,16 @@ import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
-import {noteChanged, noteRead, openOrderIds, readStatus, saveAds, saveFacts, saveScans} from './_lib/store.js';
+import {
+  noteChanged,
+  noteRead,
+  openOrderIds,
+  readStatus,
+  saveAds,
+  saveFacts,
+  saveScans,
+  saveWallet,
+} from './_lib/store.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -88,12 +97,23 @@ const read = (request: Request) =>
     } catch {
       // Not JSON: nothing to tell from it.
     }
-    const {facts, scans, ads, order} = readPage({site: site as Site | 'carrier', url, body: parsed, request: askedFor});
+    const {facts, scans, ads, wallet, order} = readPage({
+      site: site as Site | 'carrier',
+      url,
+      body: parsed,
+      request: askedFor,
+    });
     // A carrier's Track page: its scans join the order with that tracking number.
     if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
     // A replay (scripts/replay-captures.mjs) reads old pages again for their orders only: an old list of your ads would
     // undo the newer one, and each site's last read and the reader notices are about the pages read live.
     if (request.headers.get('x-colisee-replay')) return json({read: facts.length, ...(await saveFacts(facts))});
+    // Your wallet on the site: what it holds now replaces what it held.
+    if (wallet) {
+      await saveWallet(site as Site, wallet);
+
+      return json({read: 1, orders: 0, added: 0});
+    }
     // Your ads dashboard: the Ads tab's list. Your Leboncoin conversations feed both: their deleted ads, and who each
     // order's buyer or seller is.
     const savedAds = ads ? await saveAds(ads) : 0;

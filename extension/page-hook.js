@@ -685,6 +685,12 @@
   /** Between two of Colisée's own calls in a sweep, so it reads at about the pace you would click. */
   const SWEEP_PAUSE = 1500;
 
+  /** Your wallet on the site: the money you can withdraw, read last in each sweep (Colisée reminds you of it). */
+  const WALLETS = {
+    vinted: 'https://api.vinted.fr/ledger/wallet/balance',
+    leboncoin: 'https://api.leboncoin.fr/api/ewallet-account-public-api/v1/ewallet',
+  };
+
   /** The lists of your orders, which bring in the ones started since (a sale made, a purchase paid). */
   const sweepLists = site =>
     'vinted' === site
@@ -753,6 +759,7 @@
           await read(`https://core.vinted.fr/api/v2/shipments/${shipment.id}/label_url`);
         }
       }
+      await read(WALLETS[site]);
       const count = `${ids.length} open ${1 === ids.length ? 'order' : 'orders'}`;
       const done = 0 < ids.length ? `${count} brought up to date` : 'New orders read: none open';
       progress(

@@ -677,3 +677,31 @@ describe('shop status words', () => {
     expect(stageOf(status)).toBe(stage);
   });
 });
+
+describe('Wallets', () => {
+  it('reads what Vinted holds: to withdraw, and paid for parcels not yet received', () => {
+    const {wallet, facts} = readPage({
+      site: 'vinted',
+      url: 'https://api.vinted.fr/ledger/wallet/balance',
+      body: {main: {amount: '12.5', currency_code: 'EUR'}, escrow: {amount: '40.0', currency_code: 'EUR'}},
+    });
+    expect(wallet).toEqual({available: 1250, coming: 4000});
+    expect(facts).toEqual([]);
+  });
+
+  it('reads what Leboncoin holds, already in cents', () => {
+    const {wallet} = readPage({
+      site: 'leboncoin',
+      url: 'https://api.leboncoin.fr/api/ewallet-account-public-api/v1/ewallet',
+      body: {available: 2500, incoming: 0},
+    });
+    expect(wallet).toEqual({available: 2500, coming: 0});
+  });
+
+  it('reads nothing from a wallet in another currency or with no amount', () => {
+    const read = (body: unknown) =>
+      readPage({site: 'vinted', url: 'https://api.vinted.fr/ledger/wallet/balance', body}).wallet;
+    expect(read({main: {amount: '3.0', currency_code: 'GBP'}})).toBeUndefined();
+    expect(read({})).toBeUndefined();
+  });
+});

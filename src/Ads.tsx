@@ -1,15 +1,13 @@
-import {useEffect, useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
+import {useMemo, useRef, useState} from 'react';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Site} from '../api/_lib/orders.ts';
-import {fetchAds, KEPT_ADS, postJson, type Problem} from './api.ts';
-import {cached, keep, remembered} from './cache.ts';
+import {KEPT_ADS, postJson} from './api.ts';
+import {keep} from './cache.ts';
+import {reloadOrders, setAds, setAdsProblem, useData} from './data.ts';
 import {day} from './format.ts';
 import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
 import {Amount, Away} from './marks.tsx';
 import {ProblemNotice} from './Notices.tsx';
-import {keepIfSame} from './reuse.ts';
-import {useRefresh} from './refresh.ts';
 import {outside, SITES} from './sites.ts';
 import {useSavedSort} from './sort.ts';
 import {SitePicker, SortMenu} from './Toolbar.tsx';
@@ -209,14 +207,15 @@ const Section = ({title, items, onMark}: {title: string; items: Item[]; onMark: 
   );
 
 /** In the title bar: what your items on sale ask for in all (an item on both sites counts once), and how many. */
-const Totals = ({items}: {items: Item[]}) => {
+export const AdsTotals = ({ads}: {ads: Ad[]}) => {
+  const items = useMemo(() => itemsOf(ads), [ads]);
   const open = items.filter(isOnSale);
   const asked = open.reduce((total, item) => total + (priceOf(item) ?? 0), 0);
-  const ads = open.reduce((total, item) => total + item.ads.filter(ad => ad.open).length, 0);
+  const listed = open.reduce((total, item) => total + item.ads.filter(ad => ad.open).length, 0);
 
-  // Laid out like the orders' totals (orders.css), with no bar: the amount in bold, how many beside it in grey.
+  // Laid out like the orders' totals (totals.css), with no bar: the amount in bold, how many beside it in grey.
   return (
-    <span className="split" title={`What your items on sale ask for in all, on ${ads} ads`}>
+    <span className="split" title={`What your items on sale ask for in all, on ${listed} ads`}>
       <span className="ends asking">
         <span>
           <b>
@@ -232,52 +231,23 @@ const Totals = ({items}: {items: Item[]}) => {
 };
 
 /** Your own ads (Leboncoin's "Mes annonces", your Vinted profile), as the extension last read them: on sale first. */
-export function Ads({totals}: {totals: HTMLElement | null}) {
-  // The ads in memory from another tab first, so switching here draws at once.
-  const [ads, setAds] = useState<Ad[] | null>(() => remembered<Ad[]>(KEPT_ADS) ?? null);
-  const [problem, setProblem] = useState<Problem | null>(null);
+export function Ads() {
+  // From the store every tab shares (data.ts): kept from the last visit, then the server's.
+  const {ads, adsProblem: problem} = useData();
   const [sort, setSort] = useSavedSort('colisee.adsSort', SORTS);
   const [sites, setSites] = useState<Site[]>([]);
   // On a phone the list opens just past the sort menu: a little scroll up shows it.
   const toolbar = useRef<HTMLDivElement>(null);
   useTuckedToolbar(toolbar, 'ads', false);
 
-  useEffect(() => {
-    let current = true;
-    const load = async () => {
-      const kept = await cached<Ad[]>(KEPT_ADS);
-      if (current && kept) setAds(kept);
-      const loaded = await fetchAds();
-      if (!current) return;
-      if ('problem' in loaded) {
-        setProblem(loaded.problem);
-        setAds(kept ?? []);
-        return;
-      }
-      setAds(previous => keepIfSame(previous, loaded.ads));
-      setProblem(null);
-    };
-    void load();
-
-    return () => {
-      current = false;
-    };
-  }, []);
-
-  // A pull, or coming back to Colisée: the ads again.
-  useRefresh(async () => {
-    const loaded = await fetchAds();
-    if ('problem' in loaded) return setProblem(loaded.problem);
-    setAds(previous => keepIfSame(previous, loaded.ads));
-    setProblem(null);
-  });
-
   const mark: Mark = async (keys, sold) => {
     const saved = await postJson<Ad[]>('/api/ads', {keys, sold});
-    if ('problem' in saved) return setProblem(saved.problem);
+    if ('problem' in saved) return setAdsProblem(saved.problem);
     await keep(KEPT_ADS, saved.value);
     setAds(saved.value);
-    setProblem(null);
+    setAdsProblem(null);
+    // An ad sold in person is a sale on the orders' tabs: they come again with it (or without it).
+    void reloadOrders();
   };
 
   if (null === ads) return null;
@@ -311,7 +281,6 @@ export function Ads({totals}: {totals: HTMLElement | null}) {
 
   return (
     <>
-      {totals && createPortal(<Totals items={items} />, totals)}
       <div className="toolbar" ref={toolbar}>
         <div className="pickers">
           <SitePicker options={sitesHere} chosen={chosen} onChange={setSites} />

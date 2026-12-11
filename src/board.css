@@ -1,0 +1,194 @@
+/* The wide-screen board: the open orders as cards, one lane per stage, and an open card's panel. */
+
+/* On a wide screen the open orders are a board across the whole window, at least as tall as it: one lane per stage
+   as a parcel goes, under a rule in its stage's colour, its orders as cards side by side, a little smaller than a
+   phone's rows (the title on two lines, the price under it). A lane grows with its orders, never wider than all of
+   them in one row, so a lane of one is one card wide and a lane of ten takes the room. Finished stays a list under
+   it, at the list's width. */
+.page:has(> .board) {
+  max-width: none;
+}
+
+.page:has(> .board) > .section.compact {
+  max-width: 1080px;
+  margin-inline: auto;
+}
+
+.board {
+  --photo: 48px;
+  --row-x: 12px;
+  --folded: 44px;
+  --card: 320px;
+  --card-gap: 8px;
+  /* An open card, its panel and the join between them, lit the same. */
+  --lit: color-mix(in srgb, var(--ink) 9%, var(--page));
+}
+
+.board .columns {
+  display: flex;
+  gap: 20px;
+  min-height: calc(100dvh - 240px);
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.board .column {
+  display: flex;
+  flex: var(--cards) 1 0;
+  flex-direction: column;
+  min-width: var(--card);
+  max-width: calc(var(--cards) * (var(--card) + var(--card-gap)));
+}
+
+.board h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.board .column .orders {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 100%), 1fr));
+  gap: var(--card-gap);
+  align-content: start;
+  padding-top: var(--card-gap);
+  border-top-color: var(--tone);
+  border-bottom: 0;
+}
+
+.board .order {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.board .order + .order {
+  border-top: 0;
+}
+
+.board details.order:not([open]) {
+  cursor: pointer;
+}
+
+/* An empty column, folded into a narrow strip: its rule on top, then its name and its 0 down it, in grey. */
+.board .column.folded {
+  position: relative;
+  flex: 0 0 var(--folded);
+  min-width: var(--folded);
+  max-width: none;
+}
+
+.board .column.folded h3 {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: translateX(-50%);
+}
+
+.board .column.folded .orders {
+  margin-top: 30px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+/* A closed card's latest steps, under its title: smaller, the photo's column left empty. */
+.board .timeline.peek {
+  grid-column: 2;
+  padding: 2px 0 0;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+
+.board .timeline.peek li {
+  padding-bottom: 4px;
+  padding-left: 15px;
+}
+
+.board .timeline.peek li::before {
+  width: 6px;
+  height: 6px;
+}
+
+.board .timeline.peek time,
+.board .timeline.peek .detail {
+  font-size: 11px;
+}
+
+/* An open card stays in its place, lit; its steps, carrier and links come in a panel across the lane under its row,
+   lit the same, the card and the panel joined across the gap into one shape, like a tab. Where the panel is wide, its
+   steps on the left, the rest on the right, each column no wider than a phone's so a step's time stays beside it. */
+.board .order[open] {
+  background: var(--lit);
+}
+
+.board .order-panel {
+  --detail-x: calc(var(--bar) + var(--row-x));
+  position: relative;
+  grid-column: 1 / -1;
+  container-type: inline-size;
+  padding-top: 8px;
+  background: var(--lit);
+}
+
+/* The join: as wide as the card and right under it, filling the gap, the card's bar carried down into the panel. */
+.board .order-panel::before {
+  position: absolute;
+  bottom: 100%;
+  left: calc((100% + var(--card-gap)) / var(--per-row) * var(--at));
+  width: calc((100% + var(--card-gap)) / var(--per-row) - var(--card-gap));
+  height: var(--card-gap);
+  background: var(--lit);
+  box-shadow: inset var(--bar) 0 0 var(--tone);
+  content: '';
+}
+
+@container (min-width: 720px) {
+  .board .order .details {
+    display: grid;
+    grid-template-columns: minmax(0, 560px) minmax(0, 480px);
+    column-gap: 24px;
+    align-items: start;
+    padding-bottom: 10px;
+  }
+
+  .board .order .about {
+    --detail-x: var(--row-x);
+  }
+
+  .board .order .about > :first-child {
+    margin-top: 4px;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+.board .order summary {
+  gap: 12px;
+  align-items: start;
+}
+
+.board .order .head {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board .order .title {
+  display: -webkit-box;
+  font-size: 15px;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.board .order .price {
+  align-items: flex-start;
+  font-size: 19px;
+}
