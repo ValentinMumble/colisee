@@ -513,6 +513,8 @@
   --folded: 44px;
   --card: 320px;
   --card-gap: 8px;
+  /* An open card, its panel and the join between them, lit the same. */
+  --lit: color-mix(in srgb, var(--ink) 9%, var(--page));
 }
 
 .board .columns {
@@ -614,31 +616,30 @@
 }
 
 /* An open card stays in its place, lit; its steps, carrier and links come in a panel across the lane under its row,
-   lit the same, a notch in the gap pointing up at the card. Where the panel is wide, its steps on the left, the rest
-   on the right, each column no wider than a phone's so a step's time stays beside it. */
+   lit the same, the card and the panel joined across the gap into one shape, like a tab. Where the panel is wide, its
+   steps on the left, the rest on the right, each column no wider than a phone's so a step's time stays beside it. */
 .board .order[open] {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  background: var(--lit);
 }
 
 .board .order-panel {
   --detail-x: calc(var(--bar) + var(--row-x));
-  --notch: 44px;
   position: relative;
   grid-column: 1 / -1;
   container-type: inline-size;
   padding-top: 8px;
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  background: var(--lit);
 }
 
+/* The join: as wide as the card and right under it, filling the gap, the card's bar carried down into the panel. */
 .board .order-panel::before {
   position: absolute;
   bottom: 100%;
-  left: calc(
-    (100% + var(--card-gap)) / var(--per-row) * var(--at) + var(--bar) + var(--row-x) + var(--photo) / 2 - var(--notch)
-  );
-  border: solid transparent;
-  border-width: 0 var(--notch) var(--card-gap);
-  border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent);
+  left: calc((100% + var(--card-gap)) / var(--per-row) * var(--at));
+  width: calc((100% + var(--card-gap)) / var(--per-row) - var(--card-gap));
+  height: var(--card-gap);
+  background: var(--lit);
+  box-shadow: inset var(--bar) 0 0 var(--tone);
   content: '';
 }
 

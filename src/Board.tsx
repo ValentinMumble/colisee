@@ -70,7 +70,7 @@ type LaneProps = {
 
 /**
  * A lane: its orders as cards side by side, in the list's order. An open card stays in its place, marked, and its
- * steps, carrier and links come in a panel across the lane under its row, a notch pointing up at it.
+ * steps, carrier and links come in a panel across the lane under its row, the two joined into one shape, like a tab.
  */
 const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
   const [grid, perRow] = useCardsPerRow();
