@@ -1,5 +1,5 @@
 import type {Ad} from '../api/_lib/ads.ts';
-import type {Order, Step} from '../api/_lib/orders.ts';
+import type {Item as OrderItem, Order, Step} from '../api/_lib/orders.ts';
 
 const WORDS = new Map<string, ReadonlySet<string>>();
 
@@ -182,7 +182,7 @@ const marksOf = (title: string) =>
 
 /**
  * A purchase that may be the sale's item, for you to say: three of the sale's naming words or more, a spelling aside,
- * at least 60% of the shorter title's, among the purchase's first words ("Selle Marque Modèle R1 Adaptive 140" and
+ * at least 60% of the shorter title's (or fewer with the same model code), among the purchase's first words ("Selle Marque Modèle R1 Adaptive 140" and
  * "Marque Ligne Modèle R1 Adaptative"). Never when both name models and no model is the same (set 75094 and set 75387,
  * pedals M8100 and M520). How sure, from 0 to 1, or 0 when not at all.
  */
@@ -191,7 +191,9 @@ const mayResell = (sale: Order, purchase: Order): number => {
   const opening = namingWordsOf(purchase.title).slice(0, words.length + 3);
   const shared = words.filter(word => opening.some(other => alike(word, other))).length;
   const share = shared / Math.max(1, Math.min(words.length, opening.length));
-  if (shared < 3 || share < 0.6) return 0;
+  // Or the same model code (tx16s) with three words: one item named two ways ("MKII", "Mark 2 ... MK ii").
+  const sameCode = [...codesOf(sale.title)].some(code => codesOf(purchase.title).has(code));
+  if (shared < 3 || (share < 0.6 && !sameCode)) return 0;
   const [sold, bought] = [marksOf(sale.title), marksOf(purchase.title)];
   if (0 < sold.length && 0 < bought.length && !sold.some(mark => bought.includes(mark))) return 0;
 
@@ -199,18 +201,23 @@ const mayResell = (sale: Order, purchase: Order): number => {
 };
 
 /**
- * A sale and the purchase it resells: the same item (by its title), bought before it was sold. Gain in euro cents. An
- * unsure one (`sure` false) waits for you to say whether it is the same item, and counts nowhere until you do.
+ * A sale and the purchase it resells: the same item (by its title), bought before it was sold. In a purchase of several
+ * items, `item` is the one it resells, and `cost` its price when the shop gave one (else the whole order's). Cost and
+ * gain in euro cents. An unsure one (`sure` false) waits for you to say whether it is the same item, and counts nowhere
+ * until you do.
  */
-export type Flip = {sale: Order; purchase: Order; gain: number; sure: boolean};
+export type Flip = {sale: Order; purchase: Order; item?: OrderItem; cost: number; gain: number; sure: boolean};
 
 /**
  * Your flips, by the key of each of their two orders. First the pairs you said are the same item (`order.pairs`), then
  * each sale (cancelled ones left out) takes the latest purchase of the same item before it that no earlier sale took
  * (`resells`): titles must share two words or more, so "Lampe" alone pairs with nothing, and neither does a bundle.
  * Then each sale still alone takes the likeliest purchase left that may be its item (`mayResell`), as an unsure flip.
- * A pair you said is not the same item never comes back. Prices are in euros (`euros`); fees and postage are not in
- * them.
+ * A pair you said is not the same item never comes back. A purchase of several items stands as each of them, each
+ * item resold once; one with no price of its own pairs only unsure (its cost would be the whole order's) unless the
+ * order is named after it, and a sale
+ * for under a fifth of an item's price is not offered as that item. The purchase's row shows its first flip. Prices
+ * are in euros (`euros`); fees and postage are not in them.
  */
 export const flipsOf = (orders: Order[], euros: (order: Order) => number | undefined): Map<string, Flip> => {
   const counted = orders.filter(
@@ -225,31 +232,78 @@ export const flipsOf = (orders: Order[], euros: (order: Order) => number | undef
     .filter(order => 'sale' === order.side)
     .sort((one, other) => when(one).localeCompare(when(other)));
   const flips = new Map<string, Flip>();
-  const pair = (sale: Order, purchase: Order, sure: boolean) => {
-    const flip = {sale, purchase, gain: (euros(sale) ?? 0) - (euros(purchase) ?? 0), sure};
-    flips.set(sale.key, flip);
-    flips.set(purchase.key, flip);
+  // A purchase as each of its items (the rules read titles: the item's name stands as one), each taken by one sale.
+  type Candidate = {purchase: Order; as: Order; item?: OrderItem; id: string};
+  const candidatesOf = (purchase: Order): Candidate[] =>
+    purchase.items
+      ? purchase.items.map((item, index) => ({
+          purchase,
+          as: {...purchase, title: item.name},
+          item,
+          id: `${purchase.key}#${index}`,
+        }))
+      : [{purchase, as: purchase, id: purchase.key}];
+  const taken = new Set<string>();
+  // An item's own price, in euros as its order's, or the whole order's when the shop gave none.
+  const ownPrice = ({purchase, item}: Candidate) => !item || (undefined !== item.price && Boolean(purchase.price));
+  // The item the order is named after pairs as surely as the order did before it kept its items.
+  const named = ({purchase, item}: Candidate) => item?.name === itemName(purchase.title);
+  const costOf = (candidate: Candidate) => {
+    const whole = euros(candidate.purchase) ?? 0;
+    const {item, purchase} = candidate;
+
+    return item && ownPrice(candidate) ? Math.round((whole * (item.price ?? 0)) / (purchase.price ?? 1)) : whole;
   };
-  const free = (sale: Order) => (order: Order) =>
-    !flips.has(order.key) && when(order) < when(sale) && false !== sale.pairs?.[order.key];
-  for (const sale of sales) {
-    const said = purchases.find(order => !flips.has(order.key) && true === sale.pairs?.[order.key]);
-    if (said) pair(sale, said, true);
-  }
-  for (const sale of sales.filter(order => !flips.has(order.key))) {
-    const purchase = purchases.filter(order => free(sale)(order) && resells(sale, order)).at(-1);
-    if (purchase) pair(sale, purchase, true);
-  }
-  for (const sale of sales.filter(order => !flips.has(order.key))) {
-    const likeliest = purchases
-      .filter(free(sale))
-      .map(order => ({order, share: mayResell(sale, order)}))
+  // `said`: you said they are the same item, so it is sure whatever its price.
+  const pair = (sale: Order, candidate: Candidate, sure: boolean, said = false) => {
+    const cost = costOf(candidate);
+    const {purchase, item} = candidate;
+    const flip = {
+      sale,
+      purchase,
+      ...(item ? {item} : {}),
+      cost,
+      gain: (euros(sale) ?? 0) - cost,
+      sure: said || (sure && (ownPrice(candidate) || named(candidate))),
+    };
+    taken.add(candidate.id);
+    flips.set(sale.key, flip);
+    if (!flips.has(purchase.key)) flips.set(purchase.key, flip);
+  };
+  const free = (sale: Order) => (candidate: Candidate) =>
+    !taken.has(candidate.id) && when(candidate.purchase) < when(sale) && false !== sale.pairs?.[candidate.purchase.key];
+  // In an order of several, a sale for under a fifth of an item's own price is another thing of it (its bag, a part).
+  const plausible = (sale: Order) => (candidate: Candidate) =>
+    !candidate.item || !ownPrice(candidate) || (euros(sale) ?? 0) >= 0.2 * costOf(candidate);
+  // The item likeliest to be what a sale resells, by the share of its words the sale names.
+  const likeliestOf = (sale: Order, candidates: Candidate[]) =>
+    candidates
+      .filter(plausible(sale))
+      .map(candidate => ({candidate, share: mayResell(sale, candidate.as)}))
       .filter(({share}) => 0 < share)
-      .reduce<{order: Order; share: number} | undefined>(
+      .reduce<{candidate: Candidate; share: number} | undefined>(
         (best, entry) => (!best || best.share <= entry.share ? entry : best),
         undefined,
-      );
-    if (likeliest) pair(sale, likeliest.order, false);
+      )?.candidate;
+  for (const sale of sales) {
+    const said = purchases.find(order => true === sale.pairs?.[order.key]);
+    if (!said) continue;
+    const candidates = candidatesOf(said).filter(candidate => !taken.has(candidate.id));
+    // On the item it most likely is, or the whole order when none names it.
+    const chosen = candidates.find(candidate => resells(sale, candidate.as)) ?? likeliestOf(sale, candidates);
+    pair(sale, chosen ?? {purchase: said, as: said, id: said.key}, true, true);
+  }
+  for (const sale of sales.filter(order => !flips.has(order.key))) {
+    const candidate = purchases
+      .flatMap(candidatesOf)
+      .filter(free(sale))
+      .filter(({as}) => resells(sale, as))
+      .at(-1);
+    if (candidate) pair(sale, candidate, true);
+  }
+  for (const sale of sales.filter(order => !flips.has(order.key))) {
+    const candidate = likeliestOf(sale, purchases.flatMap(candidatesOf).filter(free(sale)));
+    if (candidate) pair(sale, candidate, false);
   }
 
   return flips;

@@ -55,6 +55,43 @@ export type Side = 'sale' | 'purchase';
  * Where an order is: under way with no more said (Leboncoin's list only says "ongoing"), paid, on its way, waiting at a
  * pick-up point, delivered, finished, or cancelled.
  */
+/** One item of an order that holds several: its name, and its line's price in cents when the shop gives one. */
+export type Item = {name: string; price?: number};
+
+/** An item as a reader finds it, with its picture: the order takes it when it is named after that item. */
+type Line = Item & {photo?: string};
+
+/**
+ * An order's name from its items: its dearest (the first, when the shop gives no prices), and how many more it holds.
+ * The items are kept when there are several, so a resale can pair with any of them.
+ */
+export const named = (
+  lines: (string | Line)[],
+  count = lines.length,
+): {title?: string; items?: Item[]; photo?: string} => {
+  const found = lines.map(line => ('string' === typeof line ? {name: line} : line)).filter(line => line.name);
+  const dearest =
+    found.reduce<Line | undefined>(
+      (best, line) =>
+        undefined !== line.price && (undefined === best?.price || best.price < line.price) ? line : best,
+      undefined,
+    ) ?? found[0];
+  if (!dearest) return {};
+  const items = found.map(({name, price}) => (undefined === price ? {name} : {name, price}));
+
+  return {
+    title: 1 < count ? `${dearest.name} + ${count - 1} more` : dearest.name,
+    ...(1 < items.length ? {items} : {}),
+    ...(dearest.photo ? {photo: dearest.photo} : {}),
+  };
+};
+
+/** A carrier's planned delivery: its day ("2026-12-12") and window ("10:00" to "14:00"), in Paris time. */
+export type Expected = {day: string; from?: string; to?: string};
+
+/** The carrier and number a parcel is handed to for its last stretch, with that number's Track page when known. */
+export type LastMile = {carrier: string; number: string; url?: string};
+
 export type Stage = 'ongoing' | 'paid' | 'shipped' | 'pickup' | 'delivered' | 'done' | 'cancelled';
 
 /** The stages in the order a parcel goes through them. An order never moves back, except to be cancelled. */
@@ -72,6 +109,8 @@ export type Order = {
   site: Site;
   side?: Side;
   title: string;
+  /** The items of an order that holds several: a resale can pair with any of them. */
+  items?: Item[];
   photo?: string;
   /** In cents. */
   price?: number;
@@ -103,6 +142,10 @@ export type Order = {
   scansRead?: Partial<Record<ScanSource, string>>;
   /** The Track page of the carrier that has the parcel now, read by the extension: Track ↗ goes there. */
   trackPage?: string;
+  /** The day the carrier plans to deliver, with its time window when it gives one (La Poste's Track page). */
+  expected?: Expected;
+  /** The number the parcel takes for its last stretch, once its first carrier hands it on (eBay's Orange Connex). */
+  lastMile?: LastMile;
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;
@@ -738,8 +781,8 @@ const readEbayPurchase = (host: string, item: Json): Fact | undefined => {
     site: 'ebay',
     id,
     side: 'purchase',
-    title: 1 < titles.length ? `${titles[0]} + ${titles.length - 1} more` : titles[0],
     photo: first.image?.src ?? first.image?.URL,
+    ...named(titles),
     price,
     currency,
     person: 1 < seller.length ? seller[seller.length - 1] : undefined,
@@ -819,6 +862,12 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
     (next as Json)[field] = value;
   }
   if (fact.untitled && !next.title) next.title = fact.untitled;
+  // A page that names the items with no prices (a list) keeps the name a page with their prices chose.
+  const priced = (items: Item[] | undefined) => items?.some(item => undefined !== item.price);
+  if (order && fact.items && priced(order.items) && !priced(fact.items)) {
+    next.title = order.title;
+    next.items = order.items;
+  }
   if (fact.timeline) next.timeline = mergeTimelines(next.timeline, fact.timeline);
   if (fact.stage && (!next.stage || STAGES.indexOf(next.stage) < STAGES.indexOf(fact.stage))) next.stage = fact.stage;
   const first = [order?.createdAt, fact.createdAt, next.timeline[0]?.at]

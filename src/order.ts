@@ -1,5 +1,5 @@
 import type {Order, ScanSource, Side, Site, Stage, Step} from '../api/_lib/orders.ts';
-import {day, rounded} from './format.ts';
+import {day, rounded, weekday} from './format.ts';
 import {SITES} from './sites.ts';
 
 /** What a tab lists: everything, or one side. */
@@ -82,8 +82,25 @@ export const stepsOf = (order: Order): readonly (Step & {scan?: boolean})[] => {
  * What to say next to the stage: while the parcel travels, the site's latest note (send by, expected; a carrier's depot
  * stays in the timeline); after, the day.
  */
+/** Today's date as the carriers write it ("2026-12-11"), on this device's clock. */
+const today = () => new Date().toLocaleDateString('sv-SE');
+
+/**
+ * The carrier's planned delivery while the parcel is on its way and its day has not passed: "Expected Sat 12 Dec,
+ * 10:00 to 14:00".
+ */
+export const expectedOf = (order: Order, on = today()): string | undefined => {
+  const plan = order.expected;
+  if (!plan || 'shipped' !== order.stage || plan.day < on) return undefined;
+  const window = plan.from && plan.to ? `, ${plan.from} to ${plan.to}` : '';
+
+  return `Expected ${weekday(`${plan.day}T12:00:00`)}${window}`;
+};
+
 export const noteOf = (order: Order): string => {
   const latest = stepsOf(order).at(-1);
+  const expected = expectedOf(order);
+  if (expected) return expected;
   if (order.stage && OPEN.includes(order.stage)) {
     const note = [...order.timeline].reverse().find(step => step.detail)?.detail;
     // "Send by" is over once the parcel is sent, "Expected" once it has come.

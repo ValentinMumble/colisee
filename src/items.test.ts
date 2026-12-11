@@ -24,6 +24,55 @@ describe('sameTitle', () => {
 });
 
 describe('flipsOf', () => {
+  const several = (priced: boolean) =>
+    order({
+      key: 'shop:1',
+      site: 'shop',
+      side: 'purchase',
+      title: 'A radio transmitter MK2 + 2 more',
+      price: 50000,
+      createdAt: '2025-01-10T10:00:00Z',
+      items: [
+        {name: 'A telemetry sensor set', ...(priced ? {price: 6000} : {})},
+        {name: 'A radio transmitter MK2', ...(priced ? {price: 40000} : {})},
+        {name: 'A carry case', ...(priced ? {price: 4000} : {})},
+      ],
+    });
+  const radio = order({
+    key: 'leboncoin:2',
+    site: 'leboncoin',
+    side: 'sale',
+    title: 'Radio transmitter MK2',
+    price: 25000,
+    createdAt: '2026-01-10T10:00:00Z',
+  });
+
+  it("pairs a sale with one item of a purchase of several, at that item's price", () => {
+    expect(flipsOf([several(true), radio], euros).get('leboncoin:2')).toMatchObject({
+      item: {name: 'A radio transmitter MK2', price: 40000},
+      cost: 40000,
+      gain: -15000,
+      sure: true,
+    });
+  });
+
+  it('keeps sure the item a purchase is named after, priced or not, as before it kept its items', () => {
+    const named = {...several(false), title: 'A telemetry sensor set + 2 more'};
+    const sensor = {...radio, title: 'Telemetry sensor set'};
+
+    expect(flipsOf([named, sensor], euros).get('leboncoin:2')).toMatchObject({cost: 50000, sure: true});
+  });
+
+  it("pairs only unsure with an item that has no price of its own, as it would cost the whole order's", () => {
+    const elsewhere = {...several(false), title: 'A telemetry sensor set + 2 more'};
+
+    expect(flipsOf([elsewhere, radio], euros).get('leboncoin:2')).toMatchObject({
+      item: {name: 'A radio transmitter MK2'},
+      cost: 50000,
+      sure: false,
+    });
+  });
+
   const bought = order({
     key: 'leboncoin:1',
     site: 'leboncoin',
@@ -43,7 +92,7 @@ describe('flipsOf', () => {
   it('pairs a sale with the purchase of the same item before it, with the gain', () => {
     const flips = flipsOf([bought, sold], euros);
 
-    expect(flips.get('vinted:2')).toEqual({sale: sold, purchase: bought, gain: 1500, sure: true});
+    expect(flips.get('vinted:2')).toEqual({sale: sold, purchase: bought, cost: 3000, gain: 1500, sure: true});
     expect(flips.get('leboncoin:1')).toBe(flips.get('vinted:2'));
   });
 

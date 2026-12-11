@@ -3,6 +3,7 @@
 // stands. La Poste's reader is in readers.test.ts.
 import {describe, expect, it} from 'vitest';
 import {readPage} from '../_lib/readers.js';
+import {readTrackInfo} from '../_lib/track17.js';
 
 // The made-up pages go through the readers' table, as api/capture.ts sends a copied page.
 const readCarrier = (url: string, body: unknown) => readPage({site: 'carrier', url, body}).scans;
@@ -282,5 +283,57 @@ describe('Orange Connex', () => {
         ],
       },
     ]);
+  });
+
+  it('reads the hand-over to the last carrier: its name, the new number and its Track page', () => {
+    const [read] = readCarrier(
+      'https://www.orangeconnex.com/tracking?language=en&trackingnumber=OC0000000000000003',
+      `<html><body>${block('OC0000000000000003', [
+        ['2025/03/02 06:14', 'LM Carrier: [Bpost] , LM tracking No.: [LB000000001BE]', place('Shenzhen', 'CN')],
+        ['2025/03/01 10:00', 'Package Received', place('Shenzhen', 'CN')],
+      ])}</body></html>`,
+    );
+
+    expect(read.lastMile).toEqual({
+      carrier: 'Bpost',
+      number: 'LB000000001BE',
+      url: 'https://www.laposte.fr/outils/suivre-vos-envois?code=LB000000001BE',
+    });
+    expect(read.steps.at(-1)).toEqual({
+      at: '2025-03-02T05:14:00.000Z',
+      label: 'Handed to Bpost',
+      detail: 'LB000000001BE',
+    });
+  });
+});
+
+describe('17TRACK', () => {
+  it('reads the hand-over to the last carrier from a scan, and gives no Track page to a number of unknown shape', () => {
+    const read = readTrackInfo('OC0000000000000004', {
+      tracking: {
+        providers: [
+          {
+            events: [
+              {
+                time_utc: '2025-03-02T04:14:46Z',
+                description: 'LM Carrier: [Some Post] , LM tracking No.: [ab1234567890]',
+              },
+              {
+                time_utc: '2025-03-01T19:05:52Z',
+                description: 'Arrived at Regional Distribution Center',
+                location: 'Shenzhen, CN',
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(read.lastMile).toEqual({carrier: 'Some Post', number: 'AB1234567890'});
+    expect(read.steps.at(-1)).toEqual({
+      at: '2025-03-02T04:14:46.000Z',
+      label: 'Handed to Some Post',
+      detail: 'AB1234567890',
+    });
   });
 });

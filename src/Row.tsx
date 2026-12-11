@@ -90,8 +90,8 @@ const FlipLine = ({order, flip}: {order: Order; flip: Flip}) => {
 
   return (
     <p className="flip">
-      {'sale' === order.side ? 'Bought for' : 'Sold for'} {rounded(eurosOf(other) ?? 0)} on {siteName(other)},{' '}
-      {day(other.createdAt)}
+      {'sale' === order.side ? 'Bought for' : 'Sold for'}{' '}
+      {rounded(('sale' === order.side ? flip.cost : eurosOf(other)) ?? 0)} on {siteName(other)}, {day(other.createdAt)}
       <b className={0 <= flip.gain ? 'gain' : 'loss'}>
         {0 <= flip.gain ? '+' : '−'}
         {moneyText(Math.abs(flip.gain))}
@@ -192,6 +192,12 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: s
           {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
         </p>
       )}
+      {order.lastMile && (
+        <p className="parcel">
+          <span>Then {order.lastMile.carrier}</span>
+          <CopyNumber number={order.lastMile.number} />
+        </p>
+      )}
       {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
       <p className="links">
         {label && (
@@ -203,6 +209,12 @@ const Details = ({order, flip, actions, note}: Omit<RowProps, 'open'> & {note: s
         {order.trackingUrl && (
           <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
             Track
+            <Away />
+          </a>
+        )}
+        {order.lastMile?.url && order.lastMile.url !== order.trackingUrl && (
+          <a href={order.lastMile.url} title={order.lastMile.number} {...outside}>
+            Last mile
             <Away />
           </a>
         )}

@@ -1,6 +1,13 @@
-import {CHRONOPOST_SCANS, MONDIAL_RELAY_SCANS, ORANGE_CONNEX_SCANS, type Scans} from './carriers.js';
+import {
+  CHRONOPOST_SCANS,
+  handedTo,
+  lastMileOf,
+  MONDIAL_RELAY_SCANS,
+  ORANGE_CONNEX_SCANS,
+  type Scans,
+} from './carriers.js';
 import {HttpError} from './http.js';
-import type {Order, Step} from './orders.js';
+import type {LastMile, Order, Step} from './orders.js';
 import {FOLLOWED, ORDERS, redis, saveScans} from './store.js';
 
 /**
@@ -141,10 +148,18 @@ const STAGES: Record<string, Scans['stage']> = {
 /** One parcel as 17TRACK has it: its scans, oldest first (several carriers' scans, for a parcel handed on). */
 export function readTrackInfo(trackingNumber: string, info: TrackInfo | undefined): Scans {
   const events = (info?.tracking?.providers ?? []).flatMap(provider => provider.events ?? []);
+  let lastMile: LastMile | undefined;
   const steps = events.flatMap((event): Step[] => {
     // Mondial Relay's "Colis en cours de traitement sur le site X" comes seconds after its arrival there: it tells it.
     if (/en cours de traitement/i.test(event.description ?? '')) return [];
     const time = Date.parse(event.time_utc ?? event.time_iso ?? '');
+    // The hand-over to the last carrier: its new number (events come newest first, so the first one found is the last).
+    const handed = lastMileOf(event.description);
+    if (handed) {
+      lastMile ??= handed;
+
+      return Number.isNaN(time) ? [] : [{at: new Date(time).toISOString(), ...handedTo(handed)}];
+    }
     const label = labelOf(event);
     const place = placeOf(event);
 
@@ -157,7 +172,12 @@ export function readTrackInfo(trackingNumber: string, info: TrackInfo | undefine
     (step, index) => !steps.slice(0, index).some(one => one.at === step.at && one.label === step.label),
   );
 
-  return {trackingNumber, steps: told, stage: STAGES[info?.latest_status?.status ?? '']};
+  return {
+    trackingNumber,
+    steps: told,
+    stage: STAGES[info?.latest_status?.status ?? ''],
+    ...(lastMile ? {lastMile} : {}),
+  };
 }
 
 export type Refresh = {parcels: number; updated: number};

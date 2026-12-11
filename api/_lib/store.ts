@@ -440,7 +440,9 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
   for (const order of stored) {
     const scan = read.find(
       scan =>
-        sameNumber(order.trackingNumber, scan.trackingNumber) || linkNames(order.trackingUrl, scan.trackingNumber),
+        sameNumber(order.trackingNumber, scan.trackingNumber) ||
+        sameNumber(order.lastMile?.number, scan.trackingNumber) ||
+        linkNames(order.trackingUrl, scan.trackingNumber),
     );
     if (!scan) continue;
     const kept = order.scans ?? [];
@@ -455,6 +457,9 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
     if (scan.page && 'extension' === from && latestOf(scan.steps) >= latestOf(kept)) {
       next.trackPage = scan.page;
     }
+    if (scan.lastMile) next.lastMile = scan.lastMile;
+    if (scan.expected) next.expected = scan.expected;
+    else if (null === scan.expected) delete next.expected;
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
     if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
       next.stage = scan.stage;

@@ -5,7 +5,7 @@
 
 import {fromParis} from './carriers.js';
 import {decodeEntities} from './entities.js';
-import type {Fact, Order, Site, Stage, Step} from './orders.js';
+import {named, type Fact, type Order, type Site, type Stage, type Step} from './orders.js';
 import {cents, moneyOf, ONE_DAY, textOf, type Json} from './parse.js';
 
 /**
@@ -85,10 +85,6 @@ const frenchDate = (text: string | undefined): string | undefined => {
 const shortDay = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Europe/Paris'});
 
-/** The first item's name, and how many more the order holds. */
-const titleOf = (names: string[], count = names.length): string | undefined =>
-  names[0] && (1 < count ? `${names[0]} + ${count - 1} more` : names[0]);
-
 const decode = decodeEntities;
 
 /**
@@ -153,7 +149,7 @@ export const readCdiscount = (body: Json): Fact[] =>
 
     return purchase('cdiscount', {
       id: folder.OrderNumber,
-      title: titleOf([folder.ProductName], 1 + (folder.OtherProductsCount ?? 0)),
+      ...named([folder.ProductName], 1 + (folder.OtherProductsCount ?? 0)),
       photo: folder.ProductImageUrl,
       price: cents(folder.ProductAmount),
       createdAt,
@@ -186,11 +182,15 @@ export const readAliexpress = (body: Json): Fact[] =>
 
       return purchase('aliexpress', {
         id: order.orderId,
-        title: titleOf(
-          lines.map(line => line.itemTitle),
+        photo: lines[0]?.itemImgUrl,
+        ...named(
+          lines.map(line => ({
+            name: line.itemTitle,
+            price: (amountOf(line.formatPriceInfo) ?? 0) * (line.quantity ?? 1) || undefined,
+            photo: line.itemImgUrl,
+          })),
           order.orderLineSize ?? lines.length,
         ),
-        photo: lines[0]?.itemImgUrl,
         price: amountOf(order.formatPriceInfo) ?? (linesTotal || undefined),
         currency: order.currencyCode ?? lines[0]?.currencyCode ?? 'EUR',
         person: order.storeName,
@@ -220,8 +220,15 @@ export const readDecathlon = (body: Json): Fact[] =>
     return purchase('decathlon', {
       id: item.orderNumber,
       // A store receipt can list a returned item with no name.
-      title: titleOf(products.map(product => product.productName).filter(Boolean), products.length),
       photo: products[0]?.productMedia,
+      ...named(
+        products.map(product => ({
+          name: product.productName,
+          price: cents(product.productCurrentPrice),
+          photo: product.productMedia,
+        })),
+        products.length,
+      ),
       price: cents(item.orderTotalPrice),
       currency: item.orderCurrencyCode ?? 'EUR',
       person: item.isStoreOrder ? 'a Decathlon store' : undefined,
@@ -249,7 +256,7 @@ export const readDarty = (body: Json): Fact[] =>
 
     return purchase('darty', {
       id: order.orderNumber,
-      title: titleOf(names),
+      ...named(names),
       photo: lines.find(line => line.product?.pictures?.length)?.product.pictures.at(-1)?.imagePath,
       price: cents((order.totalProductsPrice ?? 0) + (order.totalShippingCosts ?? 0)),
       person: order.marketPlace ? sellers.join(', ') : 'Darty',
@@ -331,18 +338,18 @@ export const readFnac = (body: Json): Fact[] =>
       // An order with no reference is left out, rather than all of them merged under "undefined".
       id: order.reference ? String(order.reference) : undefined,
       // Fnac writes "An album --  A band" (and "A mouse -- " with no maker): "An album, A band".
-      title: titleOf(
-        articles
-          .map(article =>
-            String(article.label ?? '')
-              .replace(/\s*--\s*$/, '')
-              .replace(/\s*--\s*/g, ', ')
-              .replace(/\s+/g, ' ')
-              .trim(),
-          )
-          .filter(Boolean),
-      ),
       photo: articles.find(article => article.largePictureUrl ?? article.smallPictureUrl)?.largePictureUrl,
+      ...named(
+        articles.map(article => ({
+          name: String(article.label ?? '')
+            .replace(/\s*--\s*$/, '')
+            .replace(/\s*--\s*/g, ', ')
+            .replace(/\s+/g, ' ')
+            .trim(),
+          price: cents(article.totalPrice),
+          photo: article.largePictureUrl ?? undefined,
+        })),
+      ),
       price: cents(order.amounts?.orderTotal),
       person: order.sellerName ?? 'Fnac',
       createdAt: order.orderDate,
@@ -378,7 +385,7 @@ export const readIkea = (html: string): Fact[] =>
 
       return purchase('ikea', {
         id,
-        title: titleOf(names),
+        ...named(names),
         photo: chunk.match(/<img[^>]+src="([^"]+)"/)?.[1],
         price: priceOf(priceText).price,
         createdAt,
@@ -408,7 +415,7 @@ export const readBanggood = (html: string): Fact[] =>
 
       return purchase('banggood', {
         id,
-        title: titleOf(names),
+        ...named(names),
         photo: image,
         ...priceOf(textOf(chunk.match(/<li class="amount">([\s\S]*?)<\/li>/)?.[1])),
         createdAt,
@@ -500,7 +507,7 @@ export const readAmazon = (host: string, html: string): Fact[] =>
 
       return purchase('amazon', {
         id,
-        title: titleOf(names),
+        ...named(names),
         photo: card.match(/class="product-image">[\s\S]*?<img[^>]+src="([^"]+)"/)?.[1],
         ...priceOf(header('Total')),
         createdAt,
@@ -588,7 +595,7 @@ export const readMaterielNetOrder = (url: URL, html: string): Fact[] => {
   return [
     purchase('materielnet', {
       id,
-      title: titleOf(names),
+      ...named(names),
       // The list's 80px picture; the shop's image server has the same at 300px.
       photo: picture && decode(picture).replace(/\/r\d+\//, '/r300/'),
       price: supPrice(html.match(/order-cell--total[^>]*>([\s\S]*?)<\/div>/)?.[1]),
@@ -657,7 +664,7 @@ const readPrestaShop = (url: URL, html: string, site: Site): Fact[] => {
     purchase(site, {
       id: prestaShopId(site, url, orderId),
       shop: 'shop' === site ? name : undefined,
-      title: titleOf(names),
+      ...named(names),
       // The first item's picture, which the extension looks up on the shop when it saves the page (none on it).
       photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
       ...priceOf(textOf(total)),
@@ -720,7 +727,7 @@ const readPrestaShopCard = (url: URL, card: string, site: Site): Fact | undefine
 
   return purchase(site, {
     id: prestaShopId(site, url, orderId),
-    title: titleOf(names, names.length + more),
+    ...named(names, names.length + more),
     untitled: reference && `Order ${reference}`,
     photo: pictures[0] && decode(pictures[0][1]),
     ...priceOf(after('Montant total')),
@@ -836,10 +843,20 @@ const readWooCommerceList = (url: URL, html: string, site: Site): Fact[] =>
 const readWooCommerceOrder = (url: URL, html: string, site: Site): Fact[] => {
   const number = url.pathname.match(/\/(?:view-order|voir-commande)\/(\d+)/)?.[1];
   const table = html.match(/<table[^>]+woocommerce-table--order-details[\s\S]*?<\/table>/)?.[0] ?? '';
+  // A combo's parts are named "The combo → The part": the part's own name.
   const names = [...table.matchAll(/<td[^>]+product-name[^>]*>([\s\S]*?)<\/td>/g)]
-    .map(match => textOf(match[1].replace(/<strong[^>]+product-quantity[\s\S]*?<\/strong>|<ul[\s\S]*?<\/ul>/g, '')))
-    .filter(Boolean);
+    .map(match =>
+      textOf(match[1].replace(/<strong[^>]+product-quantity[\s\S]*?<\/strong>|<ul[\s\S]*?<\/ul>/g, ''))
+        .split(/\s*(?:&rarr;|→)\s*/)
+        .at(-1),
+    )
+    .filter((name): name is string => Boolean(name));
   if (!number || 0 === names.length) return [];
+  // Each line's total, in the same order as the names (the table's head and foot hold no such cell).
+  const totals = [...table.matchAll(/<td[^>]+product-total[^>]*>([\s\S]*?)<\/td>/g)].map(
+    match => priceOf(textOf(match[1])).price,
+  );
+  const lines = names.map((name, index) => ({name, price: totals.length === names.length ? totals[index] : undefined}));
   const totalRow = (table.match(/<tr>\s*<th[^>]*>\s*Total\s*:?\s*<\/th>[\s\S]*?<\/tr>/i) ?? [])[0];
   const mark = (name: string) =>
     textOf(html.match(new RegExp(`<mark[^>]+order-${name}[^>]*>([\\s\\S]*?)</mark>`))?.[1]);
@@ -849,7 +866,7 @@ const readWooCommerceOrder = (url: URL, html: string, site: Site): Fact[] => {
     purchase(site, {
       id: wooCommerceId(site, url, number),
       shop: 'shop' === site ? name || url.hostname.replace(/^www\./, '') : undefined,
-      title: titleOf(names),
+      ...named(lines),
       photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
       ...priceOf(textOf(totalRow?.match(/<td[^>]*>([\s\S]*?)<\/td>/)?.[1])),
       createdAt: wordPressDay(mark('date')),
@@ -919,7 +936,7 @@ export const readAlltricksOrder = (url: URL, html: string): Fact[] => {
   return [
     purchase('alltricks', {
       id: number,
-      title: titleOf(names),
+      ...named(names),
       photo: rows[0]?.match(/<td class="picture">[\s\S]*?<img[^>]+src="([^"]+)"/)?.[1],
       carrier: carrier || undefined,
       stage: alltricksStage(status, /Livr[ée] le\s*:/.test(html) ? 'livré' : ''),
@@ -975,7 +992,8 @@ export const readTradeinn = (url: URL, html: string): Fact[] =>
       return [
         purchase('tradeinn', {
           id: number,
-          title: titleOf(items.map(item => textOf(item[2])).filter(Boolean)) ?? `Order ${number}`,
+          ...named(items.map(item => textOf(item[2]))),
+          untitled: `Order ${number}`,
           photo: items[0] && new URL(decode(items[0][1]), url).href,
           ...priceOf(textOf(card.match(/Prix Total\s*<span[^>]*>([^<]+)</)?.[1])),
           createdAt: day(card.match(/Commande r[ée]alis[ée]e le\s*<span[^>]*>([\d-]+)</)?.[1]),
@@ -1077,7 +1095,7 @@ const readShopifyOrder = (url: URL, html: string): Fact[] => {
     purchase('shop', {
       id: `${url.hostname.replace(/^(www|account)\./, '')}/${orderId}`,
       shop: title.split(/\s+[–-]\s+/)[1] || url.hostname.replace(/^(www|account)\./, ''),
-      title: titleOf(names),
+      ...named(names),
       ...priceOf(total),
       createdAt: placed ? wordPressDay(placed) : undefined,
       stage: stageOf(said),

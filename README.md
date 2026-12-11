@@ -104,7 +104,10 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, Orange Connex). Where the site and the carrier tell the same moment, the
-  carrier's scan, with its place, is the one shown.
+  carrier's scan, with its place, is the one shown. La Poste's planned day and time window show as the order's
+  "Expected" line. When Orange Connex (eBay) or 17TRACK names the carrier that takes the parcel for its last stretch,
+  its new number shows under the first one, with Last mile ↗ (an international postal number goes to La Poste's page),
+  and that carrier's scans join the same order.
 - On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under
   "Other shops", with the shop's own name. Read so far: shops on PrestaShop, WooCommerce and Shopify (`readAnyShop`); other pages wait in
   `captures/shop/` for a reader. Their order pages show no pictures, so it also looks up the first item's picture (its
@@ -153,9 +156,12 @@ A tap on the totals in the title bar opens **Stats** (`/stats`): the balance (so
 year's sales and purchases as bars, each site's, your resales (things you bought and sold again: same item by title,
 a short resale ad matching the start of a shop's long name, or the same model code ("Bf 109", "BF109") opening
 the shop's name and followed by its specs, bought before, Vinted's "Lot 2 articles" bundles left
-out; what each made or lost, fees and postage left out; a tap
-opens the sale), To check (first while it has pairs, with a yellow "n to check" tag under the title bar's totals:
-pairs Colisée is unsure of, three shared words or more, a spelling aside, never two different model numbers; "Same
+out; an order of several items stands as each of them, each resold once and costing its own price where the shop gives
+one (Origin Hobbies and other WooCommerce shops, AliExpress, Decathlon, Fnac), else the whole order's; what each made
+or lost, fees and postage left out; a tap opens the sale), To check (first while it has pairs, with a yellow "n to check" tag under the title bar's totals:
+pairs Colisée is unsure of, three shared words or more, a spelling aside, or fewer with the same model code
+("TX16S MKII" and "TX16S Mark 2"), never two different model numbers, nor an item sold for under a fifth of its price
+in an order of several; "Same
 item" counts one in Resales, "Not the same" never pairs those two again; Redis `colisee:pairs`, POST `/api/orders`
 `{key, pair, same}`), and the average and biggest sale and purchase. Ignored and
 cancelled orders count nowhere.
@@ -188,5 +194,7 @@ bar down each order in its stage's colour, with four dashes for where the parcel
   sales pages (My eBay's sold list, Seller Hub's orders) are saved, with no reader yet. eBay
   never closes an order, so one is over once its return window has closed or 60 days after it was placed. The shops
   leave theirs open too: a delivered one is over a week later, anything else not cancelled after 60 days. Colisée
-  applies both by the date each time it serves your orders, so they move to Finished with no new read. Prices in
+  applies both by the date each time it serves your orders, so they move to Finished with no new read. An order of
+  several items is named after its dearest where the shop gives each item's price ("TX16S + 10 more"), else its first;
+  a list that gives no prices never renames it. Prices in
   pounds or dollars are converted to euros at the European Central Bank's rate of the order's day (Frankfurter).

@@ -1,5 +1,5 @@
 import {jsonAt, nextStream} from './ads.js';
-import type {Stage, Step} from './orders.js';
+import type {Expected, LastMile, Stage, Step} from './orders.js';
 import {textOf} from './parse.js';
 
 /**
@@ -14,6 +14,10 @@ export type Scans = {
   stage?: Extract<Stage, 'shipped' | 'pickup' | 'delivered'>;
   /** The carrier's own Track page for the number, for a person to open. */
   page?: string;
+  /** The carrier's planned delivery; null when its page plans none (one planned before is over). */
+  expected?: Expected | null;
+  /** The carrier and number the parcel was handed to for its last stretch. */
+  lastMile?: LastMile;
 };
 
 /** The Track page a person opens, for the carriers whose address is known from the number alone. */
@@ -57,6 +61,38 @@ const PARIS = new Intl.DateTimeFormat('en-GB', {
   hour: 'numeric',
   minute: 'numeric',
 });
+
+/** A time's day ("2026-12-12") and clock ("10:00") in Paris. */
+const inParis = (iso: unknown): {day: string; clock: string} | undefined => {
+  const at = 'string' === typeof iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return undefined;
+  const parts = Object.fromEntries(PARIS.formatToParts(at).map(part => [part.type, part.value.padStart(2, '0')]));
+
+  return {day: `${parts.year}-${parts.month}-${parts.day}`, clock: `${parts.hour}:${parts.minute}`};
+};
+
+/**
+ * The Track page of a last-mile number. An international postal number (two letters, nine digits, two letters:
+ * LB000000000BE) is delivered in France by La Poste, whose page the extension reads; other numbers get none.
+ */
+const lastMilePageOf = (number: string): string | undefined =>
+  /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(number) ? trackPageOf('www.laposte.fr', number) : undefined;
+
+/** Orange Connex (eBay SpeedPAK) names the parcel's last carrier: "LM Carrier: [Bpost] , LM tracking No.: [LB...]". */
+const LAST_MILE = /LM Carrier:\s*\[([^\]]+)\][\s,]*LM tracking No\.?:\s*\[\s*([A-Z0-9]+)\s*\]/i;
+
+/** The carrier and number a scan hands the parcel to, if it is that hand-over. */
+export const lastMileOf = (scan: string | undefined): LastMile | undefined => {
+  const match = scan?.match(LAST_MILE);
+  if (!match) return undefined;
+  const number = match[2].toUpperCase();
+  const url = lastMilePageOf(number);
+
+  return {carrier: match[1].trim(), number, ...(url ? {url} : {})};
+};
+
+/** That hand-over as a step: "Handed to Bpost", with the new number. */
+export const handedTo = (lastMile: LastMile) => ({label: `Handed to ${lastMile.carrier}`, detail: lastMile.number});
 
 /**
  * A time French carriers write in Paris time with no zone ("09/12/2026 01:04"), as UTC: Paris is one hour ahead in
@@ -245,12 +281,24 @@ export const readOrangeConnex = (url: URL, body: unknown): Scans[] => {
     .slice(1)
     .flatMap((block): Scans[] => {
       const trackingNumber = textOf(block.slice(0, block.indexOf('<')));
+      let lastMile: LastMile | undefined;
       const rows = block.matchAll(
         /<p[^>]*class="col-md-3">\s*(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})\s*<\/p>\s*<p[^>]*class="col-md-6">([\s\S]*?)<\/p>\s*<p[^>]*class="col-md-3">([\s\S]*?)<\/p>/g,
       );
       const steps = [...rows].flatMap(([, year, month, day, hour, minute, activity, location]): Step[] => {
         const scan = textOf(activity);
         const place = textOf(location.replace(/<!---->/g, '')).replace(/^,\s*|,\s*$/g, '');
+        const handed = lastMileOf(scan);
+        if (handed) {
+          lastMile = handed;
+
+          return [
+            {
+              at: fromParis(Number(year), Number(month), Number(day), Number(hour), Number(minute)),
+              ...handedTo(handed),
+            },
+          ];
+        }
 
         return scan
           ? [
@@ -267,7 +315,9 @@ export const readOrangeConnex = (url: URL, body: unknown): Scans[] => {
       steps.sort((one, other) => one.at.localeCompare(other.at));
       const latest = steps.at(-1);
 
-      return trackingNumber && latest ? [{trackingNumber, steps, stage: stageOfScan(latest.label)}] : [];
+      return trackingNumber && latest
+        ? [{trackingNumber, steps, stage: stageOfScan(latest.label), ...(lastMile ? {lastMile} : {})}]
+        : [];
     });
 };
 
@@ -298,6 +348,13 @@ export const LA_POSTE_EVENTS: Record<string, {label: string; stage?: Scans['stag
 };
 
 type LaPosteEvent = {code?: unknown; label?: unknown; date?: unknown};
+type LaPosteShipment = {
+  idShip?: unknown;
+  event?: unknown;
+  estimDate?: unknown;
+  estimHourMin?: unknown;
+  estimHourMax?: unknown;
+};
 
 /**
  * La Poste and Colissimo: its Track page loads `/ssu/sun/back/suivi-unifie/<n>`, a list of shipments whose `event`s are
@@ -307,7 +364,7 @@ export const readLaPoste = (url: URL, body: unknown): Scans[] => {
   if (!url.pathname.includes('/suivi-unifie/') || !Array.isArray(body)) return [];
 
   return body.flatMap((entry): Scans[] => {
-    const shipment = (entry as {shipment?: {idShip?: unknown; event?: unknown}} | null)?.shipment;
+    const shipment = (entry as {shipment?: LaPosteShipment} | null)?.shipment;
     const trackingNumber = 'string' === typeof shipment?.idShip ? shipment.idShip : '';
     if (!trackingNumber || !Array.isArray(shipment?.event)) return [];
     let stage: Scans['stage'];
@@ -327,6 +384,12 @@ export const readLaPoste = (url: URL, body: unknown): Scans[] => {
         return step;
       });
 
-    return 0 < steps.length ? [{trackingNumber, steps, ...(stage ? {stage} : {})}] : [];
+    // The planned delivery: its day, and its window as times of day (La Poste dates the window's ends wrongly).
+    const planned = inParis(shipment.estimDate);
+    const from = inParis(shipment.estimHourMin)?.clock;
+    const to = inParis(shipment.estimHourMax)?.clock;
+    const expected = planned ? {day: planned.day, ...(from && to ? {from, to} : {})} : null;
+
+    return 0 < steps.length ? [{trackingNumber, steps, ...(stage ? {stage} : {}), expected}] : [];
   });
 };

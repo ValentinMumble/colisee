@@ -457,12 +457,12 @@ describe('WooCommerce', () => {
     });
   });
 
-  it('reads an order page: items, total, date and status', () => {
+  it('reads an order page: items with their prices (a combo part by its own name), named after the dearest', () => {
     const page = `<meta property="og:site_name" content="Some Shop">
       <p>Order #<mark class="order-number">1201</mark> was placed on <mark class="order-date">December 3, 2024</mark> and is currently <mark class="order-status">Completed</mark>.</p>
       <table class="woocommerce-table woocommerce-table--order-details shop_table order_details"><tbody>
+        <tr class="woocommerce-table__line-item order_item"><td class="woocommerce-table__product-name product-name"><a href="https://shop.example/product/b">A rotor head combo &rarr; A tail belt</a></td><td class="product-total">£5.00</td></tr>
         <tr class="woocommerce-table__line-item order_item"><td class="woocommerce-table__product-name product-name"><a href="https://shop.example/product/a">A rotor blade set</a> <strong class="product-quantity">&times;&nbsp;2</strong><ul class="wc-item-meta"><li>Colour: red</li></ul></td><td class="product-total">£20.00</td></tr>
-        <tr class="woocommerce-table__line-item order_item"><td class="woocommerce-table__product-name product-name"><a href="https://shop.example/product/b">A tail belt</a></td><td class="product-total">£5.00</td></tr>
       </tbody><tfoot>
         <tr><th scope="row">Subtotal:</th><td>£25.00</td></tr>
         <tr><th scope="row">Total:</th><td><span class="woocommerce-Price-amount amount">£28.90</span></td></tr>
@@ -472,13 +472,35 @@ describe('WooCommerce', () => {
       url: 'https://shop.example/my-account/view-order/1201/',
       body: page,
     });
-    expect(fact).toMatchObject({id: '1201', title: 'A rotor blade set + 1 more', price: 2890, createdAt: '2024-12-03'});
+    expect(fact).toMatchObject({
+      id: '1201',
+      title: 'A rotor blade set + 1 more',
+      items: [
+        {name: 'A tail belt', price: 500},
+        {name: 'A rotor blade set', price: 2000},
+      ],
+      price: 2890,
+      createdAt: '2024-12-03',
+    });
     const [other] = readCapture({
       site: 'shop',
       url: 'https://www.shop.example/my-account/view-order/1201/',
       body: page,
     });
     expect(other).toMatchObject({id: 'shop.example/1201', shop: 'Some Shop'});
+  });
+
+  it('keeps the name a page with prices chose when a list names the same items without them', () => {
+    const priced = [
+      {name: 'A strap', price: 900},
+      {name: 'A radio', price: 30000},
+    ];
+    const [merged] = mergeFacts([
+      {site: 'shop', id: '7', title: 'A radio + 1 more', items: priced},
+      {site: 'shop', id: '7', title: 'A strap + 1 more', items: [{name: 'A strap'}, {name: 'A radio'}]},
+    ]);
+
+    expect(merged).toMatchObject({title: 'A radio + 1 more', items: priced});
   });
 });
 
@@ -516,6 +538,10 @@ describe('Carriers', () => {
       {
         shipment: {
           idShip: '6C00000000001',
+          // The planned day, and its window dated the day before, as La Poste writes them.
+          estimDate: '2026-12-12T01:00:00+01:00',
+          estimHourMin: '2026-12-11T10:00:00+01:00',
+          estimHourMax: '2026-12-11T14:00:00+01:00',
           event: [
             {code: 'DI1', label: 'Votre colis est livré', date: '2026-12-09T12:00:00+01:00'},
             {code: 'PC1', label: 'Votre colis est pris en charge', date: '2026-12-07T10:00:00+01:00'},
@@ -528,6 +554,7 @@ describe('Carriers', () => {
     expect(scans.trackingNumber).toBe('6C00000000001');
     expect(scans.page).toBe('https://www.laposte.fr/outils/suivre-vos-envois?code=6C00000000001');
     expect(scans.stage).toBe('delivered');
+    expect(scans.expected).toEqual({day: '2026-12-12', from: '10:00', to: '14:00'});
     expect(scans.steps).toEqual([
       {at: '2026-12-07T09:00:00.000Z', label: 'Picked up by La Poste'},
       {at: '2026-12-08T09:00:00.000Z', label: 'Un événement inconnu'},
