@@ -339,7 +339,8 @@ code {
 /* Wide screens: the tabs sit in the top bar, on the right, as poster type: bold words in a row, no glass or icons,
    the chosen one reversed out of white (from 1000px: four tabs, the name and the totals need the room). The bar keeps
    the tabs' own width free on its right (--dock-width, measured in App.tsx), so the totals end 40px before them, and
-   the tabs are centred on the name's line, as the totals are. */
+   the tabs' words are centred on the name's line, as the totals are, and each tab starts where the name's line does
+   and runs on down to the rule under the bar, so the chosen one's white meets it. */
 /* Stats is a tab of its own on a wide screen only. */
 .dock-tab.wide-only {
   display: none;
@@ -347,7 +348,7 @@ code {
 
 @media (min-width: 1000px) {
   .topbar {
-    padding-right: calc(var(--dock-width, 351px) + 40px + max(20px, env(safe-area-inset-right)));
+    padding-right: calc(var(--dock-width, 411px) + 40px + max(20px, env(safe-area-inset-right)));
   }
 
   .topbar h1 {
@@ -360,13 +361,13 @@ code {
 
   .dock {
     position: fixed;
-    top: calc(12px + (48px - 34px) / 2 + env(safe-area-inset-top));
+    top: calc(12px + env(safe-area-inset-top));
     bottom: auto;
     left: auto;
     right: max(20px, env(safe-area-inset-right));
     width: auto;
     max-width: none;
-    height: 34px;
+    height: calc(48px + 12px);
     gap: 2px;
     padding: 0;
     border-radius: 0;
@@ -383,7 +384,7 @@ code {
 
   .dock-tab {
     flex: none;
-    padding: 0 14px;
+    padding: calc((48px - 34px) / 2) 20px calc((48px - 34px) / 2 + 12px);
     border-radius: 0;
     font-family: inherit;
     font-size: 16px;
