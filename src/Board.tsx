@@ -179,3 +179,43 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
     </section>
   );
 };
+
+/**
+ * The open orders on a phone: the board's lanes one under the other, in the same order (not opened yet, in progress,
+ * to send, on its way, at a pick-up point, delivered), each under its name and a rule in its stage's colour, its orders
+ * as the list's rows. A stage with no orders is left out.
+ */
+export const StageList = ({side, orders, selected, flips, actions}: BoardProps) => {
+  if (0 === orders.length) return null;
+  const groups = COLUMNS.map(column => ({
+    ...column,
+    orders: orders.filter(order => (order.stage ?? 'none') === column.stage),
+  })).filter(column => 0 < column.orders.length);
+
+  return (
+    <section className="section stages">
+      <h2>
+        Open <span className="count">{orders.length}</span>
+      </h2>
+      {groups.map(group => (
+        <div key={group.stage} className="stage-group" data-stage={group.stage}>
+          <h3>
+            {group.title[side]} <span className="count">{group.orders.length}</span>
+          </h3>
+          {group.hint && <p className="hint">{group.hint}</p>}
+          <div className="orders">
+            {group.orders.map(order => (
+              <Row
+                key={order.key}
+                order={order}
+                open={order.key === selected}
+                flip={flips?.get(order.key)}
+                actions={actions}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+};

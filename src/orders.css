@@ -42,23 +42,23 @@
   --tone: var(--to-send);
 }
 
-:is(.order, .column)[data-stage='ongoing'] {
+:is(.order, .column, .stage-group)[data-stage='ongoing'] {
   --tone: var(--ink);
 }
 
-:is(.order, .column)[data-stage='paid'] {
+:is(.order, .column, .stage-group)[data-stage='paid'] {
   --tone: var(--to-send);
 }
 
-:is(.order, .column)[data-stage='shipped'] {
+:is(.order, .column, .stage-group)[data-stage='shipped'] {
   --tone: var(--on-its-way);
 }
 
-:is(.order, .column)[data-stage='pickup'] {
+:is(.order, .column, .stage-group)[data-stage='pickup'] {
   --tone: var(--pickup);
 }
 
-:is(.order, .column)[data-stage='delivered'] {
+:is(.order, .column, .stage-group)[data-stage='delivered'] {
   --tone: var(--delivered);
 }
 
@@ -66,7 +66,7 @@
   --tone: var(--cancelled);
 }
 
-:is(.order, .column)[data-stage='none'] {
+:is(.order, .column, .stage-group)[data-stage='none'] {
   --tone: var(--unread);
 }
 
@@ -100,6 +100,27 @@
 .orders {
   border-top: 3px solid var(--rule);
   border-bottom: 1px solid var(--line);
+}
+
+/* On a phone, the open orders by stage, as the board's lanes one under the other: each stage's name and count, then
+   its rows under a rule in its colour. */
+.stage-group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 22px 0 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.stage-group:first-of-type h3 {
+  margin-top: 14px;
+}
+
+.stage-group .orders {
+  border-top-color: var(--tone);
 }
 
 /* The end of a long section's drawn rows: the next ones load as it comes near. */

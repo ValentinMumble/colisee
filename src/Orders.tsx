@@ -2,7 +2,7 @@ import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, Site} from '../api/_lib/orders.ts';
 import {answerOf, KEPT, KEPT_ADS, postJson, type Answer} from './api.ts';
-import {Board, useWide} from './Board.tsx';
+import {Board, StageList, useWide} from './Board.tsx';
 import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
 import {duesOf, matches} from './items.ts';
@@ -196,7 +196,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       {'purchase' !== side && <StillOnSale ads={ads ?? []} />}
       <ToDo dues={lists.dues} onOpen={openOrder} />
       {query && 0 === lists.shown.length && <p className="no-match">Nothing matches "{query}".</p>}
-      {/* On a wide screen the open orders are a board, one column per stage; on a phone, lists. */}
+      {/* The open orders by stage: on a wide screen a board, one lane per stage; on a phone, one list. */}
       {wide ? (
         <Board
           side={side}
@@ -206,25 +206,13 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
           actions={actions}
         />
       ) : (
-        <>
-          <Section
-            title="Open"
-            months={'newest' === sort}
-            orders={lists.open}
-            selected={selected}
-            flips={flips}
-            actions={actions}
-          />
-          <Section
-            title="Not opened yet"
-            hint="Vinted only lists these in your inbox. Open each one on Vinted to read where it is."
-            months={'newest' === sort}
-            orders={lists.unopened}
-            selected={selected}
-            flips={flips}
-            actions={actions}
-          />
-        </>
+        <StageList
+          side={side}
+          orders={[...lists.unopened, ...lists.open]}
+          selected={selected}
+          flips={flips}
+          actions={actions}
+        />
       )}
       <Section
         // Drawn afresh on each tab: a list scrolled to 500 rows on All does not draw 500 at once on Purchases.
