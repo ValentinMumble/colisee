@@ -78,7 +78,7 @@ const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
     const {site, url, body, status, request: asked, checked} = await readJson(request);
-    // The mail watcher finished a run (scripts/mail-watch.py, every 15 minutes on the Pi): the app shows when.
+    // The mail watcher finished a run (scripts/mail-watch.py, every 30 minutes by day on the Pi): the app shows when.
     if ('mail' === site && true === checked) {
       await noteRead('mail', true);
 
