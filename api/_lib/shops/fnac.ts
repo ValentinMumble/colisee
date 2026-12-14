@@ -42,7 +42,8 @@ const FNAC_CARRIERS: Record<string, string> = {
 /**
  * Fnac: your orders as its "Mes commandes" page loads them (`/customercareapi/fr-fr/accounts/<you>/orders?page=1`, 25
  * a page): each with its parcels, their status and dates, and their articles with pictures. An order stands where its
- * least advanced parcel does (all of them cancelled or refunded: cancelled). Totals are in euros.
+ * least advanced parcel does (all of them cancelled or refunded: cancelled). Totals are in euros. Orders are keyed by
+ * their reference, and carry the shorter number Fnac's mails name.
  */
 export const readFnac = (body: Json): Fact[] =>
   (body.items ?? []).map((order: Json) => {
@@ -73,6 +74,8 @@ export const readFnac = (body: Json): Fact[] =>
     return purchase('fnac', {
       // An order with no reference is left out, rather than all of them merged under "undefined".
       id: order.reference ? String(order.reference) : undefined,
+      // The number Fnac shows you and prints in its mails ("N° de commande"), so a mail lands on this order.
+      reference: order.userReference ? String(order.userReference) : undefined,
       // Fnac writes "An album --  A band" (and "A mouse -- " with no maker): "An album, A band".
       photo: articles.find(article => article.largePictureUrl ?? article.smallPictureUrl)?.largePictureUrl,
       ...named(

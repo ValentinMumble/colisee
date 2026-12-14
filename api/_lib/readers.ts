@@ -30,6 +30,7 @@ import {
   type Fact,
   type Site,
 } from './orders.js';
+import {readMail, readMailScans} from './mail.js';
 import {isObject} from './parse.js';
 import {readLeboncoinWallet, readVintedInvoice, readVintedWallet, type WalletRead} from './wallets.js';
 import {
@@ -52,8 +53,11 @@ import {
   readWooCommercePage,
 } from './shops.js';
 
-/** A copied page: the site it came from (or `carrier`), its address, and its body (JSON parsed, or the page's text). */
-export type Page = {site: Site | 'carrier'; url: string; body: unknown; request?: unknown};
+/**
+ * A copied page: the site it came from (or `carrier`, or `mail` for a mail scripts/mail-watch.py sent, at
+ * mail://<sender's domain>/<Gmail id>), its address, and its body (JSON parsed, or the page's text).
+ */
+export type Page = {site: Site | 'carrier' | 'mail'; url: string; body: unknown; request?: unknown};
 
 /** What a page gives: orders (facts), a parcel's scans, your ads, your wallet, and the order it always speaks of. */
 export type Read = {facts: Fact[]; scans: Scans[]; ads?: AdsPage; wallet?: WalletRead; order?: string};
@@ -193,6 +197,9 @@ export const READERS: Reader[] = [
   {site: 'alltricks', page: /\/details-commandes\//, body: 'text', facts: readAlltricksOrder},
   {site: 'alltricks', page: ANY, body: 'text', facts: readAlltricksList},
   {site: 'shop', page: ANY, body: 'text', facts: readAnyShop},
+  // Order mails, at mail://<sender's domain>/<Gmail id> (scripts/mail-watch.py): mail.ts picks the reader.
+  {site: 'mail', page: ANY, body: 'json', facts: readMail},
+  {site: 'mail', page: ANY, body: 'json', scans: readMailScans},
 
   {site: 'carrier', page: /^([^/]+\.)?chronopost\.fr\//, scans: readChronopost},
   {site: 'carrier', page: /^([^/]+\.)?mondialrelay\.(com|fr)\//, scans: readMondialRelay},

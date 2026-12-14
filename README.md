@@ -13,6 +13,13 @@ the app opens, on a pull (phone) or the refresh button (computer), and every hou
 so they move with no app open. Following one registers its number with 17TRACK (the account's 200 free numbers are a
 one-off; reads are free).
 
+Your mail fills in the rest: the same machine sends Colisée each new mail of a Gmail label (🛒, where order mails go),
+Amazon's recent mails, and the tracking mails of Vinted, Leboncoin and the carriers. Readers in `api/_lib/mail/` (one
+per shop, plus the Shopify, PrestaShop and WooCommerce layouts many shops share) turn a shop's mail into its order, and
+a pick-up point's mail into a step of the parcel's order. A mail from a site Colisée also reads (Amazon, Vinted,
+Decathlon...) lands on that site's order and only fills in what its pages did not give. An order needs an item and a
+price; apps, downloads and bills are left out. Nothing is sent anywhere else.
+
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
 <p>
@@ -37,7 +44,7 @@ Live at https://colisee.vumble.dev (Vercel project `colisee`). It holds one pers
 `OWNER_KEY`, pasted once in Setup (or opened as `/#owner=<key>`). Settings: `KV_REST_API_URL`, `KV_REST_API_TOKEN`
 (the shared Upstash store), `OWNER_KEY` and `TRACK17_KEY` (the 17TRACK API account's Security Key).
 
-## Hourly tracking from a Raspberry Pi
+## From a Raspberry Pi: hourly tracking and your mail
 
 The purchases you follow on 17TRACK are only read while an app asks, so an always-on machine at home (here a Raspberry
 Pi 3) asks every hour. It keeps the key in a curl header file (`authorization: Bearer <OWNER_KEY>`, mode 600) and runs a
@@ -64,6 +71,13 @@ WantedBy=timers.target
 colisee-tracking`), and a read that finds new scans updates open pages within 15 seconds. Vinted and Leboncoin orders
 are not read from there: they need a browser signed in to them (Vinted answers only its own pages), which a Pi 3 (1 GB,
 32-bit) can't run; the extension in the Mac's browsers reads them.
+
+`scripts/mail-watch.py` (Python 3.7+, standard library only) runs there every 15 minutes the same way: it reads Gmail
+over IMAP with an app password (the mails stay unread) and posts each new mail to `/api/capture` as site `mail`. It keeps
+the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. `--trash` also moves
+the tracking mails Colisée used to Gmail's Trash (never the label's), `--again` sends them all again after a reader
+change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
+`npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
 
 ## The extension
 
@@ -133,8 +147,8 @@ growing with its orders, shown as cards side by side, a parcel on its way showin
 status, parcels on their way come soonest expected first) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, an empty one folded into a narrow strip; the board is as tall as its cards, with Finished, a list, right under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage, the pick-up point a purchase goes to and, while open, a four-dash status bar with the carrier's initial on a disc of its colour before it) and its price (+ in green for a sale, − in white
 for a purchase; a green ↑ or a white ↓ on the photo's corner says which too); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
-site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, with when each was
-last read; the two sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
+site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, a dot for a carrier's
+mail, with when each was last read; the sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
 history, a scan both give at the same minute shows once, and a run of the same scan at one depot shows once; each step
 has its time, its day on the first of each day), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
 (name, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:

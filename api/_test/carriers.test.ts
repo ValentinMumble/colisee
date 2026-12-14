@@ -191,14 +191,36 @@ describe('Vinted Go', () => {
   const url = 'https://vintedgo.com/fr/tracking/1000000000000001?country=fr&region=europe';
   const events = [
     {id: 6, message: 'Colis livré', timestamp: '$D2025-07-15T16:02:00.000Z', group: 'delivered'},
-    {id: 5, message: 'Ton colis est arrivé', timestamp: '$D2025-07-14T10:30:00.000Z', group: 'readyForPickup'},
-    {id: 4, message: 'Un message nouveau', timestamp: '$D2025-07-13T20:00:00.000Z', group: 'somethingNew'},
-    {id: 3, message: 'Colis en route', timestamp: '$D2025-07-13T08:00:00.000Z', group: 'inTransit'},
+    {
+      id: 5,
+      message: 'Le colis est prêt à être retiré en consigne',
+      timestamp: '$D2025-07-14T10:30:00.000Z',
+      group: 'ready_for_pickup',
+    },
+    {id: 4, message: 'Un message nouveau', timestamp: '$D2025-07-13T20:00:00.000Z', group: 'something_new'},
+    {
+      id: 3,
+      message: 'Le colis est en chemin vers le/la consigne',
+      timestamp: '$D2025-07-13T12:00:00.000Z',
+      group: 'in_transit',
+    },
+    {
+      id: 7,
+      message: 'Colis arrivé au centre de tri: Lille, FR',
+      timestamp: '$D2025-07-13T09:00:00.000Z',
+      group: 'in_transit',
+    },
+    {
+      id: 8,
+      message: 'Le colis est en chemin vers Lille, FR',
+      timestamp: '$D2025-07-13T08:00:00.000Z',
+      group: 'in_transit',
+    },
     {id: 2, message: 'Le colis a été déposé', timestamp: '$D2025-07-12T17:35:03.116Z', group: 'shipped'},
     {id: 1, message: 'Étiquette créée', timestamp: '$D2025-07-12T10:00:00.000Z', group: 'created'},
   ];
 
-  it('reads each scan in English, its UTC time as given, by time, and a delivered parcel', () => {
+  it('reads each scan in English (its groups written "in_transit"), its UTC time as given, by time, and a delivered parcel', () => {
     const [scans, ...others] = readCarrier(url, pageOf(events));
 
     expect(others).toEqual([]);
@@ -208,7 +230,9 @@ describe('Vinted Go', () => {
     expect(scans.steps).toEqual([
       {at: '2025-07-12T10:00:00.000Z', label: 'Label created'},
       {at: '2025-07-12T17:35:03.116Z', label: 'Dropped off by the sender'},
-      {at: '2025-07-13T08:00:00.000Z', label: 'On its way'},
+      {at: '2025-07-13T08:00:00.000Z', label: 'On its way', detail: 'Lille, FR'},
+      {at: '2025-07-13T09:00:00.000Z', label: 'Arrived at a depot', detail: 'Lille, FR'},
+      {at: '2025-07-13T12:00:00.000Z', label: 'On its way'},
       // A group it does not know keeps Vinted Go's words.
       {at: '2025-07-13T20:00:00.000Z', label: 'Un message nouveau'},
       {at: '2025-07-14T10:30:00.000Z', label: 'Ready to collect'},
@@ -216,7 +240,7 @@ describe('Vinted Go', () => {
     ]);
   });
 
-  it('puts a parcel that waits at its pick-up point there', () => {
+  it('puts a parcel that waits at its pick-up point or locker there', () => {
     const [scans] = readCarrier(url, pageOf(events.slice(1)));
 
     expect(scans.stage).toBe('pickup');

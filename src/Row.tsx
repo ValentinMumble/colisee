@@ -39,7 +39,7 @@ const Progress = ({stage}: {stage: Stage}) => {
 
 /**
  * Under a timeline with carrier scans, what each mark stands for: the site, and each source the scans came from (a
- * Track page, 17TRACK) with when it was last read.
+ * Track page, 17TRACK, a carrier's mail) with when it was last read.
  */
 const Sources = ({order}: {order: Order}) => {
   const sources = [...new Set((order.scans ?? []).map(step => sourceOf(order, step)))];
@@ -51,7 +51,7 @@ const Sources = ({order}: {order: Order}) => {
       <span className="from-site">{siteName(order)}</span>
       {sources.map(from => (
         <span key={from} className={`from-${from}`}>
-          {'17track' === from ? '17TRACK' : 'Track page'}
+          {'17track' === from ? '17TRACK' : 'mail' === from ? 'Mail' : 'Track page'}
           {readAt(from) && `, read ${moment(readAt(from) ?? '')}`}
         </span>
       ))}

@@ -414,7 +414,15 @@ export const mergeScans = (kept: Step[], read: Step[], from: ScanSource, before:
   const others = sourced.filter(step => step.from !== from);
   const fresh = read.map(step => ({...step, from}));
   const newer = latestOf(fresh) >= latestOf(own);
-  const all = [...others, ...(newer ? fresh : own)];
+  // A mail tells one step at a time, so the steps of each mail add up; a Track page's or 17TRACK's new read tells them
+  // all, so it replaces its own earlier ones.
+  const mine =
+    'mail' === from
+      ? [...own, ...fresh.filter(step => !own.some(old => old.at === step.at && old.label === step.label))]
+      : newer
+        ? fresh
+        : own;
+  const all = [...others, ...mine];
   const onPages = new Set(all.filter(step => 'extension' === step.from).map(minuteOf));
 
   return all
@@ -497,6 +505,60 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
 }
 
 /** Lays what one page said over the stored orders. Gives how many orders it changed. */
+/** A shop order's shop, from its key: "bike-mailorder" for `shop:bike-mailorder.de/123`. */
+const shopNameOf = (key: string): string =>
+  key
+    .split(':')[1]
+    ?.split('/')[0]
+    ?.replace(/\.[a-z.]+$/, '') ?? '';
+
+/**
+ * Facts from a mail, tied to the orders Colisée already keeps:
+ * - one that names only its ad (a Leboncoin mail) goes to that ad's latest order on its side;
+ * - a shop order already kept under another number (saved from the shop's account page: Shopify numbers an order two
+ *   ways), the same shop, price and week, goes to that order;
+ * - one under the number a shop prints, where its site keys orders by another id (Fnac, PrestaShop), goes to the order
+ *   with that `reference`;
+ * - one with no title and no price (a shop's "shipped" mail) only adds to an order already kept.
+ * A fact none of these finds an order for is dropped rather than kept as an order of its own.
+ */
+export async function tieToStored(facts: Fact[]): Promise<Fact[]> {
+  if (0 === facts.length) return facts;
+
+  return tieFacts(facts, Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {}));
+}
+
+/** What `tieToStored` does, over the orders given. */
+export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
+  const kept = new Set(stored.map(order => order.key));
+  const idOf = (order: Order, site: string) => order.key.slice(`${site}:`.length);
+
+  return facts.flatMap(fact => {
+    if (!fact.id && !fact.orderId && fact.itemId) {
+      const [order] = stored
+        .filter(one => one.site === fact.site && one.itemId === fact.itemId && (!fact.side || one.side === fact.side))
+        .sort((one, other) => String(other.createdAt ?? '').localeCompare(String(one.createdAt ?? '')));
+
+      return order ? [{...fact, id: idOf(order, fact.site)}] : [];
+    }
+    const key = `${fact.site}:${fact.id}`;
+    if (!fact.id || kept.has(key)) return [fact];
+    // A mail names the order by the number the shop prints, where its site keys it by another id.
+    const printed = stored.find(order => order.site === fact.site && order.reference === fact.id);
+    if (printed) return [{...fact, id: idOf(printed, fact.site)}];
+    if (undefined === fact.price && !fact.title && !fact.untitled) return [];
+    const twin = stored.find(
+      order =>
+        order.site === fact.site &&
+        shopNameOf(order.key) === shopNameOf(key) &&
+        order.price === fact.price &&
+        Math.abs(Date.parse(order.createdAt ?? '') - Date.parse(fact.createdAt ?? '')) < 7 * 86_400_000,
+    );
+
+    return [twin ? {...fact, id: idOf(twin, fact.site)} : fact];
+  });
+}
+
 export async function saveFacts(saved: Fact[]): Promise<{orders: number; added: number}> {
   if (0 === saved.length) return {orders: 0, added: 0};
   const store = redis();

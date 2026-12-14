@@ -457,6 +457,11 @@
   transform: rotate(45deg) scale(0.9);
 }
 
+.timeline li.from-mail::before,
+.sources .from-mail::before {
+  border-radius: 50%;
+}
+
 /* What the marks stand for, small, under the steps. */
 .sources {
   display: flex;

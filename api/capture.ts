@@ -11,6 +11,7 @@ import {
   saveFacts,
   saveScans,
   saveWallet,
+  tieToStored,
 } from './_lib/store.js';
 
 /**
@@ -77,7 +78,7 @@ const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
     const {site, url, body, status, request: asked} = await readJson(request);
-    if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site)) {
+    if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site && 'mail' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
     // A refusal or an error (an expired session, too many calls) is no page of the order: nothing to read, and no sign
@@ -98,13 +99,31 @@ const read = (request: Request) =>
       // Not JSON: nothing to tell from it.
     }
     const {facts, scans, ads, wallet, order} = readPage({
-      site: site as Site | 'carrier',
+      site: site as Site | 'carrier' | 'mail',
       url,
       body: parsed,
       request: askedFor,
     });
     // A carrier's Track page: its scans join the order with that tracking number.
     if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
+    // A mail (scripts/mail-watch.py): the orders a shop's mail tells, or the scans a carrier's mail tells, which join
+    // the order with that tracking number. It is no page of the site it speaks of, so it says nothing of when that site
+    // was last read. Read counts what Colisée kept: the watcher may move such a mail to the Trash.
+    if ('mail' === site) {
+      const tied = (await tieToStored(facts)).map(fact => ({...fact, fill: true}));
+      const saved = await saveFacts(tied);
+      const scanned = await saveScans(scans, 'mail');
+
+      // Waiting: it speaks of an order Colisée does not have yet, so the watcher sends it again later.
+      const waiting = tied.length < facts.length || (0 < scans.length && 0 === scanned.orders);
+
+      return json({
+        read: tied.length + scanned.orders,
+        orders: saved.orders + scanned.orders,
+        added: saved.added,
+        waiting,
+      });
+    }
     // A replay (scripts/replay-captures.mjs) reads old pages again for their orders only: an old list of your ads would
     // undo the newer one, and each site's last read and the reader notices are about the pages read live.
     if (request.headers.get('x-colisee-replay')) return json({read: facts.length, ...(await saveFacts(facts))});

@@ -209,7 +209,7 @@ export const readMondialRelay = (url: URL, body: unknown): Scans[] => {
   return latest ? [{trackingNumber, steps: told, stage: stageOfScan(latest.label)}] : [];
 };
 
-/** Vinted Go's scan groups in English. */
+/** Vinted Go's scan groups in English (its page writes them "in_transit", read as "inTransit"). */
 const VINTED_GO_SCANS: Record<string, string> = {
   created: 'Label created',
   trackingCodeCreated: 'Label created',
@@ -236,7 +236,8 @@ type VintedGoEvent = {message?: unknown; timestamp?: unknown; group?: unknown};
 
 /**
  * Vinted Go: its Track page (`/<lang>/tracking/<n>`) streams its scans as `"trackingEvents":[{message, timestamp:
- * "$D2026-12-08T17:35:03.116Z", group: "shipped"}]` in the Next.js data.
+ * "$D2026-12-08T17:35:03.116Z", group: "shipped"}]` in the Next.js data. A scan on the way names its place in its
+ * message ("Colis arrivé au centre de tri: Lesquin, FR", "Le colis est en chemin vers Lyon, FR"), kept under it.
  */
 export const readVintedGo = (url: URL, body: unknown): Scans[] => {
   const trackingNumber = url.pathname.match(/\/tracking\/([^/]+)$/)?.[1];
@@ -248,10 +249,15 @@ export const readVintedGo = (url: URL, body: unknown): Scans[] => {
   if (!Array.isArray(events)) return [];
   const steps = (events as VintedGoEvent[]).flatMap((event): Step[] => {
     const at = 'string' === typeof event.timestamp ? event.timestamp.replace(/^\$D/, '') : '';
-    const group = 'string' === typeof event.group ? event.group : '';
-    const label = VINTED_GO_SCANS[group] ?? ('string' === typeof event.message ? event.message : '');
+    const group =
+      'string' === typeof event.group ? event.group.replace(/_(\w)/g, (_, letter) => letter.toUpperCase()) : '';
+    const message = 'string' === typeof event.message ? event.message : '';
+    const depot = message.match(/centre de tri\s*:\s*(.+)$/i)?.[1];
+    const towards = message.match(/en chemin vers (?!le\/la |la |le )(.+)$/i)?.[1];
+    const label = depot ? 'Arrived at a depot' : (VINTED_GO_SCANS[group] ?? message);
+    const detail = depot ?? towards;
 
-    return Number.isNaN(Date.parse(at)) || !label ? [] : [{at, label}];
+    return Number.isNaN(Date.parse(at)) || !label ? [] : [{at, label, ...(detail ? {detail} : {})}];
   });
   steps.sort((one, other) => one.at.localeCompare(other.at));
   const latest = steps.at(-1);

@@ -110,7 +110,7 @@ export type Stage = 'ongoing' | 'paid' | 'shipped' | 'pickup' | 'delivered' | 'd
 export const STAGES: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered', 'done', 'cancelled'];
 
 /** One step of an order's timeline, in English. */
-export type ScanSource = 'extension' | '17track';
+export type ScanSource = 'extension' | '17track' | 'mail';
 
 /** A step of an order's timeline; a carrier scan also says where it came from (a Track page or 17TRACK). */
 export type Step = {at: string; label: string; detail?: string; from?: ScanSource};
@@ -161,6 +161,11 @@ export type Order = {
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;
+  /**
+   * The order number the shop prints in its mails, when its site keys the order by another id (Fnac's short number,
+   * a PrestaShop reference): a mail's order under that number joins this one.
+   */
+  reference?: string;
   /** A purchase whose tracking you follow on 17TRACK (served, not stored). */
   followed?: boolean;
   /** An order you chose to leave out (bought for someone else): not in the totals, flips or To do (served). */
@@ -205,6 +210,11 @@ export type Fact = Partial<Omit<Order, 'key' | 'site' | 'timeline'>> & {
   shipmentId?: string;
   timeline?: Step[];
   /**
+   * A mail's fact: it only fills in what its order does not have yet (the site's own pages tell it better), while its
+   * steps add up and its stage still moves forward.
+   */
+  fill?: boolean;
+  /**
    * A name for an order this page lists without its items (a shop's order list): it stands in until a page that names
    * them is read, and never replaces their name.
    */
@@ -225,7 +235,7 @@ export const conversationKeys = (match: {itemId?: string; personId?: string; tit
 ];
 
 /** Fields that only tie facts together, or merge their own way. */
-const LINKS = ['key', 'id', 'orderId', 'shipmentId', 'timeline', 'stage', 'conversation', 'untitled'];
+const LINKS = ['key', 'id', 'orderId', 'shipmentId', 'timeline', 'stage', 'conversation', 'untitled', 'fill'];
 
 /**
  * A time as UTC ("2026-12-09T22:13:00.000Z"), whatever form a page gave it in ("+01:00", "Z", a day alone; one with no
@@ -264,6 +274,8 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   const next: Order = order ? {...order, key} : {key, site: fact.site, title: '', timeline: []};
   for (const [field, value] of Object.entries(fact)) {
     if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;
+    const had = (order as Json | undefined)?.[field];
+    if (fact.fill && undefined !== had && null !== had && '' !== had) continue;
     (next as Json)[field] = value;
   }
   if (fact.untitled && !next.title) next.title = fact.untitled;
@@ -273,7 +285,19 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
     next.title = order.title;
     next.items = order.items;
   }
-  if (fact.timeline) next.timeline = mergeTimelines(next.timeline, fact.timeline);
+  // A step the order already has is not told twice: from a mail, the same step a few hours apart; from any page, the
+  // same step the same day where one of the two gives only the day. (A parcel can reach two depots within hours.)
+  // A day alone is written at midnight, or at noon UTC (eBay).
+  const dayOnly = (at: string) => /T(00|12):00:00\.000Z$/.test(isoOf(at));
+  const told = (step: Step) =>
+    next.timeline.some(kept => {
+      if (kept.label !== step.label || kept.detail !== step.detail) return false;
+      const apart = Math.abs(Date.parse(isoOf(kept.at)) - Date.parse(isoOf(step.at)));
+
+      return dayOnly(kept.at) || dayOnly(step.at) ? apart < 24 * 3_600_000 : fact.fill && apart < 6 * 3_600_000;
+    });
+  const steps = fact.timeline?.filter(step => !told(step));
+  if (steps) next.timeline = mergeTimelines(next.timeline, steps);
   if (fact.stage && (!next.stage || STAGES.indexOf(next.stage) < STAGES.indexOf(fact.stage))) next.stage = fact.stage;
   const first = [order?.createdAt, fact.createdAt, next.timeline[0]?.at]
     .filter((at): at is string => Boolean(at))
@@ -328,10 +352,18 @@ export function planFacts(facts: Fact[], conversationOf: Map<string, string>): F
 
     return key ? [{fact, key}] : [];
   });
-  const moves = [...tiesOf(facts)].map(([orderId, conversation]) => ({
-    from: `vinted:order-${orderId}`,
-    to: `vinted:${conversation}`,
-  }));
+  const moves = [
+    ...[...tiesOf(facts)].map(([orderId, conversation]) => ({
+      from: `vinted:order-${orderId}`,
+      to: `vinted:${conversation}`,
+    })),
+    // An order a mail saved under the number the shop prints joins its order once the site's page names that number.
+    ...keyed.flatMap(({fact, key}) =>
+      fact.reference && `${fact.site}:${fact.reference}` !== key
+        ? [{from: `${fact.site}:${fact.reference}`, to: key}]
+        : [],
+    ),
+  ];
   const keys = [...new Set([...keyed.map(entry => entry.key), ...moves.map(move => move.from)])];
 
   return {keyed, moves, keys};

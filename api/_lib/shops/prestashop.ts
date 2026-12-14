@@ -25,6 +25,9 @@ const tableAt = (html: string, id: string): string => {
   return html.slice(start).match(/^[\s\S]*?<\/table>/)?.[0] ?? '';
 };
 
+/** A PrestaShop order reference, the nine capitals its mails name ("Commande QWERTYUIO"); older orders have none. */
+const referenceOf = (text: string | undefined): string | undefined => text?.match(/^[A-Z]{9}$/)?.[0];
+
 /** A PrestaShop order status, in English (its default French and English names). */
 const PRESTASHOP_STATUSES: [RegExp, string][] = [
   [/paiement accept|payment accept/i, 'Payment accepted'],
@@ -79,15 +82,18 @@ const readPrestaShop = (url: URL, html: string, site: Site): Fact[] => {
   const stage = latest ? stageOf(latest.label) : 'paid';
   const due = slashDate(html.match(/Livraison pr[ée]vue le\s*(\d{2}\/\d{2}\/\d{4})/)?.[1]);
   if (latest && due && 'shipped' === stage) latest.detail = `Due ${shortDay(due)}`;
+  const infos = html.slice(html.indexOf('id="order-infos"')).slice(0, 2000);
   return [
     purchase(site, {
       id: prestaShopId(site, url, orderId),
+      // "Commande n°QWERTYUIO du 12/11/2026" ("Order reference QWERTYUIO" in English).
+      reference: referenceOf(textOf(infos).match(/(?:Commande n°|Order reference)\s*([A-Z]+)\b/i)?.[1]),
       shop: 'shop' === site ? name : undefined,
       ...named(names),
       // The first item's picture, which the extension looks up on the shop when it saves the page (none on it).
       photo: decode(html.match(/<meta name="colisee:photo" content="([^"]+)"/)?.[1] ?? '') || undefined,
       ...priceOf(textOf(total)),
-      createdAt: slashDate(textOf(html.slice(html.indexOf('id="order-infos"')).slice(0, 2000))) ?? timeline[0]?.at,
+      createdAt: slashDate(textOf(infos)) ?? timeline[0]?.at,
       updatedAt: latest?.at,
       stage,
       carrier: carrier || undefined,
@@ -146,6 +152,7 @@ const readPrestaShopCard = (url: URL, card: string, site: Site): Fact | undefine
 
   return purchase(site, {
     id: prestaShopId(site, url, orderId),
+    reference: referenceOf(reference),
     ...named(names, names.length + more),
     untitled: reference && `Order ${reference}`,
     photo: pictures[0] && decode(pictures[0][1]),
@@ -186,6 +193,7 @@ const readPrestaShopHistory = (url: URL, html: string, site: Site): Fact[] => {
     return [
       purchase(site, {
         id: prestaShopId(site, url, orderId),
+        reference: referenceOf(reference),
         untitled: `Order ${reference || orderId}`,
         ...priceOf(cells.map(textOf).find(text => /\d\s*€|€\s*\d/.test(text))),
         createdAt: slashDate(textOf(row)),

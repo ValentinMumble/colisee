@@ -227,6 +227,7 @@ describe('Fnac', () => {
         items: [
           {
             reference: 'ABC123',
+            userReference: 'XYZ9',
             orderDate: '2026-12-01T10:00:00Z',
             status: 'SHIPPED',
             amounts: {orderTotal: 54.98},
@@ -240,6 +241,7 @@ describe('Fnac', () => {
       site: 'fnac',
       side: 'purchase',
       id: 'ABC123',
+      reference: 'XYZ9',
       title: 'Un album, Un groupe + 1 more',
       price: 5498,
       carrier: 'Colissimo',
@@ -320,9 +322,9 @@ describe('PrestaShop', () => {
       ${card('BBBBBBBBB', 2, picture('Un cuissard'))}
       </div><footer><img src="https://shop.example/logo.png" alt="Logo"></footer>`;
     const facts = readCapture({site: 'materielvelo', url: 'https://shop.example/historique-des-commandes', body: page});
-    expect(facts.map(fact => [fact.id, fact.title, fact.price])).toEqual([
-      ['1', 'Un pneu + 3 more', 14370],
-      ['2', 'Un cuissard', 14370],
+    expect(facts.map(fact => [fact.id, fact.reference, fact.title, fact.price])).toEqual([
+      ['1', 'AAAAAAAAA', 'Un pneu + 3 more', 14370],
+      ['2', 'BBBBBBBBB', 'Un cuissard', 14370],
     ]);
     expect(facts[0]).toMatchObject({
       photo: 'https://shop.example/Un pneu.jpg',
@@ -333,16 +335,24 @@ describe('PrestaShop', () => {
   });
 
   it('reads an order page whose item rows sit straight in the table, with no tbody', () => {
-    const page = `<script>var prestashop = {};</script><div id="order-infos"><strong>Commande n°AAAA du 12/11/2026</strong></div>
+    const page = (reference: string) => `<script>var prestashop = {};</script>
+      <div id="order-infos"><strong>Commande n°${reference} du 12/11/2026</strong></div>
       <table id="order-products" class="table"><thead><tr><th>Produit</th><th>Quantité</th></tr></thead>
       <tr><td><strong><a href="https://shop.example/p/1">Une batterie</a></strong><br/>Référence: X</td><td>2</td></tr>
       <tfoot><tr class="line-total"><td colspan="3">Total</td><td>40,88 €</td></tr></tfoot></table>`;
-    const [fact] = readCapture({
-      site: 'helidigital',
-      url: 'https://shop.example/fr/index.php?controller=order-detail&id_order=7',
-      body: page,
+    const url = 'https://shop.example/fr/index.php?controller=order-detail&id_order=7';
+    const [fact] = readCapture({site: 'helidigital', url, body: page('QWERTYUIO')});
+    expect(fact).toMatchObject({
+      id: '7',
+      reference: 'QWERTYUIO',
+      title: 'Une batterie',
+      price: 4088,
+      createdAt: '2026-11-12',
     });
-    expect(fact).toMatchObject({id: '7', title: 'Une batterie', price: 4088, createdAt: '2026-11-12'});
+    // An older order has no reference: "Commande n° du 12/11/2026".
+    const [older] = readCapture({site: 'helidigital', url, body: page('')});
+    expect(older).toMatchObject({id: '7', createdAt: '2026-11-12'});
+    expect(older.reference).toBeUndefined();
   });
 
   it('reads the list of your orders: reference, date, total and status, linked to each order page', () => {
@@ -359,6 +369,7 @@ describe('PrestaShop', () => {
     expect(fact).toMatchObject({
       site: 'materielvelo',
       id: '42',
+      reference: 'ABCDEFGHI',
       untitled: 'Order ABCDEFGHI',
       price: 4990,
       createdAt: '2025-11-03',

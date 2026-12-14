@@ -47,6 +47,84 @@ describe('saving a page over the stored orders', () => {
     expect(added).toEqual([]);
   });
 
+  it('lets a mail only fill in what the order lacks, while its steps add up and its stage moves on', () => {
+    const mail: Fact = {
+      site: 'vinted',
+      id: '1001',
+      fill: true,
+      title: 'Lamp',
+      photo: 'https://example.com/other.jpg',
+      trackingNumber: 'XY123456789FR',
+      stage: 'delivered',
+      // Shipped: the site gave it already, an hour earlier.
+      timeline: [
+        {at: '2025-03-02T11:00:00.000Z', label: 'Shipped'},
+        {at: '2025-03-04T10:00:00.000Z', label: 'Delivered'},
+      ],
+    };
+    const {orders} = save([lamp], [mail]);
+
+    expect(orders.get('vinted:1001')).toMatchObject({
+      title: 'A desk lamp',
+      photo: 'https://example.com/lamp.jpg',
+      trackingNumber: 'XY123456789FR',
+      stage: 'delivered',
+      timeline: [
+        {at: '2025-03-02T10:00:00.000Z', label: 'Shipped'},
+        {at: '2025-03-04T10:00:00.000Z', label: 'Delivered'},
+      ],
+    });
+    expect(orders.get('vinted:1001')).not.toHaveProperty('fill');
+  });
+
+  it("moves an order a mail saved under the shop's printed number into its order, once the site's page names it", () => {
+    const early: Order = {
+      key: 'fnac:5550001',
+      site: 'fnac',
+      title: 'Lamp',
+      price: 2500,
+      stage: 'paid',
+      timeline: [{at: '2025-03-01T09:00:00.000Z', label: 'Paid'}],
+    };
+    const page: Fact = {site: 'fnac', id: '0000-aaaa', reference: '5550001', title: 'A desk lamp', stage: 'shipped'};
+    const {orders, moved} = save([early], [page]);
+
+    expect(moved).toEqual(['fnac:5550001']);
+    expect(orders.has('fnac:5550001')).toBe(false);
+    expect(orders.get('fnac:0000-aaaa')).toMatchObject({
+      title: 'A desk lamp',
+      price: 2500,
+      reference: '5550001',
+      stage: 'shipped',
+      timeline: [{at: '2025-03-01T09:00:00.000Z', label: 'Paid'}],
+    });
+  });
+
+  it('tells a step once when one page gives only its day, but keeps two depots reached within hours', () => {
+    const order: Order = {
+      key: 'amazon:1',
+      site: 'amazon',
+      title: 'A desk lamp',
+      timeline: [
+        {at: '2025-03-01T00:00:00.000Z', label: 'Paid'},
+        {at: '2025-03-02T08:00:00.000Z', label: 'In depot'},
+      ],
+    };
+    const {orders} = save(
+      [order],
+      [
+        {site: 'amazon', id: '1', fill: true, timeline: [{at: '2025-03-01T14:00:00.000Z', label: 'Paid'}]},
+        {site: 'amazon', id: '1', timeline: [{at: '2025-03-02T11:00:00.000Z', label: 'In depot'}]},
+      ],
+    );
+
+    expect(orders.get('amazon:1')?.timeline.map(step => `${step.at} ${step.label}`)).toEqual([
+      '2025-03-01T00:00:00.000Z Paid',
+      '2025-03-02T08:00:00.000Z In depot',
+      '2025-03-02T11:00:00.000Z In depot',
+    ]);
+  });
+
   it('counts an order the store did not have as added', () => {
     const {orders, added} = save([lamp], [{site: 'leboncoin', id: 'abc-42', title: 'A bike pump', side: 'purchase'}]);
 

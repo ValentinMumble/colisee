@@ -76,13 +76,13 @@ describe("carriers' Track pages", () => {
 });
 
 describe("the dev server's sites", () => {
-  it('keep a page from every site with pages, and from carriers', () => {
+  it('keep a page from every site with pages, from carriers and mails', () => {
     const literal = readFileSync(join(import.meta.dirname, '..', '..', 'local-api.ts'), 'utf8').match(
       /const SITE_IDS =\s*(\/.+\/);/,
     )?.[1];
     const kept = new Function(`return ${literal};`)() as RegExp;
     const named = kept.source.match(/\^\((.+)\)\$/)?.[1].split('|') ?? [];
 
-    expect(named.sort()).toEqual([...SITES.filter(site => 'person' !== site), 'carrier'].sort());
+    expect(named.sort()).toEqual([...SITES.filter(site => 'person' !== site), 'carrier', 'mail'].sort());
   });
 });
