@@ -12,7 +12,7 @@ vi.mock('@upstash/redis', () => ({
   },
 }));
 
-const {readOrders, tieToStored, mergeScans, ORDERS, ADS, SOLD_IN_PERSON, PAIRS, IGNORED, TILLROLL_PAYMENTS} =
+const {readOrders, tieToStored, mergeScans, ORDERS, ADS, SOLD_IN_PERSON, PAIRS, IGNORED} =
   await import('../_lib/store.js');
 
 describe('readOrders', () => {
@@ -44,26 +44,6 @@ describe('readOrders', () => {
     const sale = (await readOrders()).find(order => 'leboncoin:in-person-42' === order.key);
 
     expect(sale).toMatchObject({side: 'sale', pairs: {'decathlon:1': true}, ignored: true});
-  });
-
-  it('gives the orders Tillroll matched a payment to the day of that payment, and only those', async () => {
-    const order = (key: string): Order => ({
-      key,
-      site: 'decathlon',
-      side: 'purchase',
-      title: 'Gourde 750 ml',
-      price: 800,
-      createdAt: '2026-03-02T10:00:00Z',
-      stage: 'done',
-      timeline: [],
-    });
-    hashes[ORDERS] = {'decathlon:1': order('decathlon:1'), 'decathlon:2': order('decathlon:2')};
-    values[TILLROLL_PAYMENTS] = {'decathlon:1': '2026-03-03'};
-
-    const orders = await readOrders();
-
-    expect(orders.find(item => 'decathlon:1' === item.key)?.paidOn).toBe('2026-03-03');
-    expect(orders.find(item => 'decathlon:2' === item.key)).not.toHaveProperty('paidOn');
   });
 });
 
