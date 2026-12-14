@@ -165,6 +165,8 @@ export type Order = {
   followed?: boolean;
   /** An order you chose to leave out (bought for someone else): not in the totals, flips or To do (served). */
   ignored?: boolean;
+  /** The day of the bank payment Tillroll matched to it, which "Open in Tillroll" goes to (served, only when matched). */
+  paidOn?: string;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
   adKeys?: string[];
   /**

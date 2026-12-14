@@ -19,6 +19,9 @@ import {
 import {outside, siteName, SITES} from './sites.ts';
 
 /** The site, in small capitals: colour is kept for the stage. */
+/** Tillroll, the owner's spending app: an order with a payment matched there opens it. */
+const TILLROLL = 'https://tillroll.vumble.dev';
+
 const SiteName = ({order}: {order: Order}) => <span className="site">{siteName(order)}</span>;
 
 /** Four lamps, one per step, lit up to where the parcel is, in that stage's colour. */
@@ -267,6 +270,16 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
           {(order.conversationUrl ?? order.url) && (
             <a href={order.conversationUrl ?? order.url} {...outside}>
               Open on {siteName(order)}
+              <Away />
+            </a>
+          )}
+          {order.paidOn && (
+            <a
+              href={`${TILLROLL}/#order=${encodeURIComponent(order.key)}`}
+              title={`${'sale' === order.side ? 'Money in' : 'Paid'} on ${day(order.paidOn, true)}`}
+              {...outside}
+            >
+              Open in Tillroll
               <Away />
             </a>
           )}

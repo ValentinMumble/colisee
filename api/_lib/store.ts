@@ -48,6 +48,11 @@ export const CHANGED_AT = 'colisee:changed-at';
 export const MISSED = 'colisee:missed';
 /** What your Vinted and Leboncoin wallets hold, by site, as their pages last loaded it (wallets.ts). */
 export const WALLETS = 'colisee:wallets';
+/**
+ * Tillroll's: the orders a bank payment there matched, by order key, each with the day of its first payment. Read
+ * only: Tillroll writes it, and an order in it links to its payment there.
+ */
+export const TILLROLL_PAYMENTS = 'tillroll:order-payments';
 
 /** A wallet just read: it replaces that site's. */
 export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
@@ -163,7 +168,7 @@ const withTrackLink = (order: Order): Order => {
 };
 
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations, ads, marks, followed, ignored, answered] = await Promise.all([
+  const [stored, conversations, ads, marks, followed, ignored, answered, paid] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
     redis().hgetall<Record<string, Ad>>(ADS),
@@ -171,17 +176,21 @@ export async function readOrders(): Promise<Order[]> {
     redis().hgetall<Record<string, string>>(FOLLOWED),
     redis().hgetall<Record<string, string>>(IGNORED),
     redis().hgetall<Record<string, string>>(PAIRS),
+    redis().get<Record<string, string>>(TILLROLL_PAYMENTS),
   ]);
   const pairs = new Map<string, Record<string, boolean>>();
   for (const [field, answer] of Object.entries(answered ?? {})) {
     const [sale, purchase] = field.split(' ');
     if (sale && purchase) pairs.set(sale, {...pairs.get(sale), [purchase]: 'same' === answer});
   }
-  // What you said of an order: ignored, or which purchases a sale resells. Also on the sales you marked sold in person.
+  // What you said of an order: ignored, or which purchases a sale resells; and the day Tillroll found its payment. Also
+  // on the sales you marked sold in person.
   const answeredOn = (order: Order): Order => {
     const marked = ignored?.[order.key] ? {...order, ignored: true} : order;
+    const withPairs = pairs.has(order.key) ? {...marked, pairs: pairs.get(order.key)} : marked;
+    const paidOn = paid?.[order.key];
 
-    return pairs.has(order.key) ? {...marked, pairs: pairs.get(order.key)} : marked;
+    return paidOn ? {...withPairs, paidOn} : withPairs;
   };
   const orders = Object.values(stored ?? {}).map(saved => {
     const kept = answeredOn(saved);
