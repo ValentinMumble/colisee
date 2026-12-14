@@ -198,7 +198,7 @@ bar down each order in its stage's colour, with four dashes for where the parcel
   extension loads its tracking (number, carrier link, scans) as the "informations de suivi" link would, once per
   order and tab.
 - Leboncoin: "Mes transactions" lists purchases and sales (each tab once) with their state ("ongoing" shows as In
-  progress: the list says no more). Opening a transaction adds its carrier, tracking link and parcel step; the
+  progress, with the orders not sent yet: the list says no more). Opening a transaction adds its carrier, tracking link and parcel step; the
   messages list ties each order to its conversation (by ad and person), which "Open on Leboncoin" opens.
 - Ads: your own ads from Leboncoin's "Mes annonces" and your Vinted profile (only while you are the one signed in),
   kept in `colisee:ads`. Posting, editing or taking an ad down on either site reads that list again, so the tab follows at once;

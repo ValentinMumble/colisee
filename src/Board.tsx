@@ -23,14 +23,13 @@ export const useWide = (): boolean => {
 
 type Column = {stage: Stage | 'none'; title: Record<Filter, string>; hint?: string; always?: boolean};
 
-/** The board's columns, left to right as a parcel goes. The first two show only when they hold orders. */
+/** The board's columns, left to right as a parcel goes. The first shows only when it holds orders. */
 const COLUMNS: Column[] = [
   {
     stage: 'none',
     title: {all: 'Not opened yet', sale: 'Not opened yet', purchase: 'Not opened yet'},
     hint: 'Open each one on Vinted to read where it is.',
   },
-  {stage: 'ongoing', title: {all: 'In progress', sale: 'In progress', purchase: 'In progress'}},
   {stage: 'paid', title: {all: 'Not sent yet', sale: 'To send', purchase: 'Waiting to be sent'}, always: true},
   {stage: 'shipped', title: {all: 'On its way', sale: 'On its way', purchase: 'On its way'}, always: true},
   {
@@ -40,6 +39,12 @@ const COLUMNS: Column[] = [
   },
   {stage: 'delivered', title: {all: 'Delivered', sale: 'Delivered', purchase: 'Delivered'}, always: true},
 ];
+
+/**
+ * The column an order goes in: its stage, or "not opened yet" with none. An order only known as under way (Leboncoin's
+ * list says no more) goes with those not sent yet, where most of them are.
+ */
+const columnOf = (order: Order): Column['stage'] => ('ongoing' === order.stage ? 'paid' : (order.stage ?? 'none'));
 
 /** How many of a parcel's latest steps a closed card shows, where its tracking is what you watch. */
 const PEEK: Partial<Record<Column['stage'], number>> = {shipped: 3, pickup: 2};
@@ -134,7 +139,7 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
   if (0 === orders.length) return null;
   const columns = COLUMNS.map(column => ({
     ...column,
-    orders: orders.filter(order => (order.stage ?? 'none') === column.stage),
+    orders: orders.filter(order => columnOf(order) === column.stage),
   })).filter(column => column.always || 0 < column.orders.length);
 
   return (
@@ -160,7 +165,7 @@ export const StageList = ({side, orders, selected, flips, actions}: BoardProps) 
   if (0 === orders.length) return null;
   const groups = COLUMNS.map(column => ({
     ...column,
-    orders: orders.filter(order => (order.stage ?? 'none') === column.stage),
+    orders: orders.filter(order => columnOf(order) === column.stage),
   })).filter(column => 0 < column.orders.length);
 
   return (
