@@ -209,6 +209,23 @@ describe('Leboncoin', () => {
       timeline: [{at: '2026-12-11T08:12:49.000Z', label: 'Out for delivery'}],
     });
   });
+
+  it('reads a parcel waiting to be sent as paid, with no step for its "unexpected" status', () => {
+    const [fact] = readCapture({
+      site: 'leboncoin',
+      url: 'https://api.leboncoin.fr/api/consumergoods/proxy/v2/pages/transactions/989',
+      body: {
+        id: 989,
+        is_seller: false,
+        item: {id: 557, title: 'Enceinte'},
+        step: {label: "Attente d'envoi du colis", status: 'waiting'},
+        parcel: {last_event_status: 'unexpected', last_event_occurred_at: '2026-12-11T08:12:49.000000000Z'},
+      },
+    });
+
+    expect(fact.stage).toBe('paid');
+    expect(fact.timeline).toBeUndefined();
+  });
 });
 
 describe('Fnac', () => {

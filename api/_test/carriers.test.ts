@@ -247,6 +247,13 @@ describe('Vinted Go', () => {
     expect(scans.steps.at(-1)).toEqual({at: '2025-07-14T10:30:00.000Z', label: 'Ready to collect'});
   });
 
+  it('leaves a parcel with only its label where it was: not handed over yet', () => {
+    const [scans] = readCarrier(url, pageOf(events.slice(-1)));
+
+    expect(scans.steps).toEqual([{at: '2025-07-12T10:00:00.000Z', label: 'Label created'}]);
+    expect(scans.stage).toBeUndefined();
+  });
+
   it('reads nothing from the pages it loads ahead, which hold no scans', () => {
     expect(readCarrier('https://vintedgo.com/tracking?_rsc=abc123', '1:["$","main",null,{}]\n')).toEqual([]);
   });

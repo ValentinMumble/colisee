@@ -154,7 +154,7 @@ has its time, its day on the first of each day), then, for a flip, what the item
 (name, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
 Parcel offers to add a number just copied), then Label ↗ (a Leboncoin or Vinted sale to send; Vinted's link works 7 days and is read again while the sale waits), Track ↗ (to the carrier that has
 the parcel now: the Track page with the latest scan, or Chronopost's for a Shop2Shop parcel Vinted links to DPD
-Germany), Open on <site> ↗ and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
+Germany), Open on <site> ↗ (for an order known only from its mails, the site's page for it) and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
 leaves the totals, month sums and flips, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
 address names the open order (`/ebay/12-34567-89012`). Above the lists:
 

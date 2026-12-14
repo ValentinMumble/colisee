@@ -45,6 +45,33 @@ describe('readOrders', () => {
 
     expect(sale).toMatchObject({side: 'sale', pairs: {'decathlon:1': true}, ignored: true});
   });
+
+  it("links an order known only from its mails to its site's page, and keeps a link a site read gave", async () => {
+    const order = (key: string, url?: string): Order => ({
+      key,
+      site: 'amazon',
+      side: 'purchase',
+      title: 'Lampe de bureau',
+      price: 2500,
+      createdAt: '2026-03-02T10:00:00Z',
+      stage: 'paid',
+      timeline: [],
+      ...(url ? {url} : {}),
+    });
+    hashes[ORDERS] = {
+      'amazon:111-0000000-0000001': order('amazon:111-0000000-0000001'),
+      'amazon:111-0000000-0000002': order('amazon:111-0000000-0000002', 'https://www.amazon.co.uk/your-orders/x'),
+    };
+
+    const orders = await readOrders();
+
+    expect(orders.find(item => 'amazon:111-0000000-0000001' === item.key)?.url).toBe(
+      'https://www.amazon.fr/your-orders/order-details?orderID=111-0000000-0000001',
+    );
+    expect(orders.find(item => 'amazon:111-0000000-0000002' === item.key)?.url).toBe(
+      'https://www.amazon.co.uk/your-orders/x',
+    );
+  });
 });
 
 describe('A mail', () => {

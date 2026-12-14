@@ -122,9 +122,15 @@ export const fromParis = (
   return new Date(guess - offsetAt(first)).toISOString();
 };
 
-/** Where a parcel stands, from the latest scan's English name. */
+/** Where a parcel stands, from the latest scan's English name: nowhere yet while it only has a label (not handed over). */
 const stageOfScan = (label: string): Scans['stage'] =>
-  'Delivered' === label ? 'delivered' : 'Ready to collect' === label ? 'pickup' : 'shipped';
+  'Delivered' === label
+    ? 'delivered'
+    : 'Ready to collect' === label
+      ? 'pickup'
+      : 'Label created' === label
+        ? undefined
+        : 'shipped';
 
 /**
  * Chronopost (and Shop2Shop by Chronopost): its Track page loads `/tracking-no-cms/suivi-colis?listeNumerosLT=<n>`,

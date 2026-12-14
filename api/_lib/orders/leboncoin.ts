@@ -68,7 +68,9 @@ const LEBONCOIN_PARCEL: Record<string, {label: string; stage: Stage}> = {
   delivered: {label: 'Delivered', stage: 'delivered'},
 };
 
-const leboncoinParcelOf = (event: string): {label: string; stage?: Stage} => {
+const leboncoinParcelOf = (event: string): {label: string; stage?: Stage} | undefined => {
+  // Leboncoin's word for a parcel with no news (before it is sent, on cancelled orders): no step.
+  if ('unexpected' === event) return undefined;
   const known = LEBONCOIN_PARCEL[event];
   if (known) return known;
   if (/pick.?up|relay|available|point/.test(event)) return {label: 'At the pick-up point', stage: 'pickup'};
@@ -120,7 +122,8 @@ export const readLeboncoinTransaction = (body: Json): Fact[] => {
       personId: body.partner?.id,
       itemId: body.item?.id && String(body.item.id),
       updatedAt: body.updated_at,
-      stage: parcel?.stage,
+      // The page's step "Attente d'envoi du colis": paid, the seller has not sent it yet.
+      stage: parcel?.stage ?? (/attente d.envoi/i.test(String(body.step?.label ?? '')) ? 'paid' : undefined),
       carrier: body.delivery_method_label,
       trackingNumber: label.reference && String(label.reference),
       trackingUrl: label.tracking_url,

@@ -12,6 +12,7 @@ import {
   type Order,
   type ReadStatus,
   type ScanSource,
+  type Site,
   type Step,
   shipmentTiesOf,
   tiesOf,
@@ -162,6 +163,30 @@ const withTrackLink = (order: Order): Order => {
   return page ? {...order, trackingUrl: page} : order;
 };
 
+/**
+ * Open on <site> for an order known only from its mails (a site read gives its own link): the site's page for that
+ * order, from its number, or its orders page where the site keys orders by another id or has one page for all.
+ */
+const ORDER_PAGES: Partial<Record<Site, (id: string) => string>> = {
+  aliexpress: id => `https://www.aliexpress.com/p/order/detail.html?orderId=${id}`,
+  alltricks: id => `https://www.alltricks.fr/mon-compte/details-commandes/${id}`,
+  amazon: id => `https://www.amazon.fr/your-orders/order-details?orderID=${id}`,
+  banggood: id => `https://www.banggood.com/index.php?com=account&t=ordersDetail&ordersId=${id}`,
+  cdiscount: id => `https://clients.cdiscount.com/DisplayOrderTrackingByScopusId/${id}.html`,
+  darty: () => 'https://www.darty.com/espace_client/mes-commandes',
+  decathlon: () => 'https://www.decathlon.fr/account/myPurchase',
+  ebay: id => `https://order.ebay.fr/ord/show?orderId=${encodeURIComponent(id)}`,
+  fnac: () => 'https://secure.fnac.com/account/order',
+  ikea: id => `https://www.ikea.com/fr/fr/purchases/${id}/`,
+};
+
+const withOrderPage = (order: Order): Order => {
+  if (order.url || order.conversationUrl) return order;
+  const page = ORDER_PAGES[order.site]?.(order.key.slice(`${order.site}:`.length));
+
+  return page ? {...order, url: page} : order;
+};
+
 export async function readOrders(): Promise<Order[]> {
   const [stored, conversations, ads, marks, followed, ignored, answered] = await Promise.all([
     redis().hgetall<Record<string, Order>>(ORDERS),
@@ -186,8 +211,8 @@ export async function readOrders(): Promise<Order[]> {
   const orders = Object.values(stored ?? {}).map(saved => {
     const kept = answeredOn(saved);
     const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
-    const order = withTrackLink(
-      'purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept,
+    const order = withOrderPage(
+      withTrackLink('purchase' === kept.side && number && followed?.[number] ? {...kept, followed: true} : kept),
     );
     if ('leboncoin' !== order.site) return order;
     const conversation = conversationKeys(order)
