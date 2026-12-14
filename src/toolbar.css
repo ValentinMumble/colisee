@@ -1,5 +1,5 @@
-/* Over the lists: the toolbar (sites and sort menus, search, refresh button, read times), then the notices, the
-   no-match line and the To do strip. */
+/* Over the lists: the toolbar (sites and sort menus, search, refresh button, read times), then the notices and the
+   no-match line. */
 
 .notice a {
   font-weight: 700;
@@ -120,70 +120,6 @@
   margin: -12px 0 28px;
   font-size: 14px;
   color: var(--muted);
-}
-
-/* What needs you, one line each: what to do (in its stage's colour), the item, and by when (white when it is close). */
-.to-do ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.to-do li {
-  --tone: var(--done);
-  border-bottom: 1px solid var(--line);
-}
-
-.to-do li[data-stage='paid'] {
-  --tone: var(--to-send);
-}
-
-.to-do li[data-stage='pickup'] {
-  --tone: var(--pickup);
-}
-
-.to-do button {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  width: 100%;
-  padding: 12px var(--row-x) 12px calc(var(--bar) + var(--row-x));
-  font: inherit;
-  font-size: 15px;
-  color: var(--ink);
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: inset var(--bar) 0 0 var(--tone);
-  cursor: pointer;
-}
-
-.to-do .due-what {
-  flex: none;
-  width: 4.5em;
-  font-weight: 800;
-  color: var(--tone);
-}
-
-.to-do .due-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.to-do .due-when {
-  flex: none;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.to-do .due-when.pressing {
-  font-weight: 700;
-  color: var(--ink);
 }
 
 @media (max-width: 560px) {

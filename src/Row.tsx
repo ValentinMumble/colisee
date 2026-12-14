@@ -299,8 +299,8 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
               onClick={() => onIgnore(order.key, !order.ignored)}
               title={
                 order.ignored
-                  ? 'Count it in the totals, flips and To do again'
-                  : 'Not yours (bought for someone else): leave it out of the totals, flips and To do'
+                  ? 'Count it in the totals and flips again'
+                  : 'Not yours (bought for someone else): leave it out of the totals and flips'
               }
             >
               {order.ignored ? 'Count it again' : 'Ignore'}

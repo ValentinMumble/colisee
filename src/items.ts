@@ -397,35 +397,6 @@ export const foldRepeats = <Kind extends Step>(steps: readonly Kind[]): Kind[] =
     return !next || next.label !== step.label || (next.detail ?? '') !== (step.detail ?? '');
   });
 
-/** What an open order asks of you: a sale to send (by the day the site gives), or a purchase to collect (since when). */
-export type Due = {order: Order; action: 'send' | 'collect'; by?: string; since?: string};
-
-export const dueOf = (order: Order, steps: readonly Step[]): Due | undefined => {
-  if ('sale' === order.side && 'paid' === order.stage) {
-    const said = [...steps].reverse().find(step => step.detail?.startsWith('Send by '));
-
-    return {order, action: 'send', by: said?.detail ? dayAfter(said.detail, said.at) : undefined};
-  }
-  if ('purchase' === order.side && 'pickup' === order.stage) {
-    return {order, action: 'collect', since: steps.at(-1)?.at ?? order.updatedAt};
-  }
-
-  return undefined;
-};
-
-/** The orders that need you, the most pressing first: those with a day to send by, soonest first, then the rest. */
-export const duesOf = (orders: Order[], stepsOf: (order: Order) => readonly Step[]): Due[] =>
-  orders
-    .flatMap(order => {
-      const due = dueOf(order, stepsOf(order));
-
-      return due ? [due] : [];
-    })
-    .sort(
-      (one, other) =>
-        (one.by ?? '9999').localeCompare(other.by ?? '9999') || (one.since ?? '').localeCompare(other.since ?? ''),
-    );
-
 /** Whether an order matches what you typed: every word in its title, person, tracking number, carrier, shop or id. */
 export const matches = (order: Order, query: string): boolean => {
   const words = [...wordsOf(query)];

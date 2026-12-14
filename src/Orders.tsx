@@ -5,9 +5,9 @@ import {answerOf, KEPT, KEPT_ADS, postJson, type Answer} from './api.ts';
 import {Board, StageList, useWide} from './Board.tsx';
 import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
-import {duesOf, matches} from './items.ts';
-import {ProblemNotice, SiteNotices, StillOnSale, ToDo} from './Notices.tsx';
-import {OPEN, ORDER_SORTS, rowId, sorted, stepsOf, type Filter} from './order.ts';
+import {matches} from './items.ts';
+import {ProblemNotice, SiteNotices, StillOnSale} from './Notices.tsx';
+import {OPEN, ORDER_SORTS, rowId, sorted, type Filter} from './order.ts';
 import {refreshNow} from './refresh.ts';
 import type {Actions} from './Row.tsx';
 import {Section} from './Section.tsx';
@@ -90,16 +90,9 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
     }),
     [],
   );
-  const openOrder = useMemo(
-    () => (key: string) => {
-      latest.current.onSelect(key);
-      setTimeout(() => document.getElementById(rowId(key))?.scrollIntoView({block: 'center', behavior: 'smooth'}), 50);
-    },
-    [],
-  );
 
   // The orders you left out stay in their list (their price in grey) but count nowhere: not in the totals, the month
-  // sums, flips, To do or the notices.
+  // sums, flips or the notices.
   const counted = useMemo(() => (orders ?? []).filter(order => !order.ignored), [orders]);
   // The sales paired with purchases, worked out once for each list (data.ts); the pairs Colisée is unsure of wait in
   // Stats for your answer (a tag under the totals), so the rows show only the sure ones.
@@ -133,10 +126,6 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
 
     return {
       shown,
-      dues: duesOf(
-        shown.filter(order => !order.ignored),
-        stepsOf,
-      ),
       open: shown.filter(order => order.stage && OPEN.includes(order.stage)),
       unopened: shown.filter(order => !order.stage),
       finished: shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage),
@@ -194,7 +183,6 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       {notice}
       <SiteNotices orders={counted} status={status} />
       {'purchase' !== side && <StillOnSale ads={ads ?? []} />}
-      <ToDo dues={lists.dues} onOpen={openOrder} />
       {query && 0 === lists.shown.length && <p className="no-match">Nothing matches "{query}".</p>}
       {/* The open orders by stage: on a wide screen a board, one lane per stage; on a phone, one list. */}
       {wide ? (

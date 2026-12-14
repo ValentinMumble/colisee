@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {codesOf, dayAfter, dueOf, flipsOf, foldRepeats, matches, sameTitle} from './items.ts';
+import {codesOf, dayAfter, flipsOf, foldRepeats, matches, sameTitle} from './items.ts';
 import {reuseOrders} from './reuse.ts';
 
 const order = (fields: Partial<Order> & Pick<Order, 'key' | 'title'>): Order => ({
@@ -215,16 +215,6 @@ describe('due days', () => {
   it('reads a day with no year after the step that names it', () => {
     expect(dayAfter('Send by 5 Dec', '2026-12-01T10:00:00Z')?.slice(0, 10)).toBe('2026-12-05');
     expect(dayAfter('Send by 2 Jan', '2026-12-30T10:00:00Z')?.slice(0, 10)).toBe('2027-01-02');
-  });
-
-  it('asks you to send a paid sale, by its day, and to collect a purchase at the pick-up point', () => {
-    const steps = [{at: '2026-12-01T10:05:00Z', label: 'Shipping label ready', detail: 'Send by 5 Dec'}];
-    const sale = order({key: 'vinted:3', title: 'Lampe', side: 'sale', stage: 'paid'});
-    const purchase = order({key: 'vinted:4', title: 'Chaise', side: 'purchase', stage: 'pickup'});
-
-    expect(dueOf(sale, steps)).toMatchObject({action: 'send', by: '2026-12-05T12:00:00.000Z'});
-    expect(dueOf(purchase, steps)).toMatchObject({action: 'collect', since: '2026-12-01T10:05:00Z'});
-    expect(dueOf({...sale, stage: 'shipped'}, steps)).toBeUndefined();
   });
 });
 

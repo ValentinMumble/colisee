@@ -2,8 +2,8 @@ import {memo} from 'react';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, ReadStatus, Site} from '../api/_lib/orders.ts';
 import type {Problem} from './api.ts';
-import {ago, clock, day, weekday} from './format.ts';
-import {isSoldStillUp, itemsOf, type Due} from './items.ts';
+import {ago, clock, day} from './format.ts';
+import {isSoldStillUp, itemsOf} from './items.ts';
 import {Away} from './marks.tsx';
 import {OPEN} from './order.ts';
 import {outside, READ_PAGE, SITES} from './sites.ts';
@@ -97,35 +97,5 @@ export const StillOnSale = memo(function StillOnSale({ads}: {ads: Ad[]}) {
           );
         })}
     </>
-  );
-});
-
-/** Two days or less to send, or waiting at the pick-up point for five days or more. */
-const isPressing = (due: Due) =>
-  due.by
-    ? Date.parse(due.by) - Date.now() < 2 * 24 * 3600 * 1000
-    : Boolean(due.since && Date.now() - Date.parse(due.since) > 5 * 24 * 3600 * 1000);
-
-/** What needs you: sales to send (by the day the site gives) and purchases to collect, the most pressing first. */
-export const ToDo = memo(function ToDo({dues, onOpen}: {dues: Due[]; onOpen: (key: string) => void}) {
-  return 0 === dues.length ? null : (
-    <section className="section to-do">
-      <h2>
-        To do <span className="count">{dues.length}</span>
-      </h2>
-      <ul>
-        {dues.map(due => (
-          <li key={due.order.key} data-stage={due.order.stage}>
-            <button type="button" onClick={() => onOpen(due.order.key)}>
-              <span className="due-what">{'send' === due.action ? 'Send' : 'Collect'}</span>
-              <span className="due-title">{due.order.title}</span>
-              <span className={isPressing(due) ? 'due-when pressing' : 'due-when'}>
-                {due.by ? `by ${weekday(due.by)}` : due.since ? `since ${day(due.since)}` : ''}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 });

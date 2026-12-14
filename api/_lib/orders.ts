@@ -168,7 +168,7 @@ export type Order = {
   reference?: string;
   /** A purchase whose tracking you follow on 17TRACK (served, not stored). */
   followed?: boolean;
-  /** An order you chose to leave out (bought for someone else): not in the totals, flips or To do (served). */
+  /** An order you chose to leave out (bought for someone else): not in the totals or flips (served). */
   ignored?: boolean;
   /** The day of the bank payment Tillroll matched to it, which "Open in Tillroll" goes to (served, only when matched). */
   paidOn?: string;

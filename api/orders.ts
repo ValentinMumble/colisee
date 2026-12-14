@@ -45,7 +45,7 @@ const isByHand = (entry: unknown): entry is ByHand => {
 
 /**
  * POST /api/orders, one of:
- * - `{key, ignore}`: leaves an order out of the totals, flips and To do, or counts it again;
+ * - `{key, ignore}`: leaves an order out of the totals and flips, or counts it again;
  * - `{add: {side, title, price, day}}`: adds a sale or purchase made in person (price in cents, day YYYY-MM-DD);
  * - `{key, remove: true}`: takes back one added by hand;
  * - `{key, pair, same}`: says whether the sale `key` resells the purchase `pair` (a pair Colisée was unsure of).

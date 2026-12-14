@@ -157,7 +157,7 @@ the parcel now: the Track page with the latest scan, or Chronopost's for a Shop2
 Germany), Open on <site> ↗ and, when Tillroll matched a bank payment to the order, Open in Tillroll ↗ (to that
 payment, its day in the link's tooltip; Tillroll keeps the matches in Redis `tillroll:order-payments`, read only here),
 and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
-leaves the totals, month sums, flips and To do, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
+leaves the totals, month sums and flips, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
 address names the open order (`/ebay/12-34567-89012`). Above the lists:
 
 - In red, an item sold on one site whose ad is still up on the other (with a link to take it down), and a site whose
@@ -167,8 +167,6 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   one per line after its site's disc, in green; its tooltip says what is on its way. On a phone it shows in place of the totals while there
   is any. The extension reads each wallet at the end of each read of that site's open orders, and whenever a page of the
   site loads it (Redis `colisee:wallets`, served with `/api/orders`).
-- To do: the sales to send (by the day Vinted gives, in white when two days or less are left) and the purchases
-  waiting at a pick-up point, most pressing first; a tap opens the order.
 - Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button, each a link that opens the site so the extension reads it again). On a
   phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a
   tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it. An open page loads

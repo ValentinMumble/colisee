@@ -249,7 +249,7 @@ export async function removeByHand(key: string): Promise<void> {
   await redis().hdel(ORDERS, key);
 }
 
-/** Leaves an order out of the totals, flips and To do (bought for someone else), or counts it again. */
+/** Leaves an order out of the totals and flips (bought for someone else), or counts it again. */
 export async function ignoreOrder(key: string, ignore: boolean): Promise<void> {
   if (ignore) await redis().hset(IGNORED, {[key]: new Date().toISOString()});
   else await redis().hdel(IGNORED, key);
