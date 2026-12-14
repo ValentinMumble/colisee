@@ -68,17 +68,20 @@ export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
 const BROWSED = ['vinted', 'leboncoin'] as const;
 
 /**
- * When Vinted and Leboncoin were last read (as you browse them, or the extension's background read): the time today,
- * else the day and time, the full moment on hover. Each opens its site in a new tab, which the extension reads again.
+ * When Vinted and Leboncoin were last read (as you browse them, or the extension's background read), then when the Pi
+ * last checked your mails: the time today, else the day and time, the full moment on hover. Each site opens in a new
+ * tab, which the extension reads again.
  */
-export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site, string>>}) => {
+export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', string>>}) => {
   const today = new Date().toDateString();
+  const when = (at: string) => (today === new Date(at).toDateString() ? clock(at) : moment(at));
   const shown = BROWSED.flatMap(site => {
     const at = readAt[site];
 
     return at ? [{site, at}] : [];
   });
-  if (0 === shown.length) return null;
+  const mail = readAt.mail;
+  if (0 === shown.length && !mail) return null;
 
   return (
     <p className="read-times">
@@ -89,9 +92,14 @@ export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site, string>>}) => 
           {...outside}
           title={`${SITES[site].name} last read ${moment(at)}: open it to read it again`}
         >
-          {SITES[site].name} <time dateTime={at}>{today === new Date(at).toDateString() ? clock(at) : moment(at)}</time>
+          {SITES[site].name} <time dateTime={at}>{when(at)}</time>
         </a>
       ))}
+      {mail && (
+        <span title={`The Pi last checked your mails ${moment(mail)} (every 15 minutes)`}>
+          Pi <time dateTime={mail}>{when(mail)}</time>
+        </span>
+      )}
     </p>
   );
 };

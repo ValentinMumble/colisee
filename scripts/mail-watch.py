@@ -241,6 +241,11 @@ def main():
         labelled |= watch(imap, every, recent, 'recent', sent, options.again, target, auth, False, labelled)
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
         watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, labelled)
+        # Done: Colisée shows when the mails were last checked.
+        try:
+            send(target, auth, {'site': 'mail', 'checked': True})
+        except (urllib.error.URLError, OSError) as error:
+            say('Could not tell Colisée the check is done: %s' % error)
     finally:
         os.makedirs(HOME, exist_ok=True)
         with open(state + '.new', 'w') as file:

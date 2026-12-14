@@ -198,7 +198,7 @@
   color: var(--muted);
 }
 
-/* When Vinted and Leboncoin were last read: each site's name in grey, its time in white. */
+/* When Vinted and Leboncoin were last read, and the Pi last checked the mails: each name in grey, its time in white. */
 .read-times {
   display: flex;
   gap: 14px;

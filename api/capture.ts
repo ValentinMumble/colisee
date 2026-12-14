@@ -77,7 +77,13 @@ export async function POST(request: Request) {
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {site, url, body, status, request: asked} = await readJson(request);
+    const {site, url, body, status, request: asked, checked} = await readJson(request);
+    // The mail watcher finished a run (scripts/mail-watch.py, every 15 minutes on the Pi): the app shows when.
+    if ('mail' === site && true === checked) {
+      await noteRead('mail', true);
+
+      return json({read: 0, orders: 0, added: 0});
+    }
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site && 'mail' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
