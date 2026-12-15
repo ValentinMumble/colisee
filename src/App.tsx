@@ -234,7 +234,6 @@ export function App() {
 
   return (
     <div className="shell">
-      <PullToRefresh />
       <header className="topbar">
         <a
           className="home"
@@ -257,6 +256,7 @@ export function App() {
               : counted && 0 < counted.length && <Totals orders={counted} toCheck={toCheck} />}
         </button>
       </header>
+      <PullToRefresh />
       <main className="page">
         {'ads' === tab && <Ads />}
         {'setup' !== tab && 'ads' !== tab && 'stats' !== tab && (

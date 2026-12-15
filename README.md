@@ -192,6 +192,7 @@ cancelled orders count nowhere.
 
 Coming back
 to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling down at the top of the home-screen app.
+A band under the title fills in yellow as you pull, says when to let go, and stays until the lists are there.
 The look is a Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a
 bar down each order in its stage's colour, with four dashes for where the parcel is.
 

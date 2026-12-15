@@ -60,8 +60,8 @@ code {
   }
 }
 
-/* Pull to refresh (PullToRefresh): the rule under the title fills in yellow from the left as the finger comes down;
-   while the lists load, a yellow stretch runs along it. */
+/* While the lists load (the refresh button, coming back after a while), a yellow stretch runs along the rule under the
+   title. A pull has its own band instead (.pull, below). */
 .topbar::after {
   content: '';
   position: absolute;
@@ -75,8 +75,8 @@ code {
   pointer-events: none;
 }
 
-.is-pulling .topbar::after {
-  transform: scaleX(var(--pull, 0));
+.is-pulled .topbar::after {
+  display: none;
 }
 
 /* The stretch moves inside the rule's own width, so nothing sticks out past the page's edge. */
@@ -102,6 +102,74 @@ code {
     background-size: 100% 100%;
     animation: none;
     opacity: 0.6;
+  }
+}
+
+/* Pull to refresh (PullToRefresh): a band opens under the title as the finger comes down, pushing the list, and fills in
+   yellow from the left; let go once it is full, and the yellow runs across it until the lists are there. The home-screen
+   app's own bounce is off, so only the band moves. */
+.has-pull {
+  overscroll-behavior-y: none;
+}
+
+.pull {
+  position: relative;
+  height: calc(var(--pull, 0) * 56px);
+  overflow: hidden;
+  transition: height 200ms ease-out;
+}
+
+.is-pulling .pull {
+  transition: none;
+}
+
+.pull span {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.pull .pull-fill {
+  color: var(--page);
+  background: #ffd400;
+  clip-path: inset(0 calc(100% - var(--pull, 0) * 100%) 0 0);
+}
+
+.is-pulled .pull-fill {
+  animation: pulled 1.1s ease-in-out infinite;
+}
+
+@keyframes pulled {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+
+  50% {
+    clip-path: inset(0 0 0 100%);
+  }
+
+  50.01% {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull {
+    transition: none;
+  }
+
+  .is-pulled .pull-fill {
+    animation: none;
   }
 }
 
