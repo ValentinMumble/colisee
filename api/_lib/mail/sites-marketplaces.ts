@@ -58,13 +58,16 @@ const wholeName = (mail: Mail, shown: string): string => {
 const DIGITAL =
   /carte[- ]cadeau|ch[èe]que[- ]cadeau|gift ?card|abonnement|subscription|e-?book|kindle edition|[ée]dition kindle|livre audio|audible|prime video/i;
 
-/** Amazon's subject starts with where the order is: "Commandé : ...", "Expédié", "Livré", "Annulé". */
+/**
+ * Amazon's subject starts with where the order is: "Commandé : ...", "Expédié", "Livré" (or "Livraison"), "Colis prêt
+ * pour le retrait" and "Collectés" for a locker, "Annulé". The locker's reminders ("Rappel") tell nothing new.
+ */
 const amazonStage = (subject: string): Stage | undefined => {
   const said = subject.trim();
   if (/^(command[ée]e?s?|ordered)(?!\p{L})/iu.test(said)) return 'paid';
   if (/^(annul[ée]e?s?|cancell?ed)(?!\p{L})/iu.test(said)) return 'cancelled';
-  if (/^(pr[êe]te?s? (pour|[àa])|disponible|ready for pick)/iu.test(said)) return 'pickup';
-  if (/^(livr[ée]e?s?|delivered)(?!\p{L})/iu.test(said)) return 'delivered';
+  if (/^((colis )?pr[êe]te?s? (pour|[àa])|disponible|ready for pick)/iu.test(said)) return 'pickup';
+  if (/^(livr[ée]e?s?|livraison\s*:|collect[ée]e?s?|delivered)(?!\p{L})/iu.test(said)) return 'delivered';
   if (/^(exp[ée]di[ée]e?s?|shipped|dispatched|en cours de livraison|out for delivery)(?!\p{L})/iu.test(said)) {
     return 'shipped';
   }

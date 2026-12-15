@@ -1,6 +1,7 @@
 // The mail readers against small made-up mails, shaped like the shops' own (no real orders, names or numbers), sent
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
+import {isNotice} from '../_lib/mail.js';
 import {readMailOf, readMailPage} from './mails.js';
 
 describe('Shopify', () => {
@@ -95,9 +96,141 @@ describe('Tracking mails', () => {
       site: 'leboncoin',
       side: 'sale',
       itemId: '123456',
+      title: 'Brass bell',
       stage: 'delivered',
       timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Delivered'}],
     });
+  });
+
+  it('read the mail that the seller sent your Leboncoin order, with its parcel number', () => {
+    const link =
+      'https://www.mondialrelay.com/public/permanent/tracking.aspx?ens=EXAMPLE&amp;exp=10203040&amp;language=FR';
+    const html = `<a href="${link}">Suivre le colis</a>
+      <a href="https://www.leboncoin.fr/instruments_de_musique/123456.htm">Voir l'annonce</a>`;
+
+    expect(
+      readMailOf('noreply@leboncoin.fr', {
+        subject: "Confirmation d'envoi de votre colis pour la commande Brass bell",
+        html,
+      }),
+    ).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'purchase',
+        itemId: '123456',
+        title: 'Brass bell',
+        stage: 'shipped',
+        carrier: 'Mondial Relay',
+        trackingNumber: '10203040',
+        trackingUrl: link.replaceAll('&amp;', '&'),
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Handed to the carrier'}],
+      },
+    ]);
+  });
+
+  it('read the mail that the carrier has the parcel you sent, which names the order by its title only', () => {
+    expect(
+      readMailOf('noreply@leboncoin.fr', {
+        subject: 'Votre colis pour la commande Lot de 4 articles a bien été envoyé',
+        html: '<p>Votre colis a été expédié !</p>',
+      }),
+    ).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'sale',
+        title: 'Lot de 4 articles',
+        stage: 'shipped',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Handed to the carrier'}],
+      },
+    ]);
+  });
+
+  it("read Vinted's mail of a sale, by the conversation its link leads to", () => {
+    const conversation = '00000000-1111-7222-8333-444444444444';
+    const wrapped = Buffer.from(`https://www.vinted.fr/inbox/${conversation}?source=email|abc|def`).toString(
+      'base64url',
+    );
+    const html = `<p>Bonjour example,</p><p>example_buyer a acheté</p><p>Brass bell</p><p>1 145,00 €</p>
+      <a href="https://links.vinted.com/t/${wrapped}">Voir</a>`;
+
+    expect(readMailOf('no-reply@vinted.fr', {subject: "Ton article s'est vendu !", html})).toEqual([
+      {
+        site: 'vinted',
+        side: 'sale',
+        id: conversation,
+        title: 'Brass bell',
+        price: 114500,
+        currency: 'EUR',
+        person: 'example_buyer',
+        createdAt: '2026-03-02T09:00:00.000Z',
+        stage: 'paid',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Paid'}],
+        url: `https://www.vinted.fr/inbox/${conversation}`,
+      },
+    ]);
+  });
+
+  it("read Vinted's mail that a sale is over, by its transaction number", () => {
+    const html = `<p>La vente de Brass bell a été réalisée avec succès.</p><p>N° de Transaction : #1234567890</p>
+      <p>Montant de la commande :</p><p>12,00 €</p>`;
+
+    expect(readMailOf('no-reply@vinted.fr', {subject: 'La transaction est finalisée', html})).toEqual([
+      {
+        site: 'vinted',
+        side: 'sale',
+        orderId: '1234567890',
+        title: 'Brass bell',
+        price: 1200,
+        currency: 'EUR',
+        createdAt: '2026-03-02T09:00:00.000Z',
+        stage: 'done',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Finished'}],
+      },
+    ]);
+  });
+
+  it("read Vinted Go's mail that it has the parcel you dropped off as a step of that parcel", () => {
+    const read = readMailPage('no-reply@vinted.com', {
+      subject: 'Nous allons nous occuper de ton colis ! #1234567890123456',
+      html: '<p>Numéro de suivi :</p><p>1234567890123456</p>',
+    });
+
+    expect(read.facts).toEqual([]);
+    expect(read.scans).toEqual([
+      {
+        trackingNumber: '1234567890123456',
+        stage: 'shipped',
+        steps: [{at: '2026-03-02T09:00:00.000Z', label: 'Handed to the carrier'}],
+      },
+    ]);
+  });
+
+  it('tell the notices, done with as they are, from the mails you still have to act on', () => {
+    const notice = (sender: string, subject: string) =>
+      isNotice(new URL(`mail://${sender}/1`), {source: 'tracking', subject, html: '<p>Bonjour</p>'});
+    for (const subject of [
+      'Votre annonce "Brass bell" est en ligne',
+      'La modification de votre annonce "Brass bell" est en ligne',
+      'Suppression de vos annonces sur leboncoin.fr',
+      'Votre virement est en route !',
+      'Bonne nouvelle, le vendeur a confirmé la disponibilité de votre commande',
+    ])
+      expect(notice('leboncoin.fr', subject), subject).toBe(true);
+    expect(notice('vinted.fr', 'Le transfert bancaire est en cours')).toBe(true);
+    expect(notice('relay.vinted.com', 'Suite à votre livraison shop2shop')).toBe(true);
+
+    for (const [sender, subject] of [
+      ['leboncoin.fr', "Brass bell s'est vendu, confirmez sa disponibilité !"],
+      ['leboncoin.fr', 'Votre QR code de dépôt pour la commande Brass bell est disponible'],
+      ['leboncoin.fr', "gardez l'accès à votre porte-monnaie !"],
+      ['vinted.fr', "Bordereau d'envoi Vinted - à utiliser avant le 9/12/2026 17 h 30 pour Brass bell"],
+      ['vinted.fr', 'Brass bell - Confirmation requise'],
+      ['example.org', 'Suite à votre livraison'],
+    ]) {
+      expect(notice(sender, subject), subject).toBe(false);
+      const read = readMailPage(`no-reply@${sender}`, {subject, html: '<p>Bonjour</p>'});
+      expect([...read.facts, ...read.scans], subject).toEqual([]);
+    }
   });
 
   it("read Leboncoin's 2020 order summary as a purchase, keyed by the mail", () => {

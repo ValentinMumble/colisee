@@ -1,4 +1,5 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
+import {isNotice} from './_lib/mail.js';
 import {SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
@@ -43,7 +44,8 @@ export function OPTIONS(request: Request) {
 /** GET /api/capture: the extension's popup asks whether Colisée answers. */
 /**
  * Answers the extension: that Colisée runs, or (`?open=vinted`, `?open=leboncoin`, owner only) which of that site's
- * orders are still under way, for it to read again, and when its orders were last read (by any browser).
+ * orders are still under way, for it to read again, and when its orders were last read (by any browser). `?open=mail`
+ * tells the mail watcher when the mails were last checked (by any machine).
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -53,9 +55,11 @@ export async function GET(request: Request) {
     request,
     await handle(async () => {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-      if ('vinted' !== site && 'leboncoin' !== site) throw new HttpError(400, 'Expected vinted or leboncoin');
+      if ('vinted' !== site && 'leboncoin' !== site && 'mail' !== site) {
+        throw new HttpError(400, 'Expected vinted, leboncoin or mail');
+      }
 
-      const [ids, status] = await Promise.all([openOrderIds(site), readStatus()]);
+      const [ids, status] = await Promise.all(['mail' === site ? [] : openOrderIds(site), readStatus()]);
 
       return json({ids, readAt: status.readAt[site] ?? null});
     }),
@@ -69,7 +73,10 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const answer = await read(request);
   // Something read: the app's open pages load their lists again (GET /api/orders?changed).
-  if (answer.ok && 0 < Number(((await answer.clone().json()) as {read?: number}).read ?? 0)) await noteChanged();
+  if (answer.ok) {
+    const {read = 0, notice} = (await answer.clone().json()) as {read?: number; notice?: boolean};
+    if (0 < read && !notice) await noteChanged();
+  }
 
   return allowExtension(request, answer);
 }
@@ -114,8 +121,10 @@ const read = (request: Request) =>
     if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
     // A mail (scripts/mail-watch.py): the orders a shop's mail tells, or the scans a carrier's mail tells, which join
     // the order with that tracking number. It is no page of the site it speaks of, so it says nothing of when that site
-    // was last read. Read counts what Colisée kept: the watcher may move such a mail to the Trash.
+    // was last read. Read counts what Colisée took from it: the watcher may move such a mail to the Trash. A notice
+    // (your ad is online) holds nothing to keep or do, so it counts as read.
     if ('mail' === site) {
+      if (isNotice(new URL(url), parsed)) return json({read: 1, orders: 0, added: 0, notice: true});
       const tied = (await tieToStored(facts)).map(fact => ({...fact, fill: true}));
       const saved = await saveFacts(tied);
       const scanned = await saveScans(scans, 'mail');
@@ -128,6 +137,8 @@ const read = (request: Request) =>
         orders: saved.orders + scanned.orders,
         added: saved.added,
         waiting,
+        // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
+        stage: facts[0]?.stage ?? scans[0]?.stage,
       });
     }
     // A replay (scripts/replay-captures.mjs) reads old pages again for their orders only: an old list of your ads would

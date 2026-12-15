@@ -1,19 +1,21 @@
 // Vinted's, Leboncoin's and the carriers' mails: a carrier's (often forwarded by Vinted) gives a parcel's step, which
-// joins the order with that parcel number; Leboncoin's tell a step of the order of one of your ads; Vinted's receipt
-// lands on its order by the transaction number.
+// joins the order with that parcel number; Leboncoin's tell a step of the order of an ad, by the ad or its title;
+// Vinted's land on their order by the conversation they link to or the transaction number. Those that tell no step and
+// ask nothing of you are notices; those you still have to act on (a label to print, a drop-off code, a sale or a
+// delivery to confirm) are left unread.
 
 import type {Scans} from '../carriers.js';
-import type {Fact} from '../orders.js';
+import type {Fact, Side, Stage} from '../orders.js';
 import {moneyOf} from '../parse.js';
 import {dayOf, purchase, shortDay} from '../shops/common.js';
-import {linksOf, linesOf, picturesOf, type Mail, type MailReader} from './common.js';
+import {linksOf, linesOf, picturesOf, trackingOf, type Mail, type MailReader} from './common.js';
 
 /** When the mail was sent, as UTC. */
 const sentAt = (mail: Mail): string | undefined => (mail.date ? new Date(mail.date).toISOString() : undefined);
 
 /**
- * Chronopost Pickup's "Votre colis est arrivé en relais Pickup" (also forwarded by Vinted): the parcel's number, waiting
- * at its pick-up point until the day it names.
+ * Chronopost Pickup's "Votre colis est arrivé en relais Pickup", and its reminder "vous attend toujours en relais" (also
+ * forwarded by Vinted): the parcel's number, waiting at its pick-up point until the day it names.
  */
 const readPickupArrival = (mail: Mail): Scans[] => {
   const lines = linesOf(mail);
@@ -28,7 +30,13 @@ const readPickupArrival = (mail: Mail): Scans[] => {
     {
       trackingNumber: number.toUpperCase(),
       stage: 'pickup',
-      steps: [{at: sent, label: 'At the pick-up point', ...(day ? {detail: `Collect by ${shortDay(day)}`} : {})}],
+      steps: [
+        {
+          at: sent,
+          label: /attend toujours/i.test(mail.subject) ? 'Still at the pick-up point' : 'At the pick-up point',
+          ...(day ? {detail: `Collect by ${shortDay(day)}`} : {}),
+        },
+      ],
     },
   ];
 };
@@ -58,27 +66,51 @@ const readLeboncoinSummary = (mail: Mail, url: URL): Fact[] => {
   ];
 };
 
-/** Leboncoin's mails: an order's summary, or the buyer of one of your ads got it. */
-const readLeboncoin = (mail: Mail, url: URL): Fact[] =>
-  /^r[ée]capitulatif de votre commande/i.test(mail.subject)
-    ? readLeboncoinSummary(mail, url)
-    : readLeboncoinReceived(mail);
+/** Leboncoin's mails about a parcel: what each says in its subject (with the order's title) and the step it tells. */
+const LEBONCOIN_STEPS: {subject: RegExp; side: Side; stage: Stage; label: string}[] = [
+  {
+    subject: /^confirmation d.envoi de votre colis pour la commande (.+)$/i,
+    side: 'purchase',
+    stage: 'shipped',
+    label: 'Handed to the carrier',
+  },
+  {
+    subject: /^votre colis pour la commande (.+) a bien été envoyé$/i,
+    side: 'sale',
+    stage: 'shipped',
+    label: 'Handed to the carrier',
+  },
+  {
+    subject: /^votre colis pour (?:la commande|l.article) (.+?)(?: vendu sur leboncoin)? a bien été reçu$/i,
+    side: 'sale',
+    stage: 'delivered',
+    label: 'Delivered',
+  },
+];
 
-/** "Votre colis ... a bien été reçu": the buyer of one of your ads got it. Tied to that ad's order when saved. */
-const readLeboncoinReceived = (mail: Mail): Fact[] => {
+/**
+ * Leboncoin's mails: an order's summary, or a step of its parcel (the seller sent yours, the carrier has the one you
+ * sent, your buyer got it). They name no order number: the ad they link to, else the title, ties them when saved.
+ */
+const readLeboncoin = (mail: Mail, url: URL): Fact[] => {
+  if (/^r[ée]capitulatif de votre commande/i.test(mail.subject)) return readLeboncoinSummary(mail, url);
+  const step = LEBONCOIN_STEPS.find(one => one.subject.test(mail.subject));
+  const title = step && mail.subject.match(step.subject)?.[1];
+  const sent = sentAt(mail);
+  if (!step || !title || !sent) return [];
   const ad = linksOf(mail)
     .map(link => link.match(/^https:\/\/www\.leboncoin\.fr\/[a-z_]+\/(\d+)\.htm/)?.[1])
     .find(Boolean);
-  const sent = sentAt(mail);
-  if (!ad || !sent || !/a bien été reçu/i.test(mail.subject)) return [];
 
   return [
     {
-      site: 'leboncoin' as const,
-      side: 'sale' as const,
-      itemId: ad,
-      stage: 'delivered' as const,
-      timeline: [{at: sent, label: 'Delivered'}],
+      site: 'leboncoin',
+      side: step.side,
+      ...(ad ? {itemId: ad} : {}),
+      title,
+      stage: step.stage,
+      ...('purchase' === step.side ? trackingOf(mail) : {}),
+      timeline: [{at: sent, label: step.label}],
     },
   ];
 };
@@ -113,14 +145,115 @@ const readVintedReceipt = (mail: Mail): Fact[] => {
   ];
 };
 
+/** Vinted's mail links go through its own counter, with the address they lead to written in base64. */
+const vintedLinksOf = (mail: Mail): string[] =>
+  linksOf(mail).map(link => {
+    const wrapped = link.match(/^https:\/\/links\.vinted\.com\/(?:e\/)?t\/([\w-]+)/)?.[1];
+
+    return wrapped ? Buffer.from(wrapped, 'base64url').toString('utf8').split('|')[0] : link;
+  });
+
+/** "Ton article s'est vendu !": the buyer, the item, its price, and (in its link) the conversation, the order's id. */
+const readVintedSold = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const at = lines.findIndex(line => / a acheté$/.test(line));
+  const price = lines[at + 2]?.match(/^[\d\s.,]+\s?€$/)?.[0];
+  const conversation = vintedLinksOf(mail)
+    .map(link => link.match(/\/inbox\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/)?.[1])
+    .find(Boolean);
+  const sent = sentAt(mail);
+  if (at < 0 || !price || !conversation || !sent) return [];
+
+  return [
+    {
+      site: 'vinted',
+      side: 'sale',
+      id: conversation,
+      title: lines[at + 1],
+      ...moneyOf(price, 'EUR'),
+      person: lines[at].replace(/ a acheté$/, ''),
+      createdAt: sent,
+      stage: 'paid',
+      timeline: [{at: sent, label: 'Paid'}],
+      url: `https://www.vinted.fr/inbox/${conversation}`,
+    },
+  ];
+};
+
+/** "La transaction est finalisée": a sale is over and paid to you, by its transaction (Vinted's order number). */
+const readVintedFinished = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const title = lines.map(line => line.match(/^La vente de (.+) a été réalisée avec succès/i)?.[1]).find(Boolean);
+  const transaction = lines.map(line => line.match(/^N° de transaction\s*:\s*#?(\d+)$/i)?.[1]).find(Boolean);
+  const price =
+    lines[lines.findIndex(line => /^montant de la commande\s*:?$/i.test(line)) + 1]?.match(/^[\d\s.,]+\s?€$/)?.[0];
+  const sent = sentAt(mail);
+  if (!title || !transaction || !sent) return [];
+
+  return [
+    {
+      site: 'vinted',
+      side: 'sale',
+      orderId: transaction,
+      title,
+      ...(price ? moneyOf(price, 'EUR') : {}),
+      createdAt: sent,
+      stage: 'done',
+      timeline: [{at: sent, label: 'Finished'}],
+    },
+  ];
+};
+
+const readVinted = (mail: Mail): Fact[] => {
+  if (/^ton article s.est vendu/i.test(mail.subject)) return readVintedSold(mail);
+  if (/^la transaction est finalisée/i.test(mail.subject)) return readVintedFinished(mail);
+
+  return readVintedReceipt(mail);
+};
+
+/** Vinted Go's "Nous allons nous occuper de ton colis !": the parcel you dropped off, by its tracking number. */
+const readVintedDropOff = (mail: Mail): Scans[] => {
+  const number = mail.subject.match(/occuper de ton colis\s*!?\s*#([A-Z0-9]{8,30})$/i)?.[1];
+  const sent = sentAt(mail);
+
+  return number && sent
+    ? [
+        {
+          trackingNumber: number.toUpperCase(),
+          stage: 'shipped',
+          steps: [{at: sent, label: 'Handed to the carrier'}],
+        },
+      ]
+    : [];
+};
+
+/** Leboncoin's mails with nothing to keep or do: your ad is online, changed or removed, money on its way to your bank. */
+const LEBONCOIN_NOTICES = [
+  /^(la modification de )?votre annonce .+ est en ligne$/i,
+  /^suppression de vos annonces/i,
+  /^votre virement est en route/i,
+  /le vendeur a confirmé la disponibilité de votre commande$/i,
+];
+
+/** Vinted's: money on its way to your bank, and the carrier's survey once a parcel is delivered. */
+const VINTED_NOTICES = [/^le transfert bancaire est en cours/i, /^suite à votre livraison/i];
+
+const oneOf = (subjects: RegExp[]) => (mail: Mail) => subjects.some(subject => subject.test(mail.subject.trim()));
+
 export const TRACKING: MailReader[] = [
   {
     name: 'Chronopost Pickup',
     from: /(^|\.)(relay\.vinted\.com|chronopost\.fr|pickup\.fr|pkup\.fr)$/,
-    test: mail => /arriv[ée] en relais/i.test(mail.subject),
+    test: mail => /(arriv[ée]|attend toujours) en relais/i.test(mail.subject),
     read: () => [],
     scans: readPickupArrival,
   },
-  {name: 'Leboncoin', from: /(^|\.)leboncoin\.fr$/, read: readLeboncoin},
-  {name: 'Vinted', from: /(^|\.)vinted\.(fr|com)$/, read: readVintedReceipt},
+  {name: 'Leboncoin', from: /(^|\.)leboncoin\.fr$/, read: readLeboncoin, notice: oneOf(LEBONCOIN_NOTICES)},
+  {
+    name: 'Vinted',
+    from: /(^|\.)vinted\.(fr|com)$/,
+    read: readVinted,
+    scans: readVintedDropOff,
+    notice: oneOf(VINTED_NOTICES),
+  },
 ];

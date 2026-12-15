@@ -115,6 +115,8 @@ describe('saving a page over the stored orders', () => {
       [
         {site: 'amazon', id: '1', fill: true, timeline: [{at: '2025-03-01T14:00:00.000Z', label: 'Paid'}]},
         {site: 'amazon', id: '1', timeline: [{at: '2025-03-02T11:00:00.000Z', label: 'In depot'}]},
+        // The site's page says seconds apart what a mail told first.
+        {site: 'amazon', id: '1', timeline: [{at: '2025-03-02T10:59:57.000Z', label: 'In depot'}]},
       ],
     );
 

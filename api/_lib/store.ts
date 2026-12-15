@@ -530,7 +530,8 @@ const shopNameOf = (key: string): string =>
 
 /**
  * Facts from a mail, tied to the orders Colisée already keeps:
- * - one that names only its ad (a Leboncoin mail) goes to that ad's latest order on its side;
+ * - one that names only its ad or its title (a Leboncoin mail) goes to the latest order on its side with that ad, else
+ *   with that title, placed in the two months before the mail;
  * - a shop order already kept under another number (saved from the shop's account page: Shopify numbers an order two
  *   ways), the same shop, price and week, goes to that order;
  * - one under the number a shop prints, where its site keys orders by another id (Fnac, PrestaShop), goes to the order
@@ -544,16 +545,28 @@ export async function tieToStored(facts: Fact[]): Promise<Fact[]> {
   return tieFacts(facts, Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {}));
 }
 
+const sameTitle = (one: string | undefined, other: string): boolean =>
+  one?.replace(/\s+/g, ' ').trim().toLowerCase() === other.replace(/\s+/g, ' ').trim().toLowerCase();
+
 /** What `tieToStored` does, over the orders given. */
 export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
   const kept = new Set(stored.map(order => order.key));
   const idOf = (order: Order, site: string) => order.key.slice(`${site}:`.length);
 
   return facts.flatMap(fact => {
-    if (!fact.id && !fact.orderId && fact.itemId) {
-      const [order] = stored
-        .filter(one => one.site === fact.site && one.itemId === fact.itemId && (!fact.side || one.side === fact.side))
+    if (!fact.id && !fact.orderId) {
+      const named = stored
+        .filter(one => one.site === fact.site && (!fact.side || one.side === fact.side))
         .sort((one, other) => String(other.createdAt ?? '').localeCompare(String(one.createdAt ?? '')));
+      const told = Date.parse(fact.timeline?.[0]?.at ?? '');
+      const order =
+        named.find(one => fact.itemId && one.itemId === fact.itemId) ??
+        // Several ads sold as one ("Lot de 4 articles") have a number of their own: the title is all they share.
+        named.find(one => {
+          const before = told - Date.parse(one.createdAt ?? '');
+
+          return fact.title && sameTitle(one.title, fact.title) && -86_400_000 < before && before < 60 * 86_400_000;
+        });
 
       return order ? [{...fact, id: idOf(order, fact.site)}] : [];
     }

@@ -2,24 +2,30 @@
 # Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's recent mails, and the tracking mails
 # of Vinted, Leboncoin and the carriers, one by one (POST /api/capture, site "mail"). Colisée's mail readers (api/_lib/mail.ts) turn a shop's
 # mail into its order, and a carrier's into steps of the order with that parcel number; the others are left alone.
-# It runs on the Pi every 30 minutes by day and every 4 hours at night (papyrus/pi/setup-colisee-mail.sh). On the Mac,
-# `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to write readers from.
+# It runs on the Pi every 30 minutes by day and every 4 hours at night (papyrus/pi/setup-colisee-mail.sh), and on the Mac
+# as its backup (npm run schedule, dev.vumble.colisee-mail.plist): a quarter of an hour after each of the Pi's daytime
+# runs, only when the Pi did not check. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
+# write readers from.
 #
 # Gmail is read over IMAP with an app password (https://myaccount.google.com/apppasswords), the mails with BODY.PEEK so
 # they stay unread. Where it finds the logins:
 #   the Pi   ~/colisee-mail/gmail, two lines: your address, then the app password; the Colisée key in
 #            ~/colisee-mail/auth-header ("authorization: Bearer <key>")
-#   the Mac  the Keychain item "colisee-gmail" (its account is your address); --dev needs no key
+#   the Mac  the Keychain item "colisee-gmail" (its account is your address); the Colisée key is OWNER_KEY in
+#            .env.local; --dev needs no key
 #
 #   mail-watch.py            the mails not sent before (their Gmail ids are kept in sent.json, see HOME)
 #   mail-watch.py --again    every mail again (after a reader was added or changed)
-#   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), never the
-#                            label's
+#   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
+#                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
+#                            Amazon's: those of a parcel on its way or delivered, once used
+#   mail-watch.py --backup   only if no machine checked the mails in the last 20 minutes
 #   mail-watch.py --dev      to npm run dev (http://127.0.0.1:5195) rather than colisee.vumble.dev
 #
 # Python 3.7 or later, standard library only (the Pi runs Volumio's Debian).
 import argparse
 import base64
+import calendar
 import email
 import email.policy
 import email.utils
@@ -29,6 +35,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -46,9 +53,11 @@ TRACKING_QUERY = (
     'from:(vinted OR leboncoin OR colissimo OR laposte OR chronopost OR pickup OR mondialrelay OR dpd OR ups OR dhl'
     ' OR gls OR colisprive OR relaiscolis OR inpost) newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 )
-# Amazon's recent mails, outside the label too (never moved to the Trash).
+# Amazon's recent mails, outside the label too.
 RECENT_QUERY = 'from:amazon newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 BATCH = 20
+# --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old).
+LATELY = 20 * 60
 
 
 def say(*words):
@@ -65,7 +74,7 @@ def credentials():
     found = subprocess.run(['security', 'find-generic-password', '-s', 'colisee-gmail'], capture_output=True, text=True)
     account = re.search(r'"acct"<blob>="([^"]+)"', found.stdout)
     if not account:
-        sys.exit('No Gmail login: ~/colisee-mail/gmail on the Pi, the Keychain item "colisee-gmail" on the Mac.')
+        sys.exit('Problem: no Gmail login: ~/colisee-mail/gmail on the Pi, the Keychain item "colisee-gmail" on the Mac.')
     secret = subprocess.run(
         ['security', 'find-generic-password', '-s', 'colisee-gmail', '-w'], capture_output=True, text=True
     )
@@ -162,6 +171,42 @@ def send(target, auth, capture):
         return json.load(answer)
 
 
+def owner_header():
+    """The Colisée key as a header: the Pi's file, else OWNER_KEY in the repo's .env.local (the Mac)."""
+    path = os.path.join(HOME, 'auth-header')
+    if os.path.exists(path):
+        with open(path) as file:
+            name, value = file.read().strip().split(': ', 1)
+        return {name: value}
+    env = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.env.local')
+    with open(env) as file:
+        found = re.search(r'^OWNER_KEY=["\']?([^"\'\n]+)', file.read(), re.M)
+    if not found:
+        sys.exit('Problem: no OWNER_KEY in %s' % env)
+    return {'authorization': 'Bearer ' + found.group(1).strip()}
+
+
+def checked_lately(target, auth):
+    """How many minutes ago a machine last checked the mails, if that was lately."""
+    request = urllib.request.Request(target + '?open=mail', headers=auth)
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                at = json.load(answer).get('readAt')
+            break
+        except urllib.error.HTTPError:
+            raise
+        except OSError:
+            # A Mac just awake has no network for some seconds.
+            if 5 == attempt:
+                raise
+            time.sleep(10)
+    if not at:
+        return None
+    ago = time.time() - calendar.timegm(time.strptime(at[:19], '%Y-%m-%dT%H:%M:%S'))
+    return round(ago / 60) if ago < LATELY else None
+
+
 def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=()):
     """
     Sends the folder's mails that match the search and were not sent before (but those in `skip`); returns the Gmail
@@ -186,7 +231,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
             except urllib.error.HTTPError as error:
                 say('  %s refused (%d): %s' % (capture['url'], error.code, error.read()[:200]))
                 if 401 == error.code:
-                    sys.exit('Colisée refused the key.')
+                    sys.exit('Problem: Colisée refused the key.')
                 continue
             # A tracking or Amazon mail whose order Colisée does not have yet (the site not read since it was bought) is
             # sent again each time, until the order is there or the mail is older than the search.
@@ -195,7 +240,8 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
             sent[ids[uid]] = answer.get('read', 0)
             if answer.get('read'):
                 say('  read %s: %s' % (capture['body']['from'], capture['body']['subject'][:70]))
-                if trash:
+                # Amazon's mail of an order stays, and so does the one with a locker's code; its other parcel mails go.
+                if trash and ('recent' != source or answer.get('stage') in ('shipped', 'delivered', 'done')):
                     to_trash.append(uid)
     if to_trash:
         trash_folder = next(raw for flags, raw, _ in folders(imap) if '\\Trash' in flags)
@@ -209,15 +255,19 @@ def main():
     parser = argparse.ArgumentParser(description="Sends Colisée your order mails.")
     parser.add_argument('--again', action='store_true', help='send every mail again')
     parser.add_argument('--trash', action='store_true', help='move the tracking mails Colisée used to the Trash')
+    parser.add_argument('--backup', action='store_true', help='only if no machine checked the mails lately')
     parser.add_argument('--dev', action='store_true', help='send to npm run dev')
     options = parser.parse_args()
 
     target = DEV if options.dev else LIVE
-    auth = {}
-    if not options.dev:
-        with open(os.path.join(HOME, 'auth-header')) as file:
-            key, value = file.read().strip().split(': ', 1)
-            auth = {key: value}
+    auth = {} if options.dev else owner_header()
+    if options.backup:
+        minutes = checked_lately(target, auth)
+        now = time.strftime('%d %b %H:%M')
+        if minutes is not None:
+            say('%s: checked %d min ago, nothing to do' % (now, minutes))
+            return
+        say('%s: no check lately, reading the mails' % now)
     state = os.path.join(HOME, 'sent-dev.json' if options.dev else 'sent.json')
     sent = {}
     if os.path.exists(state):
@@ -238,7 +288,7 @@ def main():
         else:
             say('No label %s in this Gmail.' % LABEL)
         recent = ['X-GM-RAW', quoted(RECENT_QUERY)]
-        labelled |= watch(imap, every, recent, 'recent', sent, options.again, target, auth, False, labelled)
+        labelled |= watch(imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, labelled)
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
         watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, labelled)
         # Done: Colisée shows when the mails were last checked.
@@ -255,4 +305,7 @@ def main():
 
 
 if '__main__' == __name__:
-    main()
+    try:
+        main()
+    except (OSError, imaplib.IMAP4.error) as error:
+        sys.exit('Problem: %s' % error)

@@ -34,6 +34,8 @@ export type MailReader = {
   test?: (mail: Mail) => boolean;
   read: (mail: Mail, url: URL) => Fact[];
   scans?: (mail: Mail, url: URL) => Scans[];
+  /** A mail that tells no step and asks nothing of you (your ad is online): the watcher may move it to the Trash too. */
+  notice?: (mail: Mail) => boolean;
 };
 
 /** The sender's domain, as the mail's address gives it ("t.shopifyemail.com"). */

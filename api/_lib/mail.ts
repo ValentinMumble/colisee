@@ -58,3 +58,10 @@ export const readMailScans = (url: URL, body: unknown): Scans[] => {
 
   return found?.reader.scans?.(found.mail, url) ?? [];
 };
+
+/** Whether a mail tells no step and asks nothing of you, so there is nothing left to do with it. */
+export const isNotice = (url: URL, body: unknown): boolean => {
+  const found = readerOf(url, body);
+
+  return found?.reader.notice?.(found.mail) ?? false;
+};

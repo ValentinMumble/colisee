@@ -68,8 +68,8 @@ export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
 const BROWSED = ['vinted', 'leboncoin'] as const;
 
 /**
- * When Vinted and Leboncoin were last read (as you browse them, or the extension's background read), then when the Pi
- * last checked your mails: the time today, else the day and time, the full moment on hover. Each site opens in a new
+ * When Vinted and Leboncoin were last read (as you browse them, or the extension's background read), then when the Pi,
+ * or the Mac in its place, last checked your mails: the time today, else the day and time, the full moment on hover. Each site opens in a new
  * tab, which the extension reads again.
  */
 export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', string>>}) => {
@@ -96,10 +96,8 @@ export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', strin
         </a>
       ))}
       {mail && (
-        <span
-          title={`The Pi last checked your mails ${moment(mail)} (every 30 minutes by day, every 4 hours at night)`}
-        >
-          Pi <time dateTime={mail}>{when(mail)}</time>
+        <span title={`Your mails were last checked ${moment(mail)} (every 30 minutes by day, every 4 hours at night)`}>
+          Mails <time dateTime={mail}>{when(mail)}</time>
         </span>
       )}
     </p>

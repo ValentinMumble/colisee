@@ -101,6 +101,28 @@ describe('A mail', () => {
     expect(await tieToStored([fact, {...fact, itemId: '43'}])).toEqual([{...fact, id: '2'}]);
   });
 
+  it('that names only a title goes to the latest order of that title placed in the two months before it', async () => {
+    const order = {site: 'leboncoin' as const, side: 'sale' as const, title: 'Lot de 4  articles', timeline: []};
+    hashes[ORDERS] = {
+      'leboncoin:1': {...order, key: 'leboncoin:1', createdAt: '2026-01-02T09:00:00.000Z'},
+      'leboncoin:2': {...order, key: 'leboncoin:2', createdAt: '2026-03-01T09:00:00.000Z'},
+      'leboncoin:3': {...order, key: 'leboncoin:3', side: 'purchase', createdAt: '2026-03-02T09:00:00.000Z'},
+      'leboncoin:4': {...order, key: 'leboncoin:4', createdAt: '2026-03-20T09:00:00.000Z'},
+    };
+    const sent = (at: string, title = 'Lot de 4 articles') => ({
+      site: 'leboncoin' as const,
+      side: 'sale' as const,
+      title,
+      stage: 'shipped' as const,
+      timeline: [{at, label: 'Handed to the carrier'}],
+    });
+    const idsOf = async (at: string, title?: string) => (await tieToStored([sent(at, title)])).map(fact => fact.id);
+
+    expect(await idsOf('2026-03-04T09:00:00.000Z')).toEqual(['2']);
+    expect(await idsOf('2026-07-04T09:00:00.000Z')).toEqual([]);
+    expect(await idsOf('2026-03-04T09:00:00.000Z', 'Lot de 3 articles')).toEqual([]);
+  });
+
   it('goes to the shop order kept under another number (same shop, price and week), and only updates a kept order when it has no title or price', async () => {
     hashes[ORDERS] = {
       'shop:example-bikes.com/900000001': {

@@ -284,7 +284,8 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
     next.items = order.items;
   }
   // A step the order already has is not told twice: from a mail, the same step a few hours apart; from any page, the
-  // same step the same day where one of the two gives only the day. (A parcel can reach two depots within hours.)
+  // same step within minutes (a mail told it first) or the same day where one of the two gives only the day. (A parcel
+  // can reach two depots within hours.)
   // A day alone is written at midnight, or at noon UTC (eBay).
   const dayOnly = (at: string) => /T(00|12):00:00\.000Z$/.test(isoOf(at));
   const told = (step: Step) =>
@@ -292,7 +293,7 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
       if (kept.label !== step.label || kept.detail !== step.detail) return false;
       const apart = Math.abs(Date.parse(isoOf(kept.at)) - Date.parse(isoOf(step.at)));
 
-      return dayOnly(kept.at) || dayOnly(step.at) ? apart < 24 * 3_600_000 : fact.fill && apart < 6 * 3_600_000;
+      return apart < (dayOnly(kept.at) || dayOnly(step.at) ? 24 * 60 : fact.fill ? 6 * 60 : 5) * 60_000;
     });
   const steps = fact.timeline?.filter(step => !told(step));
   if (steps) next.timeline = mergeTimelines(next.timeline, steps);

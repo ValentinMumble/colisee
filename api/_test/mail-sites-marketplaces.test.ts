@@ -53,6 +53,17 @@ describe('Amazon', () => {
     expect(shipped).toMatchObject({site: 'amazon', id: '402-1234567-1234567', stage: 'shipped'});
     expect(shipped.title).toBeUndefined();
     expect(shipped.price).toBeUndefined();
+    const stageOf = (subject: string) =>
+      readMailOf('shipment-tracking@amazon.fr', {
+        subject,
+        html: '<p>N° de commande 402-1234567-1234567</p>',
+        date: recent,
+      })[0]?.stage;
+    expect(stageOf('En cours de livraison : « Example Cable USB-C... »')).toBe('shipped');
+    expect(stageOf('Colis prêt pour le retrait : retrait à Amazon Locker - Example')).toBe('pickup');
+    expect(stageOf('Rappel : Colis en attente de retrait : retrait à Amazon Locker - Example')).toBeUndefined();
+    expect(stageOf('Collectés : 2 articles')).toBe('delivered');
+    expect(stageOf('Livraison : « Example Cable USB-C... » et 1 article en plus')).toBe('delivered');
     const both = readMailOf('auto-confirm@amazon.fr', {
       subject: 'Commandés : « Example Lamp... » et 1 article supplémentaire',
       html: `
