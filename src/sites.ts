@@ -31,9 +31,10 @@ export const outside = {target: '_blank', rel: 'noreferrer'};
 
 /**
  * The page to open so the extension reads a site you browse yourself again: any of its pages starts the read of its
- * open orders, ads and wallet; these are the ones you would look at anyway.
+ * open orders, ads and wallet; these are the ones you would look at anyway. Their ending tells the extension to close
+ * the tab once read, unless you start using it (extension/relay.js).
  */
 export const READ_PAGE = {
-  vinted: 'https://www.vinted.fr/inbox',
-  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions',
+  vinted: 'https://www.vinted.fr/inbox#colisee-read',
+  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions#colisee-read',
 } as const;

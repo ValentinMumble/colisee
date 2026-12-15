@@ -166,7 +166,7 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   one per line after its site's disc, in green; its tooltip says what is on its way. On a phone it shows in place of the totals while there
   is any. The extension reads each wallet at the end of each read of that site's open orders, and whenever a page of the
   site loads it (Redis `colisee:wallets`, served with `/api/orders`).
-- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button, each a link that opens the site so the extension reads it again, then when the Pi last checked your mails). On a
+- Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button, each a link that opens the site so the extension reads it again and closes the tab once done, unless you start using it, then when the Pi last checked your mails). On a
   phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a
   tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it. An open page loads
   its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15

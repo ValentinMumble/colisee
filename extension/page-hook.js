@@ -712,6 +712,7 @@
   const sweep = async (site, ids) => {
     const progress = (text, ongoing) => post({kind: 'progress', url: location.href, text, ongoing});
     let refused = 0;
+    let finished = false;
     const read = async url => {
       const response = await nativeFetch(url, {
         credentials: 'include',
@@ -760,6 +761,7 @@
         }
       }
       await read(WALLETS[site]);
+      finished = true;
       const count = `${ids.length} open ${1 === ids.length ? 'order' : 'orders'}`;
       const done = 0 < ids.length ? `${count} brought up to date` : 'New orders read: none open';
       progress(
@@ -774,8 +776,8 @@
         false,
       );
     }
-    // Lets a tab the extension opened for this read close.
-    post({kind: 'sweep-done'});
+    // Lets a tab opened only for this read close (relay.js).
+    post({kind: 'sweep-done', url: location.href, finished});
   };
 
   /** Asks Colisée (through relay.js) for this site's open orders a few seconds in, once the page's own calls went out. */

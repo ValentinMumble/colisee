@@ -90,7 +90,7 @@ export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', strin
           key={site}
           href={READ_PAGE[site]}
           {...outside}
-          title={`${SITES[site].name} last read ${moment(at)}: open it to read it again`}
+          title={`${SITES[site].name} last read ${moment(at)}: open it to read it again (the tab then closes by itself)`}
         >
           {SITES[site].name} <time dateTime={at}>{when(at)}</time>
         </a>

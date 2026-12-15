@@ -30,13 +30,46 @@
     }
   };
 
+  /**
+   * The end of the address of a page opened only to be read: Colisée's links to Vinted and Leboncoin (src/sites.ts) and
+   * the tabs background.js opens. Such a tab closes once read, unless you start using it: then it is yours.
+   */
+  const READ_MARK = '#colisee-read';
+  let closes = TOP && READ_MARK === location.hash;
+  if (closes) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    const used = new AbortController();
+    for (const type of ['pointerdown', 'keydown', 'wheel']) {
+      window.addEventListener(
+        type,
+        event => {
+          if (!event.isTrusted) return;
+          used.abort();
+          closes = false;
+          void tell({type: 'keep-tab'});
+        },
+        {capture: true, passive: true, signal: used.signal},
+      );
+    }
+  }
+  /** Before it closes: time to read its notice, and for the calls still under way (your ads) to end. */
+  const CLOSES_AFTER_MS = 3000;
+
+  /** The read ended, or there was none to do. A tab you are looking at stays when it read nothing, so you see why. */
+  const endRead = async finished => {
+    await new Promise(resolve => setTimeout(resolve, CLOSES_AFTER_MS));
+    await tell({type: 'sweep-done', close: closes && (finished || document.hidden)});
+  };
+
   /** page-hook.js asks for this site's open orders to read again: background.js says which, when it is time. */
   const askSweep = async () => {
     if (!connected()) return;
     try {
-      const answer = await chrome.runtime.sendMessage({type: 'sweep'});
+      const answer = await chrome.runtime.sendMessage({type: 'sweep', asked: closes});
       if (Array.isArray(answer?.ids)) {
         window.postMessage({source: 'colisee-relay', kind: 'sweep-ids', ids: answer.ids}, window.origin);
+      } else {
+        await endRead(false);
       }
     } catch {
       // The extension was reloaded: no sweep from this page.
@@ -183,7 +216,7 @@
       return;
     }
     if ('sweep-done' === kind) {
-      if (TOP && connected()) chrome.runtime.sendMessage({type: 'sweep-done'}).catch(() => {});
+      if (TOP) void endRead(true === event.data.finished);
       return;
     }
     if ('can-save-ask' === kind) {

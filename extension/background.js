@@ -475,19 +475,24 @@ const readInBackground = async site => {
  * it is always read that way; Leboncoin only when it refused the background read (its kept sign-in expired).
  */
 const READ_PAGES = {
-  vinted: 'https://www.vinted.fr/inbox',
-  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions',
+  vinted: 'https://www.vinted.fr/inbox#colisee-read',
+  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions#colisee-read',
 };
 /** The tab opened for a site (its id, in this browser's session), and the alarm that closes it if its read never ends. */
 const openedKey = site => `opened-${site}-tab`;
 const closeAlarm = site => `close-${site}-tab`;
 
+/** The tab opened for a site is gone, or yours now: nothing closes it any more. */
+const forgetOpenedTab = async site => {
+  await chrome.storage.session.remove(openedKey(site));
+  await chrome.alarms.clear(closeAlarm(site));
+};
+
 const closeOpenedTab = async site => {
   const key = openedKey(site);
   const {[key]: opened} = await chrome.storage.session.get(key);
   if (undefined === opened) return;
-  await chrome.storage.session.remove(key);
-  await chrome.alarms.clear(closeAlarm(site));
+  await forgetOpenedTab(site);
   await chrome.tabs.remove(opened).catch(() => {});
 };
 
@@ -541,9 +546,7 @@ chrome.alarms?.onAlarm.addListener(alarm => {
 });
 chrome.tabs.onRemoved.addListener(async tabId => {
   const site = await openedFor(tabId);
-  if (!site) return;
-  await chrome.storage.session.remove(openedKey(site));
-  await chrome.alarms.clear(closeAlarm(site));
+  if (site) await forgetOpenedTab(site);
 });
 
 /** Every 30 minutes while the browser runs: Vinted (in a tab of its own, see above), then Leboncoin. */
@@ -587,21 +590,31 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if ('vinted' !== site && 'leboncoin' !== site) return false;
   void (async () => {
     const opened = await openedFor(sender.tab.id);
-    const ids = await takeTurn(site, opened ? SWEEP_EVERY : PAGE_SWEEP_EVERY);
-    reply({ids});
-    // A tab opened to read the site, with nothing to read after all: closed once its own page calls went out.
-    if (!ids && opened) setTimeout(() => void closeOpenedTab(opened), 5000);
+    // Opened from Colisée's link to be read now (relay.js): however recent the last read.
+    reply({ids: await takeTurn(site, opened ? SWEEP_EVERY : message.asked ? 0 : PAGE_SWEEP_EVERY)});
   })();
 
   return true;
 });
 
-/** A page's sweep ended: the tab opened for it closes. */
+/** A page's sweep ended: the tab opened for it, here or from Colisée's link (`close`), closes. */
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if ('sweep-done' !== message?.type) return false;
+  if ('sweep-done' !== message?.type || undefined === sender.tab?.id) return false;
+  void (async () => {
+    const opened = await openedFor(sender.tab.id);
+    if (opened) await closeOpenedTab(opened);
+    else if (true === message.close) await chrome.tabs.remove(sender.tab.id).catch(() => {});
+  })();
+
+  return false;
+});
+
+/** You started using a tab opened to be read: it stays. */
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if ('keep-tab' !== message?.type) return false;
   void (async () => {
     const opened = await openedFor(sender.tab?.id);
-    if (opened) await closeOpenedTab(opened);
+    if (opened) await forgetOpenedTab(opened);
   })();
 
   return false;
