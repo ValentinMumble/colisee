@@ -2,12 +2,14 @@ import {useSyncExternalStore} from 'react';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, ReadStatus} from '../api/_lib/orders.ts';
 import {
+  adsAnswerOf,
   answerOf,
   fetchAds,
   fetchOrders,
   KEPT,
   KEPT_ADS,
   refreshTracking as askTracking,
+  type AdsAnswer,
   type Answer,
   type Problem,
 } from './api.ts';
@@ -25,12 +27,15 @@ import {keepIfSame, reuseOrders} from './reuse.ts';
 export type Data = {
   /** Null until the first list comes, kept or the server's. */
   orders: Order[] | null;
+  /** The server's version of these orders; undefined once they were changed here, so the next read brings them whole. */
+  version?: string | null;
   status: ReadStatus;
   /** Why the orders could not be read or a change saved. */
   problem: Problem | null;
   /** 17TRACK being read (`busy`), and what it said if it went wrong. */
   tracking: {busy: boolean; said?: string};
   ads: Ad[] | null;
+  adsVersion?: string | null;
   adsProblem: Problem | null;
 };
 
@@ -66,6 +71,7 @@ export const useData = (): Data => useSyncExternalStore(subscribe, () => data);
 export const takeOrders = (answer: Answer) =>
   update({
     orders: reuseOrders(data.orders, answer.orders),
+    version: answer.version,
     status: keepIfSame(data.status, {
       readAt: answer.readAt ?? {},
       missed: answer.missed ?? {},
@@ -74,17 +80,21 @@ export const takeOrders = (answer: Answer) =>
   });
 
 /** A change shown at once, before the server saves it. */
-export const setOrders = (orders: Order[]) => update({orders});
+export const setOrders = (orders: Order[]) => update({orders, version: undefined});
 
 export const setProblem = (problem: Problem | null) => update({problem});
 
-export const setAds = (ads: Ad[]) => update({ads: keepIfSame(data.ads, ads)});
+export const setAds = (ads: Ad[], adsVersion?: string | null) => update({ads: keepIfSame(data.ads, ads), adsVersion});
 
 export const setAdsProblem = (adsProblem: Problem | null) => update({adsProblem});
 
-/** The server's orders again, kept; or why it could not give them. */
-export const reloadOrders = async (): Promise<Answer | {problem: Problem}> => {
-  const loaded = await fetchOrders();
+/**
+ * The server's orders again, kept; or why it could not give them. They only travel when they changed since, or when
+ * `whole` asks for them all the same (a pull).
+ */
+export const reloadOrders = async (whole = false): Promise<Answer | {problem: Problem}> => {
+  const {orders, version} = data;
+  const loaded = await fetchOrders(orders && version && !whole ? {orders, version} : null);
   if ('problem' in loaded) {
     // With nothing kept either, the tabs say there is nothing yet rather than wait.
     update({problem: loaded.problem, ...(data.orders ? {} : {orders: []})});
@@ -97,14 +107,16 @@ export const reloadOrders = async (): Promise<Answer | {problem: Problem}> => {
   return loaded;
 };
 
-/** The server's ads again, kept; or why it could not give them. */
-export const reloadAds = async () => {
-  const loaded = await fetchAds();
+/** The server's ads again, kept; or why it could not give them. As `reloadOrders`. */
+export const reloadAds = async (whole = false) => {
+  const {ads, adsVersion} = data;
+  const loaded = await fetchAds(ads && adsVersion && !whole ? {ads, version: adsVersion} : null);
   if ('problem' in loaded) {
     update({adsProblem: loaded.problem, ...(data.ads ? {} : {ads: []})});
     return;
   }
-  update({ads: keepIfSame(data.ads, loaded.ads), adsProblem: null});
+  setAds(loaded.ads, loaded.version);
+  setAdsProblem(null);
 };
 
 /** After a follow, how long to wait before each new read while 17TRACK has nothing yet (about 40 s in all). */
@@ -136,14 +148,23 @@ const followsAny = (orders: Order[] | null) => Boolean(orders?.some(order => ord
  * the purchases followed on 17TRACK too.
  */
 export const refreshData = async (reason: Reason) => {
+  const whole = 'pull' === reason;
   if ('back' !== reason && followsAny(data.orders)) await refreshTracking();
-  else await reloadOrders();
-  await reloadAds();
+  else await reloadOrders(whole);
+  await reloadAds(whole);
 };
 
 /** Signed out: nothing kept, nothing shown, until a key is given again. */
 export const clearData = () =>
-  update({orders: [], status: {readAt: {}, missed: {}}, problem: 'signed-out', ads: [], adsProblem: null});
+  update({
+    orders: [],
+    version: undefined,
+    adsVersion: undefined,
+    status: {readAt: {}, missed: {}},
+    problem: 'signed-out',
+    ads: [],
+    adsProblem: null,
+  });
 
 let loading: Promise<void> | null = null;
 
@@ -152,8 +173,8 @@ export const loadData = (): Promise<void> => {
   loading ??= (async () => {
     const kept = await cached<Order[] | Answer>(KEPT);
     if (kept && !data.orders) takeOrders(answerOf(kept));
-    const keptAds = await cached<Ad[]>(KEPT_ADS);
-    if (keptAds && !data.ads) setAds(keptAds);
+    const keptAds = await cached<Ad[] | AdsAnswer>(KEPT_ADS);
+    if (keptAds && !data.ads) setAds(adsAnswerOf(keptAds).ads, adsAnswerOf(keptAds).version);
     const loaded = await reloadOrders();
     await reloadAds();
     if ('orders' in loaded && followsAny(loaded.orders)) void refreshTracking();

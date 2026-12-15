@@ -5,6 +5,7 @@ import {
   answerPair,
   changedAt,
   ignoreOrder,
+  listVersion,
   readOrders,
   readStatus,
   removeByHand,
@@ -12,17 +13,21 @@ import {
 } from './_lib/store.js';
 
 /**
- * GET /api/orders: the owner's orders, most recent first, with when each site was last read. With `?changed`, only when
- * the extension last saved something, for an open page to tell whether to load them again.
+ * GET /api/orders: the owner's orders, most recent first, with their version and when each site was last read. With
+ * `?since=<version>`, the orders are left out when the page holds that version already. With `?changed`, only when the
+ * extension last saved something, for an open page to tell whether to ask again.
  */
 export function GET(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    if (new URL(request.url).searchParams.has('changed')) return json({changedAt: await changedAt()});
+    const query = new URL(request.url).searchParams;
+    if (query.has('changed')) return json({changedAt: await changedAt()});
 
+    const version = await listVersion();
+    if (version && version === query.get('since')) return json({version, ...(await readStatus())});
     const [orders, status] = await Promise.all([readOrders(), readStatus()]);
 
-    return json({orders, ...status});
+    return json({orders, version, ...status});
   });
 }
 
@@ -74,8 +79,9 @@ export function POST(request: Request) {
     } else {
       throw new HttpError(400, 'Expected {key, ignore}, {add}, {key, remove: true} or {key, pair, same}');
     }
+    const version = await listVersion();
     const [orders, status] = await Promise.all([readOrders(), readStatus()]);
 
-    return json({orders, ...status});
+    return json({orders, version, ...status});
   });
 }

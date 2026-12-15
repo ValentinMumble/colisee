@@ -12,11 +12,20 @@ export const KEPT = 'orders';
 /** IndexedDB key of the last list of ads (the Ads tab, and the orders' reminder to take down an ad sold elsewhere). */
 export const KEPT_ADS = 'ads';
 
-/** The server's answer: your orders, when each site was last read, and the sites whose pages it no longer reads. */
-export type Answer = {orders: Order[]} & Partial<ReadStatus>;
+/**
+ * The server's answer: your orders and their version, when each site was last read, and the sites whose pages it no
+ * longer reads.
+ */
+export type Answer = {orders: Order[]; version?: string | null} & Partial<ReadStatus>;
+
+/** Your ads and the version of their list. */
+export type AdsAnswer = {ads: Ad[]; version?: string | null};
 
 /** An answer as kept: an older Colisée kept the bare list. */
 export const answerOf = (kept: Order[] | Answer): Answer => (Array.isArray(kept) ? {orders: kept} : kept);
+
+/** The ads as kept: an older Colisée kept the bare list. */
+export const adsAnswerOf = (kept: Ad[] | AdsAnswer): AdsAnswer => (Array.isArray(kept) ? {ads: kept} : kept);
 
 const jsonHeaders = () => {
   const headers = new Headers(authHeaders());
@@ -25,13 +34,23 @@ const jsonHeaders = () => {
   return headers;
 };
 
-/** Reads a list from the server with your key, keeps it for the next visit, or says why it could not. */
-const fetchKept = async <Value>(url: string, key: string): Promise<{value: Value} | {problem: Problem}> => {
+/**
+ * Reads a list from the server with your key and keeps it for the next visit, or says why it could not. With the list
+ * held here, its version goes along and the server leaves the list out when it is still right (it is the bulk of what
+ * Colisée reads from its store).
+ */
+const fetchKept = async <Held extends {version?: string | null}>(
+  url: string,
+  key: string,
+  held: Held | null,
+): Promise<{value: Held} | {problem: Problem}> => {
   try {
-    const response = await fetch(url, {cache: 'no-store', headers: authHeaders()});
+    const since = encodeURIComponent(held?.version ?? '');
+    const response = await fetch(`${url}?since=${since}`, {cache: 'no-store', headers: authHeaders()});
     if (401 === response.status) return {problem: 'signed-out'};
     if (!response.ok) throw new Error(`Status ${response.status}`);
-    const value: Value = await response.json();
+    // Left out, the list is the one held; the rest of the answer (when each site was last read) is always new.
+    const value: Held = {...held, ...(await response.json())};
     await keep(key, value);
     markLoaded();
 
@@ -41,11 +60,11 @@ const fetchKept = async <Value>(url: string, key: string): Promise<{value: Value
   }
 };
 
-/** The server's orders (kept for the next visit), or why it could not give them. */
-export const fetchOrders = async (): Promise<Answer | {problem: Problem}> => {
-  const loaded = await fetchKept<Order[] | Answer>('/api/orders', KEPT);
+/** The server's orders (kept for the next visit), or why it could not give them. `held`: those on screen. */
+export const fetchOrders = async (held: Answer | null): Promise<Answer | {problem: Problem}> => {
+  const loaded = await fetchKept<Answer>('/api/orders', KEPT, held);
 
-  return 'value' in loaded ? answerOf(loaded.value) : loaded;
+  return 'value' in loaded ? loaded.value : loaded;
 };
 
 /** When the extension last saved something on the server (null: never), or undefined when it could not say. */
@@ -61,11 +80,11 @@ export const fetchChangedAt = async (): Promise<string | null | undefined> => {
   }
 };
 
-/** Your ads (kept for the next visit), or why the server could not give them. */
-export const fetchAds = async (): Promise<{ads: Ad[]} | {problem: Problem}> => {
-  const loaded = await fetchKept<Ad[]>('/api/ads', KEPT_ADS);
+/** Your ads (kept for the next visit), or why the server could not give them. `held`: those on screen. */
+export const fetchAds = async (held: AdsAnswer | null): Promise<AdsAnswer | {problem: Problem}> => {
+  const loaded = await fetchKept<AdsAnswer>('/api/ads', KEPT_ADS, held);
 
-  return 'value' in loaded ? {ads: loaded.value} : loaded;
+  return 'value' in loaded ? loaded.value : loaded;
 };
 
 /** Sends a change to the server as JSON, with your key: its answer, or why it was not saved. */

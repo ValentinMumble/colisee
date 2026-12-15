@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
 import {sameNumber, trackPageOf, type Scans} from './carriers.js';
@@ -49,6 +50,12 @@ export const CHANGED_AT = 'colisee:changed-at';
 export const MISSED = 'colisee:missed';
 /** What your Vinted and Leboncoin wallets hold, by site, as their pages last loaded it (wallets.ts). */
 export const WALLETS = 'colisee:wallets';
+/**
+ * How many times the orders (`orders`) and everything else the lists are made of (`others`: ads, conversations, your
+ * answers) were changed. A page or a server holding a list asks for these two numbers rather than for the list: the
+ * orders alone are 0.7 MB, and the shared Redis has 10 GB of reads a month for every app.
+ */
+export const VERSIONS = 'colisee:versions';
 
 /** A wallet just read: it replaces that site's. */
 export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
@@ -108,6 +115,67 @@ export function redis() {
 
   return client;
 }
+
+type Versions = {orders?: number; others?: number};
+
+const readVersions = async (): Promise<Versions | null> => await redis().hgetall<Versions>(VERSIONS);
+
+/** Something the lists are made of changed, besides the orders themselves (`writeOrders` counts those). */
+export const countChange = async (): Promise<void> => {
+  await redis().hincrby(VERSIONS, 'others', 1);
+};
+
+/** What makes the lists out of the store: another deployment may read the same orders another way. */
+const BUILD = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? String(Date.now());
+
+/**
+ * The version of the lists of orders and ads: the same as the one a page holds means its lists are still right. It
+ * changes with the store, the deployment and the day (an order settles with time). Read it before the lists, so a
+ * change made meanwhile shows at the next read. Null: nothing counted yet.
+ */
+export async function listVersion(): Promise<string | null> {
+  const versions = await readVersions();
+  if (!versions) return null;
+
+  return [BUILD, new Date().toISOString().slice(0, 10), versions.orders ?? 0, versions.others ?? 0].join('.');
+}
+
+/** How long a server trusts the orders it holds, whatever the count says. */
+const HELD_FOR = 5 * 60 * 1000;
+/** The orders as this server last read or wrote them, kept between calls. */
+let held: {version: number; readAt: number; orders: Record<string, Order>} | null = null;
+
+/** Every order by key: those this server holds when nothing changed since, else read again. Not to be changed in place. */
+export async function allOrders(): Promise<Record<string, Order>> {
+  const version = (await readVersions())?.orders;
+  if (undefined !== version && held?.version === version && Date.now() - held.readAt < HELD_FOR) return held.orders;
+  const orders = (await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {};
+  held = undefined === version ? null : {version, readAt: Date.now(), orders};
+
+  return orders;
+}
+
+/** Saves and removes orders, and counts the change. The orders this server holds follow, unless another wrote too. */
+export async function writeOrders(changed: Order[], removed: string[] = []): Promise<void> {
+  if (0 === changed.length && 0 === removed.length) return;
+  const written = Object.fromEntries(changed.map(order => [order.key, order]));
+  const transaction = redis().multi();
+  if (0 < changed.length) transaction.hset(ORDERS, written);
+  if (0 < removed.length) transaction.hdel(ORDERS, ...removed);
+  transaction.hincrby(VERSIONS, 'orders', 1);
+  const version = Number((await transaction.exec<unknown[]>()).at(-1));
+  if (held?.version !== version - 1) {
+    held = null;
+    return;
+  }
+  const orders = {...held.orders, ...written};
+  for (const key of removed) delete orders[key];
+  held = {...held, version, orders};
+}
+
+/** Whether two values are stored the same (a field left undefined is not stored). */
+const storedSame = (one: unknown, other: unknown): boolean =>
+  isDeepStrictEqual(JSON.parse(JSON.stringify(one ?? null)), JSON.parse(JSON.stringify(other ?? null)));
 
 /**
  * The ads you marked sold in person, as sales: one per mark (one tap marks an item's ad on each site at the same time,
@@ -189,7 +257,7 @@ const withOrderPage = (order: Order): Order => {
 
 export async function readOrders(): Promise<Order[]> {
   const [stored, conversations, ads, marks, followed, ignored, answered] = await Promise.all([
-    redis().hgetall<Record<string, Order>>(ORDERS),
+    allOrders(),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
@@ -208,7 +276,7 @@ export async function readOrders(): Promise<Order[]> {
 
     return pairs.has(order.key) ? {...marked, pairs: pairs.get(order.key)} : marked;
   };
-  const orders = Object.values(stored ?? {}).map(saved => {
+  const orders = Object.values(stored).map(saved => {
     const kept = answeredOn(saved);
     const number = kept.trackingNumber?.replace(/\s+/g, '').toUpperCase();
     const order = withOrderPage(
@@ -262,18 +330,20 @@ export async function addByHand({side, title, price, day}: ByHand): Promise<stri
 /** Takes back an order added by hand (only those: the others come back with the next read of their page). */
 export async function removeByHand(key: string): Promise<void> {
   if (!key.startsWith('person:')) throw new HttpError(400, 'Only orders added by hand can be removed');
-  await redis().hdel(ORDERS, key);
+  await writeOrders([], [key]);
 }
 
 /** Leaves an order out of the totals and flips (bought for someone else), or counts it again. */
 export async function ignoreOrder(key: string, ignore: boolean): Promise<void> {
   if (ignore) await redis().hset(IGNORED, {[key]: new Date().toISOString()});
   else await redis().hdel(IGNORED, key);
+  await countChange();
 }
 
 /** Says whether a sale resells a purchase, for a pair Colisée was unsure of (or any other). */
 export async function answerPair(sale: string, purchase: string, same: boolean): Promise<void> {
   await redis().hset(PAIRS, {[`${sale} ${purchase}`]: same ? 'same' : 'different'});
+  await countChange();
 }
 
 /** The order ids a site's pages use: Vinted's conversation, Leboncoin's transaction (keys made another way are left). */
@@ -284,7 +354,7 @@ const SITE_IDS = {vinted: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
  * reads each one again from any of that site's pages, so you need not open them one by one.
  */
 export async function openOrderIds(site: keyof typeof SITE_IDS, limit = 25): Promise<string[]> {
-  const stored = Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {});
+  const stored = Object.values(await allOrders());
   const when = (order: Order) => String(order.updatedAt ?? order.createdAt ?? '');
 
   return stored
@@ -303,11 +373,11 @@ export async function openOrderIds(site: keyof typeof SITE_IDS, limit = 25): Pro
 export async function readAdList(): Promise<Ad[]> {
   const [stored, orders, inPerson] = await Promise.all([
     redis().hgetall<Record<string, Ad>>(ADS),
-    redis().hgetall<Record<string, Order>>(ORDERS),
+    allOrders(),
     redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
   ]);
   const sales = new Map<string, Order>(
-    Object.values(orders ?? {}).flatMap(order =>
+    Object.values(orders).flatMap(order =>
       'sale' === order.side && 'cancelled' !== order.stage && order.itemId
         ? [[`${order.site}:${order.itemId}`, order] as const]
         : [],
@@ -325,7 +395,7 @@ export async function readAdList(): Promise<Ad[]> {
   // purchase of any Vinted item numbered after it. Each order's item, highest number first, with the earliest day
   // among it and the ones above.
   let earliest = '';
-  const bounds = Object.values(orders ?? {})
+  const bounds = Object.values(orders)
     .flatMap(order =>
       'vinted' === order.site && order.itemId && order.createdAt
         ? [{number: Number(order.itemId), at: order.createdAt}]
@@ -361,6 +431,7 @@ export async function markSoldInPerson(keys: string[], sold: boolean): Promise<A
   } else {
     await store.hdel(SOLD_IN_PERSON, ...keys);
   }
+  await countChange();
 
   return readAdList();
 }
@@ -397,8 +468,13 @@ export async function saveAds(page: AdsPage): Promise<number> {
         ad => ad.site === page.site && !ad.deleted && !page.ads.some(listed => listed.key === ad.key),
       )
     : [];
-  const changed = [...read, ...gone.map(ad => ({...ad, open: false, deleted: true}))];
-  if (0 < changed.length) await store.hset(ADS, Object.fromEntries(changed.map(ad => [ad.key, ad])));
+  const changed = [...read, ...gone.map(ad => ({...ad, open: false, deleted: true}))].filter(
+    ad => !storedSame(ad, stored[ad.key]),
+  );
+  if (0 < changed.length) {
+    await store.hset(ADS, Object.fromEntries(changed.map(ad => [ad.key, ad])));
+    await countChange();
+  }
 
   return page.ads.length;
 }
@@ -482,7 +558,7 @@ export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orde
 }
 
 async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
-  const stored = Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {});
+  const stored = Object.values(await allOrders());
   const changed: Order[] = [];
   for (const order of stored) {
     const scan = read.find(
@@ -515,7 +591,7 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
     if (latest && Date.parse(latest) > Date.parse(next.updatedAt ?? '0')) next.updatedAt = latest;
     changed.push(next);
   }
-  if (0 < changed.length) await redis().hset(ORDERS, Object.fromEntries(changed.map(order => [order.key, order])));
+  await writeOrders(changed);
 
   return {orders: changed.length, added: 0};
 }
@@ -542,7 +618,7 @@ const shopNameOf = (key: string): string =>
 export async function tieToStored(facts: Fact[]): Promise<Fact[]> {
   if (0 === facts.length) return facts;
 
-  return tieFacts(facts, Object.values((await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {}));
+  return tieFacts(facts, Object.values(await allOrders()));
 }
 
 const sameTitle = (one: string | undefined, other: string): boolean =>
@@ -613,7 +689,8 @@ export async function saveFacts(saved: Fact[]): Promise<{orders: number; added: 
     const index = Object.fromEntries(
       conversations.flatMap(conversation => conversationKeys(conversation).map(key => [key, conversation.id])),
     );
-    if (0 < Object.keys(index).length) await store.hset(LEBONCOIN_CONVERSATIONS, index);
+    // Counted when it names one not known before: a conversation, its ad and its person keep their numbers for good.
+    if (0 < Object.keys(index).length && 0 < (await store.hset(LEBONCOIN_CONVERSATIONS, index))) await countChange();
   }
 
   // Vinted order numbers tied to their conversation by this page, then the ones known from earlier pages.
@@ -635,7 +712,7 @@ export async function saveFacts(saved: Fact[]): Promise<{orders: number; added: 
   return alone(async () => {
     const stored = (await store.hmget<Record<string, Order | null>>(ORDERS, ...plan.keys)) ?? {};
     const orders = new Map<string, Order>();
-    for (const [key, order] of Object.entries(stored)) if (order) orders.set(key, order);
+    for (const [key, order] of Object.entries(stored)) if (order) orders.set(key, structuredClone(order));
     const {changed, added, moved} = layFacts(orders, plan);
     // A price in pounds or dollars (eBay) also gets its value in euros, at the rate of the order's day, and a Shopify
     // order with no picture gets one from the shop's search.
@@ -646,12 +723,15 @@ export async function saveFacts(saved: Fact[]): Promise<{orders: number; added: 
       }),
     );
 
-    const pipeline = store.pipeline();
-    if (0 < changed.size) pipeline.hset(ORDERS, Object.fromEntries([...changed].map(key => [key, orders.get(key)])));
-    if (0 < moved.length) pipeline.hdel(ORDERS, ...moved);
-    if (0 < tied.size) pipeline.hset(VINTED_ORDERS, Object.fromEntries(tied));
-    if (0 < shipments.size) pipeline.hset(VINTED_SHIPMENTS, Object.fromEntries(shipments));
-    await pipeline.exec();
+    // A page read again mostly says what is stored already: only what it changed is written.
+    const different = [...changed].flatMap(key => {
+      const order = orders.get(key);
+
+      return order && !storedSame(order, stored[key]) ? [order] : [];
+    });
+    await writeOrders(different, moved);
+    if (0 < tied.size) await store.hset(VINTED_ORDERS, Object.fromEntries(tied));
+    if (0 < shipments.size) await store.hset(VINTED_SHIPMENTS, Object.fromEntries(shipments));
 
     return {orders: changed.size, added: added.length};
   });

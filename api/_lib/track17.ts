@@ -8,7 +8,7 @@ import {
 } from './carriers.js';
 import {HttpError} from './http.js';
 import type {LastMile, Order, Step} from './orders.js';
-import {FOLLOWED, ORDERS, redis, saveScans} from './store.js';
+import {allOrders, countChange, FOLLOWED, ORDERS, redis, saveScans} from './store.js';
 
 /**
  * 17TRACK (api.17track.net, v2.4): one place that follows parcels at most carriers, so tracking refreshes without the
@@ -201,13 +201,10 @@ const registration = (order: Order & {trackingNumber: string}) => {
  */
 export async function refreshTracking(): Promise<Refresh> {
   const store = redis();
-  const [orders, followed] = await Promise.all([
-    store.hgetall<Record<string, Order>>(ORDERS),
-    store.hgetall<Record<string, string>>(FOLLOWED),
-  ]);
+  const [orders, followed] = await Promise.all([allOrders(), store.hgetall<Record<string, string>>(FOLLOWED)]);
   const parcels = [
     ...new Map(
-      Object.values(orders ?? {})
+      Object.values(orders)
         .filter(isTracked)
         .filter(order => followed?.[numberOf(order)])
         .map(order => [numberOf(order), order]),
@@ -236,6 +233,7 @@ export async function followParcel(key: string, follow: boolean): Promise<Refres
   if (!order || !isTracked(order)) throw new HttpError(404, 'No purchase on its way with that key');
   if (!follow) {
     await store.hdel(FOLLOWED, numberOf(order));
+    await countChange();
 
     return refreshTracking();
   }
@@ -244,6 +242,7 @@ export async function followParcel(key: string, follow: boolean): Promise<Refres
   if (OUT_OF_NUMBERS === refused?.error?.code) throw new HttpError(402, '17TRACK has no tracking numbers left');
   if (refused) throw new HttpError(422, `17TRACK refused it: ${refused.error?.message ?? 'no reason given'}`);
   await store.hset(FOLLOWED, {[numberOf(order)]: new Date().toISOString()});
+  await countChange();
 
   return refreshTracking();
 }
