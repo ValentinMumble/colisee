@@ -66,13 +66,6 @@ export const readMailPickup = (url: URL, body: unknown): Pickup | undefined => {
   return found?.reader.pickup?.(found.mail);
 };
 
-/** Whether a mail asks something of you until its order is finished. */
-export const asksOfYou = (url: URL, body: unknown): boolean => {
-  const found = readerOf(url, body);
-
-  return found?.reader.asks?.(found.mail) ?? false;
-};
-
 /** Whether a mail tells no step and asks nothing of you, so there is nothing left to do with it. */
 export const isNotice = (url: URL, body: unknown): boolean => {
   const found = readerOf(url, body);

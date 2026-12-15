@@ -581,14 +581,11 @@ export async function orderOfParcel(trackingNumber: string): Promise<{order?: Or
   const order = Object.values(await allOrders()).find(one => isOfParcel(one, trackingNumber));
   if (!order) return {over: false};
 
-  return {order, over: 'delivered' === order.stage || (await isFinished(order.key))};
-}
+  const over =
+    ['delivered', 'done', 'cancelled'].includes(order.stage ?? '') ||
+    Boolean(await redis().hexists(MARKED_DONE, order.key));
 
-/** Whether an order is finished: for its site, cancelled, or marked done by you. */
-export async function isFinished(key: string): Promise<boolean> {
-  const stage = (await allOrders())[key]?.stage;
-
-  return 'done' === stage || 'cancelled' === stage || Boolean(await redis().hexists(MARKED_DONE, key));
+  return {order, over};
 }
 
 const isOfParcel = (order: Order, number: string): boolean =>

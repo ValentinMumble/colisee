@@ -287,7 +287,8 @@ const TO_CONFIRM = /^(.+) - confirmation requise$/i;
 
 /**
  * "<title> - Confirmation requise": your purchase was delivered, and you have until a day to say it is right (or to
- * report a problem). It names the order by its title only, which ties it when saved.
+ * report a problem), which the card shows and Vinted's app notifies you of. It names the order by its title only, which
+ * ties it when saved.
  */
 const readVintedToConfirm = (mail: Mail): Fact[] => {
   const title = mail.subject.trim().match(TO_CONFIRM)?.[1];
@@ -369,6 +370,5 @@ export const TRACKING: MailReader[] = [
     read: readVinted,
     scans: readVintedDropOff,
     notice: oneOf(VINTED_NOTICES),
-    asks: mail => TO_CONFIRM.test(mail.subject.trim()),
   },
 ];

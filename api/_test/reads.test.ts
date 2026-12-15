@@ -263,20 +263,14 @@ describe('A mail that leaves you something to do', () => {
     expect(await ready()).toMatchObject({read: 1, waiting: false});
   });
 
-  it('asking to confirm a delivery stays until the order is finished, its step written once', async () => {
-    const confirm = () =>
-      send(`${parcel.title} - Confirmation requise`, 'Il a été indiqué que ta commande a été livrée.', 'vinted.fr');
+  it('asking to confirm a delivery may go once read, but stays while its order is unknown', async () => {
+    const confirm = (title?: string) =>
+      send(`${title} - Confirmation requise`, 'Il a été indiqué que ta commande a été livrée.', 'vinted.fr');
 
-    expect(await confirm()).toMatchObject({read: 1, waiting: true});
+    expect(await confirm(parcel.title)).toMatchObject({read: 1, waiting: false});
     expect((await allOrders())[parcel.key]?.stage).toBe('delivered');
     expect((await allOrders())[parcel.key]?.timeline).toHaveLength(1);
-
-    const version = await listVersion();
-    expect(await confirm()).toMatchObject({read: 1, waiting: true});
-    expect(await listVersion()).toBe(version);
-
-    await saveFacts([{...page, side: 'purchase', stage: 'done'}]);
-    expect(await confirm()).toMatchObject({read: 1, waiting: false});
+    expect(await confirm('Something else')).toMatchObject({read: 0, waiting: true});
   });
 
   it('is told from one without a code, and from news about no parcel, which may go at once', async () => {
