@@ -5,13 +5,23 @@
 // delivery to confirm) are left unread.
 
 import type {Scans} from '../carriers.js';
-import type {Fact, Side, Stage} from '../orders.js';
+import type {Fact, PickupPoint, Side, Stage} from '../orders.js';
 import {moneyOf} from '../parse.js';
 import {dayOf, purchase, shortDay} from '../shops/common.js';
-import {linksOf, linesOf, picturesOf, trackingOf, type Mail, type MailReader} from './common.js';
+import {linksOf, linesOf, picturesOf, trackingOf, type Mail, type MailReader, type Pickup} from './common.js';
 
 /** When the mail was sent, as UTC. */
 const sentAt = (mail: Mail): string | undefined => (mail.date ? new Date(mail.date).toISOString() : undefined);
+
+/** The code a Chronopost Pickup mail gives the shop beside its Pickup Pass (a picture), and the last day to collect. */
+const pickupAtPickup = (mail: Mail): Pickup => {
+  const lines = linesOf(mail);
+  const code = lines.join(' ').match(/code de retrait suivant[^:]{0,40}: ?([A-Z0-9]{4,12})\b/i)?.[1];
+  const at = lines.findIndex(line => /jusqu.au$/i.test(line));
+  const until = at < 0 ? undefined : dayOf(lines[at + 1]);
+
+  return {...(code ? {code} : {}), ...(until ? {until} : {})};
+};
 
 /**
  * Chronopost Pickup's "Votre colis est arrivé en relais Pickup", and its reminder "vous attend toujours en relais" (also
@@ -23,8 +33,11 @@ const readPickupArrival = (mail: Mail): Scans[] => {
   const number = lines[at + 1]?.match(/^[A-Z0-9]{8,30}$/i)?.[0];
   const sent = sentAt(mail);
   if (at < 0 || !number || !sent) return [];
-  const until = lines.findIndex(line => /jusqu.au$/i.test(line));
-  const day = until < 0 ? undefined : dayOf(lines[until + 1]);
+  const {until} = pickupAtPickup(mail);
+  // The point's own lines: its name, its street, its town.
+  const named = lines.findIndex(line => /^détails du relais pickup$/i.test(line));
+  const [name, street, town] = named < 0 ? [] : lines.slice(named + 1);
+  const point = name && street && /^\d{5} /.test(town ?? '') ? {name, address: `${street}, ${town}`} : undefined;
 
   return [
     {
@@ -34,9 +47,75 @@ const readPickupArrival = (mail: Mail): Scans[] => {
         {
           at: sent,
           label: /attend toujours/i.test(mail.subject) ? 'Still at the pick-up point' : 'At the pick-up point',
-          ...(day ? {detail: `Collect by ${shortDay(day)}`} : {}),
+          ...(until ? {detail: `Collect by ${shortDay(until)}`} : {}),
         },
       ],
+      ...(point ? {point} : {}),
+    },
+  ];
+};
+
+/** Mondial Relay's mails about a parcel: what each says in its subject, and the step it tells. */
+const MONDIAL_RELAY_STEPS: {subject: RegExp; stage: 'shipped' | 'pickup'; label: string}[] = [
+  {subject: /est entre de bonnes mains/i, stage: 'shipped', label: 'Dropped off by the sender'},
+  {subject: /votre colis prend la route/i, stage: 'shipped', label: 'Picked up by the carrier'},
+  {subject: /^votre colis \d+ est disponible/i, stage: 'pickup', label: 'Ready to collect'},
+  {subject: /votre colis vous attend/i, stage: 'pickup', label: 'Still at the pick-up point'},
+];
+
+/** A day with no year ("20/12") as "2026-12-20": the first one from the day the mail was sent. */
+const dayFrom = (text: string | undefined, sent: string): string | undefined => {
+  const match = text?.match(/^(\d{2})\/(\d{2})$/);
+  if (!match) return undefined;
+  const year = Number(sent.slice(0, 4));
+  const inYear = (one: number) => `${one}-${match[2]}-${match[1]}`;
+
+  return inYear(year) < sent.slice(0, 10) ? inYear(year + 1) : inYear(year);
+};
+
+/** The line under a title ("RETRAIT JUSQU'AU"), where Mondial Relay's mails put what they say. */
+const under = (lines: string[], title: RegExp): string | undefined =>
+  lines[lines.findIndex(line => title.test(line)) + 1];
+
+const LAST_DAY = /^retrait jusqu.au$/i;
+const PLANNED_DAY = /^date de livraison estim[ée]e$/i;
+
+/** The pick-up code a Mondial Relay mail gives, and the last day to collect. */
+const pickupAtMondialRelay = (mail: Mail): Pickup | undefined => {
+  const lines = linesOf(mail);
+  if (!lines.some(line => /^code de retrait$/i.test(line))) return undefined;
+  const code = under(lines, /^code de retrait$/i)?.match(/^[A-Z0-9]{4,12}$/i)?.[0];
+  const until = dayFrom(under(lines, LAST_DAY), sentAt(mail) ?? '');
+
+  return {...(code ? {code} : {}), ...(until ? {until} : {})};
+};
+
+/**
+ * Mondial Relay's own mails: the parcel you dropped off, yours on its way (where to and when), ready to collect and
+ * still waiting (where and until when). The parcel's number is in the text ("Votre colis n°10203040 a été pris en
+ * charge"); the last two also hold your pick-up code.
+ */
+const readMondialRelayMail = (mail: Mail): Scans[] => {
+  const step = MONDIAL_RELAY_STEPS.find(one => one.subject.test(mail.subject));
+  const lines = linesOf(mail);
+  const number = lines.join(' ').match(/\bcolis (?:[^°]{1,40} )?n° ?(\d{8,12})\b/i)?.[1];
+  const sent = sentAt(mail);
+  if (!step || !number || !sent) return [];
+  const until = dayFrom(under(lines, LAST_DAY), sent);
+  const planned = dayOf(under(lines, PLANNED_DAY));
+  // The place under its kind: its name, then its address, up to the day.
+  const from = lines.findIndex(line => /^(locker|points? relais ?®?|lieu de livraison)$/i.test(line));
+  const to = lines.findIndex(line => LAST_DAY.test(line) || PLANNED_DAY.test(line));
+  const [name, ...address] = 0 <= from && from < to && to - from <= 5 ? lines.slice(from + 1, to) : [];
+  const point: PickupPoint | undefined = name && 0 < address.length ? {name, address: address.join(', ')} : undefined;
+
+  return [
+    {
+      trackingNumber: number,
+      stage: step.stage,
+      steps: [{at: sent, label: step.label, ...(until ? {detail: `Collect by ${shortDay(until)}`} : {})}],
+      ...(planned ? {expected: {day: planned}} : {}),
+      ...(point ? {point} : {}),
     },
   ];
 };
@@ -247,6 +326,16 @@ export const TRACKING: MailReader[] = [
     test: mail => /(arriv[ée]|attend toujours) en relais/i.test(mail.subject),
     read: () => [],
     scans: readPickupArrival,
+    pickup: pickupAtPickup,
+  },
+  {
+    name: 'Mondial Relay',
+    from: /(^|\.)mondialrelay\.fr$/,
+    read: () => [],
+    scans: readMondialRelayMail,
+    // "Votre colis n'attend que vous": to everyone, about no parcel.
+    notice: mail => /votre colis n.attend que vous/i.test(mail.subject),
+    pickup: pickupAtMondialRelay,
   },
   {name: 'Leboncoin', from: /(^|\.)leboncoin\.fr$/, read: readLeboncoin, notice: oneOf(LEBONCOIN_NOTICES)},
   {

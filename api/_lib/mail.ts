@@ -4,7 +4,7 @@
 import type {Scans} from './carriers.js';
 import {isObject} from './parse.js';
 import type {Fact} from './orders.js';
-import type {Mail, MailReader} from './mail/common.js';
+import type {Mail, MailReader, Pickup} from './mail/common.js';
 import {LAYOUTS} from './mail/layouts.js';
 import {SHOPIFY} from './mail/shopify.js';
 import {SITES_BIKES} from './mail/sites-bikes.js';
@@ -57,6 +57,13 @@ export const readMailScans = (url: URL, body: unknown): Scans[] => {
   const found = readerOf(url, body);
 
   return found?.reader.scans?.(found.mail, url) ?? [];
+};
+
+/** What a mail says you need to collect its parcel. */
+export const readMailPickup = (url: URL, body: unknown): Pickup | undefined => {
+  const found = readerOf(url, body);
+
+  return found?.reader.pickup?.(found.mail);
 };
 
 /** Whether a mail tells no step and asks nothing of you, so there is nothing left to do with it. */

@@ -20,6 +20,11 @@
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
 #                            Amazon's: those of a parcel on its way or delivered, once used
 #   mail-watch.py --backup   only if no machine checked the mails in the last 20 minutes
+#
+# On a Mac, a mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the
+# last day), and then goes to the Trash with --trash. The Pi has no Reminders: it leaves those mails to the Mac, which
+# looks for them even when the Pi checked the rest.
+#
 #   mail-watch.py --dev      to npm run dev (http://127.0.0.1:5195) rather than colisee.vumble.dev
 #
 # Python 3.7 or later, standard library only (the Pi runs Volumio's Debian).
@@ -55,6 +60,12 @@ TRACKING_QUERY = (
 )
 # Amazon's recent mails, outside the label too.
 RECENT_QUERY = 'from:amazon newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
+# The mails with a pick-up code, whatever machine read the others.
+CODE_QUERY = (
+    'from:(vinted OR chronopost OR pickup OR mondialrelay) "code de retrait" newer_than:%sd'
+    % os.environ.get('COLISEE_MAIL_DAYS', '30')
+)
+MAC = 'darwin' == sys.platform
 BATCH = 20
 # --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old).
 LATELY = 20 * 60
@@ -207,6 +218,64 @@ def checked_lately(target, auth):
     return round(ago / 60) if ago < LATELY else None
 
 
+# Makes a reminder in the default list, due all day on the last day to collect: name, notes, year, month, day.
+REMINDER = '''
+on run argv
+    tell application "Reminders"
+        set made to make new reminder at end of default list with properties {name:item 1 of argv, body:item 2 of argv}
+        if 5 is (count of argv) then
+            set lastDay to current date
+            set time of lastDay to 0
+            set day of lastDay to 1
+            set year of lastDay to (item 3 of argv as integer)
+            set month of lastDay to (item 4 of argv as integer)
+            set day of lastDay to (item 5 of argv as integer)
+            set allday due date of made to lastDay
+        end if
+        return id of made
+    end tell
+end run
+'''
+
+
+def remind(parcel):
+    """
+    Makes the reminder of a parcel to collect, once per parcel (its second mail, "still waiting", makes none); says
+    whether there is one. With no code in writing there is nothing to remind of: the mail stays.
+    """
+    if not parcel.get('code'):
+        return False
+    path = os.path.join(HOME, 'reminders.json')
+    made = {}
+    if os.path.exists(path):
+        with open(path) as file:
+            made = json.load(file)
+    if parcel['number'] in made:
+        return True
+    place = parcel.get('place') or 'the pick-up point'
+    # Carriers write their points in capitals.
+    place = place.title() if place.isupper() else place
+    notes = [parcel.get('title') or 'A parcel', parcel.get('address'), 'Parcel %s' % parcel['number']]
+    command = ['osascript', '-', 'Collect at %s: %s' % (place, parcel['code']), '\n'.join(filter(None, notes))]
+    if parcel.get('until'):
+        command += parcel['until'].split('-')
+    try:
+        ran = subprocess.run(command, input=REMINDER, capture_output=True, text=True, timeout=120)
+        problem = ran.stderr.strip() if ran.returncode else None
+    except subprocess.TimeoutExpired:
+        problem = 'Reminders did not answer (macOS may be asking to allow it)'
+    if problem:
+        say('Problem: no reminder for parcel %s, its mail stays: %s' % (parcel['number'], problem[:200]))
+        return False
+    made[parcel['number']] = ran.stdout.strip()
+    os.makedirs(HOME, exist_ok=True)
+    with open(path + '.new', 'w') as file:
+        json.dump(made, file)
+    os.replace(path + '.new', path)
+    say('  reminder made: parcel %s' % parcel['number'])
+    return True
+
+
 def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=()):
     """
     Sends the folder's mails that match the search and were not sent before (but those in `skip`); returns the Gmail
@@ -233,8 +302,15 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
                 if 401 == error.code:
                     sys.exit('Problem: Colisée refused the key.')
                 continue
-            # A tracking or Amazon mail whose order Colisée does not have yet (the site not read since it was bought) is
-            # sent again each time, until the order is there or the mail is older than the search.
+            # A parcel to collect: once its reminder is made, its mail has nothing more to say.
+            if MAC and answer.get('collect') and remind(answer['collect']):
+                sent[ids[uid]] = 1
+                if trash:
+                    to_trash.append(uid)
+                continue
+            # A tracking or Amazon mail whose order Colisée does not have yet (the site not read since it was bought), or
+            # whose parcel you have to collect, is sent again each time, until the order is there, the parcel collected
+            # or the mail older than the search.
             if 'label' != source and answer.get('waiting'):
                 continue
             sent[ids[uid]] = answer.get('read', 0)
@@ -261,13 +337,18 @@ def main():
 
     target = DEV if options.dev else LIVE
     auth = {} if options.dev else owner_header()
+    only_codes = False
     if options.backup:
         minutes = checked_lately(target, auth)
         now = time.strftime('%d %b %H:%M')
-        if minutes is not None:
+        if minutes is not None and not MAC:
             say('%s: checked %d min ago, nothing to do' % (now, minutes))
             return
-        say('%s: no check lately, reading the mails' % now)
+        if minutes is not None:
+            say('%s: checked %d min ago, looking only for pick-up codes' % (now, minutes))
+            only_codes = True
+        else:
+            say('%s: no check lately, reading the mails' % now)
     state = os.path.join(HOME, 'sent-dev.json' if options.dev else 'sent.json')
     sent = {}
     if os.path.exists(state):
@@ -283,6 +364,13 @@ def main():
         every = next(raw for flags, raw, _ in listed if '\\All' in flags)
         # The label's mails are never moved, even when a tracking search finds them too.
         labelled = set()
+        if only_codes:
+            if label:
+                imap.select(quoted(label), readonly=True)
+                labelled = set(gmail_ids(imap, imap.uid('SEARCH', 'ALL')[1][0].split()).values())
+            codes = ['X-GM-RAW', quoted(CODE_QUERY)]
+            watch(imap, every, codes, 'tracking', sent, options.again, target, auth, options.trash, labelled)
+            return
         if label:
             labelled = watch(imap, label, ['ALL'], 'label', sent, options.again, target, auth, False)
         else:

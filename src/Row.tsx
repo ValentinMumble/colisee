@@ -4,6 +4,7 @@ import {clock, day, moment, moneyText, rounded, unshouted} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away, CarrierBadge} from './marks.tsx';
 import {
+  canMarkDone,
   eurosOf,
   isFollowable,
   labelOf,
@@ -152,6 +153,8 @@ export type Actions = {
   onFollow?: (key: string, follow: boolean) => void;
   /** Leaves an order out (bought for someone else), or counts it again. */
   onIgnore?: (key: string, ignore: boolean) => void;
+  /** Marks an order done, or leaves it to its site again. */
+  onDone?: (key: string, done: boolean) => void;
 };
 
 type RowProps = {
@@ -208,7 +211,7 @@ const Timeline = ({order, steps, className = 'timeline'}: {order: Order; steps: 
  * point, the parcel, the links and what you can do (side by side in the board's panel). Drawn only while open.
  */
 export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek' | 'apart'> & {note: string}) => {
-  const {onFollow, onUnmark, onIgnore} = actions;
+  const {onFollow, onUnmark, onIgnore, onDone} = actions;
   const label = labelOf(order);
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = shownSteps(order, note);
@@ -274,6 +277,15 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
           {onFollow && isFollowable(order) && (
             <button type="button" onClick={() => onFollow(order.key, !order.followed)}>
               {order.followed ? 'Stop following' : 'Follow on 17TRACK'}
+            </button>
+          )}
+          {onDone && (order.markedDone || canMarkDone(order)) && (
+            <button
+              type="button"
+              onClick={() => onDone(order.key, !order.markedDone)}
+              title={order.markedDone ? 'Put it back where it was' : 'Over for you: move it to Finished now'}
+            >
+              {order.markedDone ? 'Not done' : 'Mark as done'}
             </button>
           )}
           {order.adKeys && onUnmark && (

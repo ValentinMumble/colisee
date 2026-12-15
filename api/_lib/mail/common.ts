@@ -36,7 +36,15 @@ export type MailReader = {
   scans?: (mail: Mail, url: URL) => Scans[];
   /** A mail that tells no step and asks nothing of you (your ad is online): the watcher may move it to the Trash too. */
   notice?: (mail: Mail) => boolean;
+  /**
+   * What you need to collect a parcel, from a mail that says it: the watcher leaves the mail in your inbox until you
+   * have the parcel, or makes a reminder of it (on the Mac) and then lets it go.
+   */
+  pickup?: (mail: Mail) => Pickup | undefined;
 };
+
+/** The code to collect a parcel with (none when the mail only draws it, to be scanned), and the last day to. */
+export type Pickup = {code?: string; until?: string};
 
 /** The sender's domain, as the mail's address gives it ("t.shopifyemail.com"). */
 export const senderOf = (url: URL): string => url.hostname;

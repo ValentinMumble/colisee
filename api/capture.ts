@@ -1,5 +1,5 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {isNotice} from './_lib/mail.js';
+import {isNotice, readMailPickup} from './_lib/mail.js';
 import {SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
@@ -7,6 +7,7 @@ import {
   noteChanged,
   noteRead,
   openOrderIds,
+  orderOfParcel,
   readStatus,
   saveAds,
   saveFacts,
@@ -129,14 +130,29 @@ const read = (request: Request) =>
       const saved = await saveFacts(tied);
       const scanned = await saveScans(scans, 'mail');
 
-      // Waiting: it speaks of an order Colisée does not have yet, so the watcher sends it again later.
-      const waiting = tied.length < facts.length || (0 < scans.length && 0 === scanned.orders);
+      // What you need to collect its parcel, while you have not: the Mac's watcher makes a reminder of it.
+      const [parcel] = scans;
+      const pickup = parcel && readMailPickup(new URL(url), parsed);
+      const {order: parcelOrder, over} = pickup ? await orderOfParcel(parcel.trackingNumber) : {over: true};
+      const collect = over
+        ? undefined
+        : {
+            ...pickup,
+            number: parcel.trackingNumber,
+            title: parcelOrder?.title,
+            place: parcel.point?.name ?? parcelOrder?.point?.name,
+            address: parcel.point?.address ?? parcelOrder?.point?.address,
+          };
+      // Waiting: it speaks of an order Colisée does not have yet, or of a parcel you have to collect, so the watcher
+      // leaves it in your inbox and sends it again later.
+      const waiting = tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect);
 
       return json({
         read: tied.length + scanned.orders,
         orders: saved.orders + scanned.orders,
         added: saved.added,
         waiting,
+        collect,
         // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
         stage: facts[0]?.stage ?? scans[0]?.stage,
       });

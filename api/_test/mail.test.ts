@@ -1,7 +1,7 @@
 // The mail readers against small made-up mails, shaped like the shops' own (no real orders, names or numbers), sent
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
-import {isNotice} from '../_lib/mail.js';
+import {isNotice, readMailPickup} from '../_lib/mail.js';
 import {readMailOf, readMailPage} from './mails.js';
 
 describe('Shopify', () => {
@@ -83,6 +83,75 @@ describe('Tracking mails', () => {
         steps: [{at: '2026-03-02T09:00:00.000Z', label: 'At the pick-up point', detail: 'Collect by 19 Dec'}],
       },
     ]);
+  });
+
+  it("give a pick-up point's code, when the mail writes it, with the last day and the place", () => {
+    const html = (code: string) => `<p>Récupérez votre colis jusqu’au</p><p>19 décembre 2026 inclus</p>${code}
+      <p>Numéro de colis</p><p>XY123456789FR</p><p>Détails du relais Pickup</p><p>EXAMPLE MARKET</p>
+      <p>1 rue Example</p><p>00000 EXAMPLE</p>`;
+    const mail = (code: string) => ({subject: 'Votre colis VINTED est arrivé en relais Pickup', html: html(code)});
+    const url = new URL('mail://relay.vinted.com/1');
+    const written = '<p>communiquez le code de retrait suivant au commerçant : <b>000000</b></p>';
+
+    expect(readMailPickup(url, mail(written))).toEqual({code: '000000', until: '2026-12-19'});
+    expect(readMailPickup(url, mail(''))).toEqual({until: '2026-12-19'});
+    expect(readMailPage('noreply@relay.vinted.com', mail(written)).scans?.[0].point).toEqual({
+      name: 'EXAMPLE MARKET',
+      address: '1 rue Example, 00000 EXAMPLE',
+    });
+  });
+
+  describe("from Mondial Relay read as the parcel's step", () => {
+    const read = (subject: string, html: string) =>
+      readMailPage('noreply@mondialrelay.fr', {subject, html, date: '2026-12-28T10:00:00+01:00'}).scans;
+    const at = '2026-12-28T09:00:00.000Z';
+    const point = {name: 'LOCKER 24/7 EXAMPLE', address: '1 rue Example, 00000 Example'};
+    const place = '<td>LOCKER 24/7 EXAMPLE</td><td>1 rue Example</td><td>00000 Example</td>';
+
+    it('when you dropped it off', () => {
+      const html = '<p>Votre colis n°<b>10203040</b> déposé a été pris en charge.</p>';
+
+      expect(read('Votre colis est entre de bonnes mains 📦', html)).toEqual([
+        {trackingNumber: '10203040', stage: 'shipped', steps: [{at, label: 'Dropped off by the sender'}]},
+      ]);
+    });
+
+    it('when yours is on its way, with its pick-up point and planned day', () => {
+      const html = `<p>Votre colis n°10203040 a été pris en charge.</p><p>LIEU DE LIVRAISON</p>${place}
+        <p>DATE DE LIVRAISON ESTIMÉE</p><p>lundi 04 janvier 2027</p>`;
+
+      expect(read('Bonne nouvelle : votre colis prend la route 🚚', html)).toEqual([
+        {
+          trackingNumber: '10203040',
+          stage: 'shipped',
+          steps: [{at, label: 'Picked up by the carrier'}],
+          expected: {day: '2027-01-04'},
+          point,
+        },
+      ]);
+    });
+
+    it('when it waits for you, until a day that may be next year, a shop named or not', () => {
+      const html = (said: string) =>
+        `<p>${said}</p><p>CODE DE RETRAIT</p><p>000000</p><p>LOCKER</p>${place}<p>RETRAIT JUSQU’AU</p><p>02/01</p>`;
+      const waits = (label: string) => [
+        {trackingNumber: '10203040', stage: 'pickup', steps: [{at, label, detail: 'Collect by 2 Jan'}], point},
+      ];
+
+      expect(
+        read('Votre colis 10203040 est disponible 📦', html('Votre colis Example n°10203040 est disponible !')),
+      ).toEqual(waits('Ready to collect'));
+      expect(
+        read(
+          'Le temps file : votre colis vous attend avec impatience ⏳',
+          html("N'oubliez pas de venir chercher votre colis n°10203040 !"),
+        ),
+      ).toEqual(waits('Still at the pick-up point'));
+    });
+
+    it('and nothing from its news, which name no parcel', () => {
+      expect(read("Votre colis n'attend que vous, récupérez-le rapidement 😀", '<p>Retirez vos colis</p>')).toEqual([]);
+    });
   });
 
   it("read Leboncoin's mail that your buyer got the parcel as a step of that ad's sale", () => {

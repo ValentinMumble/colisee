@@ -104,10 +104,10 @@ export const noteOf = (order: Order): string => {
   if (expected) return expected;
   if (order.stage && OPEN.includes(order.stage)) {
     const note = [...order.timeline].reverse().find(step => step.detail)?.detail;
-    // "Send by" is over once the parcel is sent, "Expected" once it has come.
+    // "Send by" is over once the parcel is sent, "Expected" (or a shop's "Due") once it has come.
     const over =
       (note?.startsWith('Send by ') && 'paid' !== order.stage) ||
-      (note?.startsWith('Expected ') && 'paid' !== order.stage && 'shipped' !== order.stage);
+      (/^(Expected|Due) /.test(note ?? '') && 'paid' !== order.stage && 'shipped' !== order.stage);
     if (note && !over) return note;
   }
 
@@ -123,6 +123,9 @@ export const isFollowable = (order: Order) =>
   Boolean(order.trackingNumber) &&
   Boolean(order.stage) &&
   !['delivered', 'done', 'cancelled'].includes(order.stage ?? '');
+
+/** An order you can mark done yourself: sent, and not over yet for its site. */
+export const canMarkDone = (order: Order) => ['shipped', 'pickup', 'delivered'].includes(order.stage ?? '');
 
 /**
  * A sale's shipping label while it waits to be sent and its link still works: Vinted's is a signed link that stops after

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {expectedDayOf, expectedOf, labelOf, sorted} from './order.ts';
+import {expectedDayOf, expectedOf, labelOf, noteOf, sorted} from './order.ts';
 
 const sale = (labelUrl: string, stage: Order['stage'] = 'paid'): Order => ({
   key: 'vinted:900',
@@ -41,6 +41,25 @@ describe('expectedOf', () => {
   it('says nothing once the day has passed or the parcel has come', () => {
     expect(expectedOf(parcel('shipped', {day: '2026-12-12'}), '2026-12-13')).toBeUndefined();
     expect(expectedOf(parcel('delivered', {day: '2026-12-12'}), '2026-12-11')).toBeUndefined();
+  });
+});
+
+describe('noteOf', () => {
+  const parcel = (stage: Order['stage'], detail: string) =>
+    ({
+      key: 'shop:1',
+      site: 'shop',
+      title: 'Made-up item',
+      stage,
+      timeline: [{at: '2026-12-07T10:00:00Z', label: 'Shipped', detail}],
+      scans: [{at: '2026-12-15T10:40:00Z', label: 'Delivered'}],
+    }) as Order;
+
+  it("says when a parcel should come, and once it has, its day: not the shop's old plan", () => {
+    for (const plan of ['Due 9 Dec', 'Expected 9 Dec to 11 Dec']) {
+      expect(noteOf(parcel('shipped', plan))).toBe(plan);
+      expect(noteOf(parcel('delivered', plan))).toBe('15 Dec');
+    }
   });
 });
 

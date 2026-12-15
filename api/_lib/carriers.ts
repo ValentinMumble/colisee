@@ -1,5 +1,5 @@
 import {jsonAt, nextStream} from './ads.js';
-import type {Expected, LastMile, Stage, Step} from './orders.js';
+import type {Expected, LastMile, PickupPoint, Stage, Step} from './orders.js';
 import {textOf} from './parse.js';
 
 /**
@@ -18,6 +18,8 @@ export type Scans = {
   expected?: Expected | null;
   /** The carrier and number the parcel was handed to for its last stretch. */
   lastMile?: LastMile;
+  /** The pick-up point it goes to, for a purchase whose site names none. */
+  point?: PickupPoint;
 };
 
 /** The Track page a person opens, for the carriers whose address is known from the number alone. */

@@ -170,6 +170,8 @@ export type Order = {
   followed?: boolean;
   /** An order you chose to leave out (bought for someone else): not in the totals or flips (served). */
   ignored?: boolean;
+  /** An order you marked done yourself: the stage it stands at without your mark, for "Not done" (served). */
+  markedDone?: Stage;
   /** A sale you marked in person in the Ads tab: the ads it marks, so "Not sold" can take it back. */
   adKeys?: string[];
   /**

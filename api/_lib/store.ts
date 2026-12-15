@@ -40,6 +40,8 @@ export const FOLLOWED = 'colisee:track17';
 export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
 /** The orders you chose to leave out (bought for someone else), by key, each with when: kept apart from the orders. */
 export const IGNORED = 'colisee:ignored';
+/** The orders you marked done yourself, by key, each with when: kept apart, so a new read does not open them again. */
+export const MARKED_DONE = 'colisee:marked-done';
 /** Your answers on pairs Colisée was unsure of, by "<sale key> <purchase key>": "same" item or "different". */
 export const PAIRS = 'colisee:pairs';
 /** When each site's orders or ads were last read, by site. */
@@ -256,13 +258,14 @@ const withOrderPage = (order: Order): Order => {
 };
 
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations, ads, marks, followed, ignored, answered] = await Promise.all([
+  const [stored, conversations, ads, marks, followed, ignored, markedDone, answered] = await Promise.all([
     allOrders(),
     redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
     redis().hgetall<Record<string, Ad>>(ADS),
     redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
     redis().hgetall<Record<string, string>>(FOLLOWED),
     redis().hgetall<Record<string, string>>(IGNORED),
+    redis().hgetall<Record<string, string>>(MARKED_DONE),
     redis().hgetall<Record<string, string>>(PAIRS),
   ]);
   const pairs = new Map<string, Record<string, boolean>>();
@@ -290,7 +293,16 @@ export async function readOrders(): Promise<Order[]> {
     return conversation ? {...order, conversationUrl: `https://www.leboncoin.fr/messages/id/${conversation}`} : order;
   });
 
-  return listOrders([...orders.map(settledToday), ...salesInPerson(ads ?? {}, marks ?? {}, orders).map(answeredOn)]);
+  // Done by your mark until the order is over by itself (a cancelled one shows as cancelled, marked or not).
+  const closedByYou = (order: Order): Order =>
+    markedDone?.[order.key] && order.stage && 'done' !== order.stage && 'cancelled' !== order.stage
+      ? {...order, stage: 'done', markedDone: order.stage}
+      : order;
+
+  return listOrders([
+    ...orders.map(settledToday).map(closedByYou),
+    ...salesInPerson(ads ?? {}, marks ?? {}, orders).map(answeredOn),
+  ]);
 }
 
 /** What a sale or purchase made in person is: added by hand, as there is no page to read it from. */
@@ -337,6 +349,13 @@ export async function removeByHand(key: string): Promise<void> {
 export async function ignoreOrder(key: string, ignore: boolean): Promise<void> {
   if (ignore) await redis().hset(IGNORED, {[key]: new Date().toISOString()});
   else await redis().hdel(IGNORED, key);
+  await countChange();
+}
+
+/** Marks an order done, or leaves it to its site again. */
+export async function markDone(key: string, done: boolean): Promise<void> {
+  if (done) await redis().hset(MARKED_DONE, {[key]: new Date().toISOString()});
+  else await redis().hdel(MARKED_DONE, key);
   await countChange();
 }
 
@@ -557,19 +576,36 @@ export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orde
   return alone(() => mergeScansIntoOrders(read, from));
 }
 
+/** The order of the parcel with that number, and whether it is over: collected, cancelled or marked done by you. */
+export async function orderOfParcel(trackingNumber: string): Promise<{order?: Order; over: boolean}> {
+  const order = Object.values(await allOrders()).find(one => isOfParcel(one, trackingNumber));
+  if (!order) return {over: false};
+  const over =
+    ['delivered', 'done', 'cancelled'].includes(order.stage ?? '') ||
+    Boolean(await redis().hexists(MARKED_DONE, order.key));
+
+  return {order, over};
+}
+
+const isOfParcel = (order: Order, number: string): boolean =>
+  sameNumber(order.trackingNumber, number) ||
+  sameNumber(order.lastMile?.number, number) ||
+  linkNames(order.trackingUrl, number);
+
 async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
   const stored = Object.values(await allOrders());
   const changed: Order[] = [];
+  let found = 0;
   for (const order of stored) {
-    const scan = read.find(
-      scan =>
-        sameNumber(order.trackingNumber, scan.trackingNumber) ||
-        sameNumber(order.lastMile?.number, scan.trackingNumber) ||
-        linkNames(order.trackingUrl, scan.trackingNumber),
-    );
+    const scan = read.find(one => isOfParcel(order, one.trackingNumber));
     if (!scan) continue;
+    found++;
     const kept = order.scans ?? [];
     const merged = mergeScans(kept, scan.steps, from, order.scansFrom ?? 'extension');
+    // A mail with your pick-up code comes again at each check until you have the parcel: it has nothing new to write.
+    const told = (step: Step) =>
+      kept.some(old => 'mail' === old.from && old.at === step.at && old.label === step.label);
+    if ('mail' === from && scan.steps.every(told)) continue;
     const now = new Date().toISOString();
     const next: Order =
       0 < scan.steps.length
@@ -583,6 +619,7 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
     if (scan.lastMile) next.lastMile = scan.lastMile;
     if (scan.expected) next.expected = scan.expected;
     else if (null === scan.expected) delete next.expected;
+    if (scan.point && !order.point && 'purchase' === order.side) next.point = scan.point;
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
     if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
       next.stage = scan.stage;
@@ -593,7 +630,7 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
   }
   await writeOrders(changed);
 
-  return {orders: changed.length, added: 0};
+  return {orders: found, added: 0};
 }
 
 /** Lays what one page said over the stored orders. Gives how many orders it changed. */

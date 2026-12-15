@@ -67,10 +67,11 @@ process.env.KV_REST_API_URL = 'https://example.com';
 process.env.KV_REST_API_TOKEN = 'made-up';
 process.env.COLISEE_LOCAL = '1';
 
-const {allOrders, ignoreOrder, listVersion, ORDERS, saveFacts, saveScans, VERSIONS, writeOrders} =
+const {allOrders, ignoreOrder, listVersion, markDone, ORDERS, saveFacts, saveScans, VERSIONS, writeOrders} =
   await import('../_lib/store.js');
-const {GET: getOrders} = await import('../orders.js');
+const {GET: getOrders, POST: postOrders} = await import('../orders.js');
 const {GET: getAds} = await import('../ads.js');
+const {POST: capture} = await import('../capture.js');
 
 const lamp: Order = {
   key: 'vinted:1001',
@@ -164,6 +165,108 @@ describe('GET /api/orders', () => {
 
     await saveFacts([{...page, stage: 'done'}]);
     expect((await ask(ignored.version ?? '')).orders?.find(order => lamp.key === order.key)?.stage).toBe('done');
+  });
+});
+
+describe('Marking an order done', () => {
+  const mark = async (done: boolean) => {
+    const body = JSON.stringify({key: lamp.key, done});
+    const response = await postOrders(new Request('http://localhost/api/orders', {method: 'POST', body}));
+    const {orders} = (await response.json()) as {orders: Order[]};
+
+    return orders.find(order => lamp.key === order.key);
+  };
+
+  it('closes it whatever its site says next, until you take the mark back', async () => {
+    const {version} = await ask();
+    expect(await mark(true)).toMatchObject({stage: 'done', markedDone: 'shipped'});
+    expect((await ask(version ?? '')).orders).toHaveLength(2);
+
+    await saveFacts([page]);
+    expect((await ask()).orders?.find(order => lamp.key === order.key)).toMatchObject({
+      stage: 'done',
+      markedDone: 'delivered',
+    });
+
+    const taken = await mark(false);
+    expect(taken?.stage).toBe('delivered');
+    expect(taken?.markedDone).toBeUndefined();
+  });
+
+  it('still shows an order as cancelled once its site says so', async () => {
+    await mark(true);
+    await saveFacts([{...page, stage: 'cancelled'}]);
+    const order = (await ask()).orders?.find(one => lamp.key === one.key);
+
+    expect(order?.stage).toBe('cancelled');
+    expect(order?.markedDone).toBeUndefined();
+  });
+});
+
+describe('A mail with your pick-up code', () => {
+  const send = async (subject: string, text: string) => {
+    const response = await capture(
+      new Request('http://localhost/api/capture', {
+        method: 'POST',
+        body: JSON.stringify({
+          site: 'mail',
+          url: 'mail://mondialrelay.fr/1',
+          body: {source: 'tracking', from: '', name: '', subject, date: '2026-03-04T10:00:00+01:00', html: null, text},
+        }),
+      }),
+    );
+
+    return (await response.json()) as {read: number; waiting?: boolean; notice?: boolean; collect?: object};
+  };
+  const ready = () =>
+    send(
+      'Votre colis 10203040 est disponible 📦',
+      "Votre colis n°10203040 est\nCODE DE RETRAIT\n000000\nLOCKER\nLOCKER EXAMPLE\n1 rue Example\nRETRAIT JUSQU'AU\n09/03",
+    );
+  const parcel: Order = {...lamp, side: 'purchase', trackingNumber: '10203040'};
+
+  beforeEach(() => {
+    hashes[ORDERS] = {[parcel.key]: parcel};
+  });
+
+  it('stays in the inbox until you have the parcel, its step written once', async () => {
+    expect(await ready()).toMatchObject({
+      read: 1,
+      waiting: true,
+      collect: {code: '000000', until: '2026-03-09', number: '10203040', title: parcel.title, place: 'LOCKER EXAMPLE'},
+    });
+    const saved = (await allOrders())[parcel.key];
+    expect(JSON.stringify(saved)).not.toContain('000000');
+    expect(saved?.stage).toBe('pickup');
+    expect(saved?.scans).toHaveLength(1);
+
+    const version = await listVersion();
+    expect(await ready()).toMatchObject({read: 1, waiting: true});
+    expect(await listVersion()).toBe(version);
+
+    await saveFacts([{...page, side: 'purchase', stage: 'delivered'}]);
+    const collected = await ready();
+    expect(collected).toMatchObject({read: 1, waiting: false});
+    expect(collected.collect).toBeUndefined();
+  });
+
+  it('gives the code of a parcel of no order it knows too', async () => {
+    hashes[ORDERS] = {};
+
+    expect(await ready()).toMatchObject({read: 0, waiting: true, collect: {code: '000000', number: '10203040'}});
+  });
+
+  it('may go once you marked the order done', async () => {
+    await ready();
+    await markDone(parcel.key, true);
+
+    expect(await ready()).toMatchObject({read: 1, waiting: false});
+  });
+
+  it('is told from one without a code, and from news about no parcel, which may go at once', async () => {
+    const dropped = await send('Votre colis est entre de bonnes mains 📦', 'Votre colis n°10203040 déposé');
+    expect(dropped).toMatchObject({read: 1, waiting: false});
+    expect(await send("Votre colis n'attend que vous", 'Retirez vos colis')).toMatchObject({read: 1, notice: true});
   });
 });
 

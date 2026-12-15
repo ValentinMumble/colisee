@@ -60,11 +60,11 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
     setProblem(null);
   };
 
-  // Left out at once, then saved; put back if the server could not save it.
-  const ignore = async (key: string, ignored: boolean) => {
+  // What you say of an order shows at once, then is saved; put back if the server could not save it.
+  const say = async (key: string, shown: (order: Order) => Order, said: {ignore: boolean} | {done: boolean}) => {
     const before = orders ?? [];
-    setOrders(before.map(order => (order.key === key ? {...order, ignored} : order)));
-    const saved = await postJson<Order[] | Answer>('/api/orders', {key, ignore: ignored});
+    setOrders(before.map(order => (order.key === key ? shown(order) : order)));
+    const saved = await postJson<Order[] | Answer>('/api/orders', {key, ...said});
     if ('problem' in saved) {
       setOrders(before);
       return setProblem(saved.problem);
@@ -75,11 +75,27 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
     setProblem(null);
   };
 
+  const ignore = (key: string, ignored: boolean) => say(key, order => ({...order, ignored}), {ignore: ignored});
+
+  // A card marked done closes, as it leaves the open orders for Finished.
+  const markDone = (key: string, done: boolean) => {
+    if (done) onSelect(null);
+
+    return say(
+      key,
+      order =>
+        done
+          ? {...order, stage: 'done', markedDone: order.stage}
+          : {...order, stage: order.markedDone ?? order.stage, markedDone: undefined},
+      {done},
+    );
+  };
+
   // The rows' actions: one object for every draw (so opening a row redraws only that row and the one it closes), which
   // calls what this draw made.
-  const latest = useRef({onSelect, unmark, ignore});
+  const latest = useRef({onSelect, unmark, ignore, markDone});
   useLayoutEffect(() => {
-    latest.current = {onSelect, unmark, ignore};
+    latest.current = {onSelect, unmark, ignore, markDone};
   });
   const actions = useMemo<Actions>(
     () => ({
@@ -87,6 +103,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       onUnmark: keys => void latest.current.unmark(keys),
       onFollow: (key, follow) => void refreshTracking({key, follow}),
       onIgnore: (key, ignored) => void latest.current.ignore(key, ignored),
+      onDone: (key, done) => void latest.current.markDone(key, done),
     }),
     [],
   );

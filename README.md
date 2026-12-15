@@ -79,8 +79,10 @@ the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is 
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
 the tracking mails Colisée used to Gmail's Trash, and Vinted's and Leboncoin's notices (ad online, changed or removed,
 money on its way to your bank), never the label's nor one you must act on (a label to print, a drop-off code, a sale or
-a delivery to confirm). Amazon's mails of a parcel sent or delivered go too, not its order mails. `npm run schedule` sets
-it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour by day): it checks only when the Pi didn't. `--again` sends them all again after a reader
+a delivery to confirm). A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
+reminder on the Mac (Apple Reminders' default list: the place, the code, due on the last day; macOS asks once to allow
+it), then goes; the Pi leaves it to the Mac, or until the parcel is collected. Amazon's mails of a parcel sent or delivered go too, not its order mails. `npm run schedule` sets
+it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour by day): it checks only when the Pi didn't, pick-up codes aside. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
 `npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
 
@@ -159,7 +161,7 @@ has its time, its day on the first of each day), then, for a flip, what the item
 (name, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
 Parcel offers to add a number just copied), then Label ↗ (a Leboncoin or Vinted sale to send; Vinted's link works 7 days and is read again while the sale waits), Track ↗ (to the carrier that has
 the parcel now: the Track page with the latest scan, or Chronopost's for a Shop2Shop parcel Vinted links to DPD
-Germany), Open on <site> ↗ (for an order known only from its mails, the site's page for it) and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
+Germany), Open on <site> ↗ (for an order known only from its mails, the site's page for it), Mark as done once it is sent (it goes to Finished now, until Not done; Redis `colisee:marked-done`) and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
 leaves the totals, month sums and flips, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
 address names the open order (`/ebay/12-34567-89012`). Above the lists:
 
