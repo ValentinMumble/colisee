@@ -69,7 +69,8 @@
   border-top: 0;
 }
 
-.board details.order:not([open]) {
+.board details.order,
+.board .order-panel {
   cursor: pointer;
 }
 

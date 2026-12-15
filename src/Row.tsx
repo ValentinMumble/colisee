@@ -331,9 +331,10 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
         if (!nowOpen && document.querySelector('details.order[open]')) return;
         if (nowOpen !== open) actions.onSelect(nowOpen ? order.key : null);
       }}
-      // A board card is as tall as the tallest in its row: a click under its summary, on the card itself, opens it too.
+      // A board card is as tall as the tallest in its row: a click under its summary, on the card itself, opens or closes
+      // it too.
       onClick={event => {
-        if (!open && event.target === event.currentTarget) actions.onSelect(order.key);
+        if (event.target === event.currentTarget) actions.onSelect(open ? null : order.key);
       }}
     >
       <summary>

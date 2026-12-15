@@ -1,4 +1,4 @@
-import {Fragment, useCallback, useEffect, useRef, useState} from 'react';
+import {Fragment, useCallback, useEffect, useRef, useState, type MouseEvent} from 'react';
 import type {Order, Stage} from '../api/_lib/orders.ts';
 import {noteOf, type Filter} from './order.ts';
 import type {Flip} from './items.ts';
@@ -65,6 +65,10 @@ const useCardsPerRow = () => {
   return [grid, perRow] as const;
 };
 
+/** Whether a click in the panel is for the panel itself: not on a link or a button, nor the end of selecting its text. */
+const onPanel = (event: MouseEvent<HTMLElement>): boolean =>
+  !(event.target as Element).closest('a, button') && !window.getSelection()?.toString();
+
 type LaneProps = {
   column: Column & {orders: Order[]};
   side: Filter;
@@ -75,7 +79,8 @@ type LaneProps = {
 
 /**
  * A lane: its orders as cards side by side, in the list's order. An open card stays in its place, marked, and its
- * steps, carrier and links come in a panel across the lane under its row, the two joined into one shape, like a tab.
+ * steps, carrier and links come in a panel across the lane under its row, the two joined into one shape, like a tab. A
+ * click on either closes it.
  */
 const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
   const [grid, perRow] = useCardsPerRow();
@@ -109,6 +114,9 @@ const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
                 className="order order-panel"
                 data-stage={open.stage ?? 'none'}
                 style={{['--at' as string]: at % perRow}}
+                onClick={event => {
+                  if (onPanel(event)) actions.onSelect(null);
+                }}
               >
                 <Details order={open} flip={flips?.get(open.key)} actions={actions} note={noteOf(open)} />
               </div>
