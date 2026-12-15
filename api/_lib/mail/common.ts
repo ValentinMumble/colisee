@@ -41,6 +41,8 @@ export type MailReader = {
    * have the parcel, or makes a reminder of it (on the Mac) and then lets it go.
    */
   pickup?: (mail: Mail) => Pickup | undefined;
+  /** A mail that asks something of you (confirm a delivery): the watcher leaves it until its order is finished. */
+  asks?: (mail: Mail) => boolean;
 };
 
 /** The code to collect a parcel with (none when the mail only draws it, to be scanned), and the last day to. */

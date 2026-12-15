@@ -203,14 +203,14 @@ describe('Marking an order done', () => {
   });
 });
 
-describe('A mail with your pick-up code', () => {
-  const send = async (subject: string, text: string) => {
+describe('A mail that leaves you something to do', () => {
+  const send = async (subject: string, text: string, sender = 'mondialrelay.fr') => {
     const response = await capture(
       new Request('http://localhost/api/capture', {
         method: 'POST',
         body: JSON.stringify({
           site: 'mail',
-          url: 'mail://mondialrelay.fr/1',
+          url: `mail://${sender}/1`,
           body: {source: 'tracking', from: '', name: '', subject, date: '2026-03-04T10:00:00+01:00', html: null, text},
         }),
       }),
@@ -261,6 +261,22 @@ describe('A mail with your pick-up code', () => {
     await markDone(parcel.key, true);
 
     expect(await ready()).toMatchObject({read: 1, waiting: false});
+  });
+
+  it('asking to confirm a delivery stays until the order is finished, its step written once', async () => {
+    const confirm = () =>
+      send(`${parcel.title} - Confirmation requise`, 'Il a été indiqué que ta commande a été livrée.', 'vinted.fr');
+
+    expect(await confirm()).toMatchObject({read: 1, waiting: true});
+    expect((await allOrders())[parcel.key]?.stage).toBe('delivered');
+    expect((await allOrders())[parcel.key]?.timeline).toHaveLength(1);
+
+    const version = await listVersion();
+    expect(await confirm()).toMatchObject({read: 1, waiting: true});
+    expect(await listVersion()).toBe(version);
+
+    await saveFacts([{...page, side: 'purchase', stage: 'done'}]);
+    expect(await confirm()).toMatchObject({read: 1, waiting: false});
   });
 
   it('is told from one without a code, and from news about no parcel, which may go at once', async () => {

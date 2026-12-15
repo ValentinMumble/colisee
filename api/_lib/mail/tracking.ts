@@ -283,9 +283,34 @@ const readVintedFinished = (mail: Mail): Fact[] => {
   ];
 };
 
+const TO_CONFIRM = /^(.+) - confirmation requise$/i;
+
+/**
+ * "<title> - Confirmation requise": your purchase was delivered, and you have until a day to say it is right (or to
+ * report a problem). It names the order by its title only, which ties it when saved.
+ */
+const readVintedToConfirm = (mail: Mail): Fact[] => {
+  const title = mail.subject.trim().match(TO_CONFIRM)?.[1];
+  const lines = linesOf(mail);
+  const sent = sentAt(mail);
+  if (!title || !sent || !lines.some(line => /ta commande a été livrée/i.test(line))) return [];
+  const until = dayOf(lines.map(line => line.match(/^tu as jusqu.au (.+?) pour signaler/i)?.[1]).find(Boolean), sent);
+
+  return [
+    {
+      site: 'vinted',
+      side: 'purchase',
+      title,
+      stage: 'delivered',
+      timeline: [{at: sent, label: 'Delivered', ...(until ? {detail: `Confirm by ${shortDay(until)}`} : {})}],
+    },
+  ];
+};
+
 const readVinted = (mail: Mail): Fact[] => {
   if (/^ton article s.est vendu/i.test(mail.subject)) return readVintedSold(mail);
   if (/^la transaction est finalisée/i.test(mail.subject)) return readVintedFinished(mail);
+  if (TO_CONFIRM.test(mail.subject.trim())) return readVintedToConfirm(mail);
 
   return readVintedReceipt(mail);
 };
@@ -344,5 +369,6 @@ export const TRACKING: MailReader[] = [
     read: readVinted,
     scans: readVintedDropOff,
     notice: oneOf(VINTED_NOTICES),
+    asks: mail => TO_CONFIRM.test(mail.subject.trim()),
   },
 ];

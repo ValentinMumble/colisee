@@ -78,8 +78,8 @@ over IMAP with an app password (the mails stay unread) and posts each new mail t
 the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
 the tracking mails Colisée used to Gmail's Trash, and Vinted's and Leboncoin's notices (ad online, changed or removed,
-money on its way to your bank), never the label's nor one you must act on (a label to print, a drop-off code, a sale or
-a delivery to confirm). A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
+money on its way to your bank), never the label's nor one you must act on (a label to print, a drop-off code, a sale to
+confirm). Vinted's "Confirmation requise" marks the purchase delivered, and goes once the order is finished. A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
 reminder on the Mac (Apple Reminders' default list: the place, the code, due on the last day; macOS asks once to allow
 it), then goes; the Pi leaves it to the Mac, or until the parcel is collected. Amazon's mails of a parcel sent or delivered go too, not its order mails. `npm run schedule` sets
 it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour by day): it checks only when the Pi didn't, pick-up codes aside. `--again` sends them all again after a reader

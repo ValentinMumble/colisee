@@ -1,10 +1,11 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {isNotice, readMailPickup} from './_lib/mail.js';
+import {asksOfYou, isNotice, readMailPickup} from './_lib/mail.js';
 import {SITES, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
 import {
   noteChanged,
+  isFinished,
   noteRead,
   openOrderIds,
   orderOfParcel,
@@ -143,9 +144,12 @@ const read = (request: Request) =>
             place: parcel.point?.name ?? parcelOrder?.point?.name,
             address: parcel.point?.address ?? parcelOrder?.point?.address,
           };
-      // Waiting: it speaks of an order Colisée does not have yet, or of a parcel you have to collect, so the watcher
-      // leaves it in your inbox and sends it again later.
-      const waiting = tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect);
+      const [about] = tied;
+      const asks = about && asksOfYou(new URL(url), parsed) && !(await isFinished(`${about.site}:${about.id}`));
+      // Waiting: it speaks of an order Colisée does not have yet, or of something left for you to do (a parcel to
+      // collect, a delivery to confirm), so the watcher leaves it in your inbox and sends it again later.
+      const waiting =
+        tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect) || Boolean(asks);
 
       return json({
         read: tied.length + scanned.orders,

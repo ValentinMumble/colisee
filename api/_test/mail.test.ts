@@ -154,6 +154,23 @@ describe('Tracking mails', () => {
     });
   });
 
+  it("read Vinted's mail asking to confirm a delivery as that step of the purchase with that title", () => {
+    const html = `<p>Il a été indiqué que ta commande a été livrée.</p>
+      <p>Tu as jusqu’au 4 mars 13:23 pour signaler un problème.</p>`;
+    const subject = 'Desk lamp - blue - Confirmation requise';
+
+    expect(readMailOf('no-reply@vinted.fr', {subject, html})).toEqual([
+      {
+        site: 'vinted',
+        side: 'purchase',
+        title: 'Desk lamp - blue',
+        stage: 'delivered',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Delivered', detail: 'Confirm by 4 Mar'}],
+      },
+    ]);
+    expect(readMailOf('no-reply@vinted.fr', {subject, html: '<p>Autre chose</p>'})).toEqual([]);
+  });
+
   it("read Leboncoin's mail that your buyer got the parcel as a step of that ad's sale", () => {
     const html = `<p>Votre colis a bien été reçu !</p><a href="https://www.leboncoin.fr/jeux_jouets/123456.htm">Voir l'annonce</a>`;
     const [fact] = readMailOf('noreply@leboncoin.fr', {
