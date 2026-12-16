@@ -96,7 +96,7 @@ export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', strin
         </a>
       ))}
       {mail && (
-        <span title={`Your mails were last checked ${moment(mail)} (every 30 minutes by day, every 4 hours at night)`}>
+        <span title={`Your mails were last checked ${moment(mail)} (every 30 minutes by day, less often at night)`}>
           Mails <time dateTime={mail}>{when(mail)}</time>
         </span>
       )}

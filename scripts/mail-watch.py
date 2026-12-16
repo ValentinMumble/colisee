@@ -2,9 +2,9 @@
 # Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's recent mails, and the tracking mails
 # of Vinted, Leboncoin and the carriers, one by one (POST /api/capture, site "mail"). Colisée's mail readers (api/_lib/mail.ts) turn a shop's
 # mail into its order, and a carrier's into steps of the order with that parcel number; the others are left alone.
-# It runs on the Pi every 30 minutes by day and every 4 hours at night (papyrus/pi/setup-colisee-mail.sh), and on the Mac
+# It runs on the Pi every 30 minutes by day, then at 00:00, 02:00 and 06:00 (papyrus/pi/setup-colisee-mail.sh), and on the Mac
 # as its backup (npm run schedule, dev.vumble.colisee-mail.plist): a quarter of an hour after each of the Pi's daytime
-# runs, only when the Pi did not check. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
+# runs and until 23:15, only when the Pi did not check. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
 # write readers from.
 #
 # Gmail is read over IMAP with an app password (https://myaccount.google.com/apppasswords), the mails with BODY.PEEK so

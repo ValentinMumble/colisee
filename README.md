@@ -73,7 +73,7 @@ colisee-tracking`), and a read that finds new scans updates open pages within 15
 are not read from there: they need a browser signed in to them (Vinted answers only its own pages), which a Pi 3 (1 GB,
 32-bit) can't run; the extension in the Mac's browsers reads them.
 
-`scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00) and at 02:00 and 06:00 at night: it reads Gmail
+`scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00), then at 00:00, 02:00 and 06:00, each time fetching the script from this repo first: it reads Gmail
 over IMAP with an app password (the mails stay unread) and posts each new mail to `/api/capture` as site `mail`. It keeps
 the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
@@ -83,7 +83,7 @@ reminder on the Mac (Apple Reminders' default list: the place, the code, due on 
 it), then goes, and so does the mail of a sale: "Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, due on
 the last day for it. Leboncoin's mail with the drop-off QR code makes "Send <item>" and stays until the parcel is sent;
 the Pi leaves them all to the Mac, or until the parcel is collected or sent. Amazon's mails of a parcel sent or delivered go too, not its order mails. `npm run schedule` sets
-it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour by day, and each time the Mac comes online): it checks only when the Pi
+it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour from 08:15 to 23:15, and each time the Mac comes online): it checks only when the Pi
 didn't, those reminders aside. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
 `npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
