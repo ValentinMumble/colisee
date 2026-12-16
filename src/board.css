@@ -65,6 +65,12 @@
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
+@media (hover: hover) {
+  .board details.order:not([open]):hover {
+    background: var(--lit);
+  }
+}
+
 .board .order + .order {
   border-top: 0;
 }

@@ -25,8 +25,9 @@
   display: none;
 }
 
+/* On the whole row, not its summary: on the board a card is as tall as the tallest in its row. */
 @media (hover: hover) {
-  .order:not([open]) summary:hover {
+  details.order:not([open]):hover {
     background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
 }
