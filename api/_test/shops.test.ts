@@ -331,6 +331,48 @@ describe('Amazon', () => {
 
     expect(fact.stage).toBe('paid');
   });
+
+  // The page's own clock: Wednesday 16 December 2026, 19:35 in Paris.
+  const trackPage = (milestone: string, promise: string, clock = '1797446130000') => `
+<script type="a-state" data-a-state="{&quot;key&quot;:&quot;page-state&quot;}">${JSON.stringify({
+    orderId: '000-0000000-0000008',
+    promise: {promiseMessage: promise},
+    progressTracker: {lastReachedMilestone: milestone},
+    trackingId: 'ORDERED' === milestone ? '' : 'FR0000000001',
+  })}</script>
+<h3 class="a-spacing-small">${'ORDERED' === milestone ? 'Informations sur la livraison' : 'Expédié avec Amazon'}</h3>
+<a href="/pixel?old_oo=0&amp;ts=${clock}">x</a>`;
+  const trackUrl =
+    'https://www.amazon.fr/progress-tracker/package?orderId=000-0000000-0000008&_encoding=UTF8&shipmentId=AbCdEfG&packageIndex=0&vt=NOTIFICATIONS';
+
+  it('reads a parcel tracking page: carrier, number, stage, and the day it should come', () => {
+    expect(readShop('amazon', trackUrl, trackPage('SHIPPED', 'Livraison prévue demain'))).toEqual([
+      {
+        site: 'amazon',
+        side: 'purchase',
+        id: '000-0000000-0000008',
+        stage: 'shipped',
+        carrier: 'Amazon',
+        trackingNumber: 'FR0000000001',
+        expected: {day: '2026-12-17'},
+        trackingUrl:
+          'https://www.amazon.fr/progress-tracker/package?orderId=000-0000000-0000008&shipmentId=AbCdEfG&packageIndex=0',
+      },
+    ]);
+    const dayOf = (promise: string) => readShop('amazon', trackUrl, trackPage('SHIPPED', promise))[0].expected?.day;
+    expect(dayOf("Arrive aujourd'hui")).toBe('2026-12-16');
+    expect(dayOf('Arrive le jeudi')).toBe('2026-12-17');
+    expect(dayOf('Arrive le mercredi')).toBe('2026-12-23');
+    expect(dayOf('Arrive le 2 janvier')).toBe('2027-01-02');
+    expect(dayOf('En retard')).toBeUndefined();
+  });
+
+  it('gives no day for a delivered parcel, or on a page with no clock', () => {
+    const [delivered] = readShop('amazon', trackUrl, trackPage('DELIVERED', "Livré aujourd'hui"));
+    expect(delivered).toMatchObject({stage: 'delivered'});
+    expect(delivered.expected).toBeUndefined();
+    expect(readShop('amazon', trackUrl, trackPage('SHIPPED', 'Arrive demain', ''))[0].expected).toBeUndefined();
+  });
 });
 
 describe('Cdiscount', () => {

@@ -6,6 +6,7 @@
 import {decodeEntities} from '../entities.js';
 import {named, type Fact, type Stage} from '../orders.js';
 import {cents, moneyOf, textOf} from '../parse.js';
+import {amazonTrackPage} from '../shops/amazon.js';
 import {linesOf, linksOf, picturesOf, siteOrder, trackingOf, type Mail, type MailReader} from './common.js';
 
 /** An item as a mail lists it: its name, its line's price in cents, its picture. */
@@ -100,7 +101,8 @@ const amazonItems = (html: string): Line[] =>
 
 /**
  * Amazon (its 2025 layout): "Commandé" with the order number, each item and the total; "Expédié", "Livré" and the
- * others only move the order on. A mail that names several orders gives each its stage only.
+ * others only move the order on. A mail that names several orders gives each its stage only. "Expédié" links each
+ * parcel to Amazon's tracking page, through a link that counts clicks (its `U`).
  */
 const amazon = (mail: Mail): Fact[] => {
   const stage = amazonStage(mail.subject);
@@ -108,7 +110,17 @@ const amazon = (mail: Mail): Fact[] => {
   const lines = linesOf(mail);
   const numbers = unique(lines.flatMap(line => line.match(/\b\d{3}-\d{7}-\d{7}\b/g) ?? []));
   if ('paid' !== stage || 1 !== numbers.length) {
-    return numbers.map(number => siteOrder(mail, 'amazon', {number, stage, ...trackingOf(mail)}));
+    const pages = linksOf(mail).flatMap(link => {
+      const target = URL.canParse(link) ? (new URL(link).searchParams.get('U') ?? link) : '';
+
+      return amazonTrackPage(target) ?? [];
+    });
+
+    return numbers.map(number => {
+      const trackingUrl = pages.find(page => page.orderId === number)?.url;
+
+      return siteOrder(mail, 'amazon', {number, stage, ...trackingOf(mail), ...(trackingUrl ? {trackingUrl} : {})});
+    });
   }
   const items = amazonItems(mail.html ?? '');
   const total = lines[lines.findIndex(line => /^total$/i.test(line)) + 1];

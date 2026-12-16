@@ -116,6 +116,8 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 - On an Amazon orders page it reads the rest of your order history itself (Amazon shows one year at a time, ten a
   page): every year once, the current and last year again on a later day, one page every 2 s. The page's notice
   says which year it reads: keep the tab open until it says it read them all.
+- Amazon's tracking page for a parcel gives its carrier, number and expected day; the link to it comes from Amazon's
+  "Expédié" mail, so the order has its Track button before you open anything there.
 - On Materiel.net, "Mes commandes" loads its orders a year at a time: pick each year, and open "Détails" once per
   order for its item and photo (until then the order shows as "Order <number>"). On Matériel Vélo, the list of your
   orders is enough: its cards name the items, with their pictures and the carrier's tracking link. On Helidigital
@@ -169,10 +171,10 @@ site, a hollow square for the carrier's Track page read by the extension, a diam
 mail, a ring for its text, with when each was last read; the sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
 history, a scan both give at the same minute shows once, and a run of the same scan at one depot shows once; each step
 has its time, its day on the first of each day), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
-(name, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:
-Parcel offers to add a number just copied), then Label ↗ (a Leboncoin or Vinted sale to send; Vinted's link works 7 days and is read again while the sale waits), Track ↗ (to the carrier that has
-the parcel now: the Track page with the latest scan, or Chronopost's for a Shop2Shop parcel Vinted links to DPD
-Germany), Open on <site> ↗ (for an order known only from its mails, the site's page for it), Mark as done once it is sent (it goes to Finished now, until Not done; Redis `colisee:marked-done`) and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
+(name, hours, Map ↗), then one line with "Track on <carrier>", a button in the carrier's colour that opens its Track page (the carrier that has
+the parcel now: the page with the latest scan, or Chronopost's for a Shop2Shop parcel Vinted links to DPD
+Germany), and the tracking number in monospace (tap to copy it:
+Parcel offers to add a number just copied), then Label ↗ (a Leboncoin or Vinted sale to send; Vinted's link works 7 days and is read again while the sale waits), Open on <site> ↗ (for an order known only from its mails, the site's page for it), Mark as done once it is sent (it goes to Finished now, until Not done; Redis `colisee:marked-done`) and Ignore, for an order that is not yours (bought for someone else): it stays in its list, "Ignored" beside its date and its price in grey, but
 leaves the totals, month sums and flips, until Count it again (Redis `colisee:ignored`, POST `/api/orders`). The
 address names the open order (`/ebay/12-34567-89012`). Above the lists:
 

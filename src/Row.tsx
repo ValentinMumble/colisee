@@ -1,5 +1,6 @@
 import {memo, useState} from 'react';
 import type {Order, PickupPoint, ScanSource, Stage, Step} from '../api/_lib/orders.ts';
+import {carrierMark} from './carriers.ts';
 import {clock, day, moment, moneyText, rounded, unshouted} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away, CarrierBadge} from './marks.tsx';
@@ -214,6 +215,32 @@ const Timeline = ({order, steps, className = 'timeline'}: {order: Order; steps: 
 );
 
 /**
+ * Who carries a parcel: "Track on <carrier>", a button in its colour to its page for the parcel, or its disc and name
+ * when it has no page.
+ */
+const Carrier = ({carrier, url}: {carrier?: string; url?: string}) => {
+  if (url) {
+    const {name, color, ink = '#fff', wordInk = ink} = carrierMark(carrier ?? '');
+
+    return (
+      <a className="track-button" href={url} title={carrier} style={{color: wordInk, background: color}} {...outside}>
+        {name ? `Track on ${name}` : 'Track'}
+        <Away />
+      </a>
+    );
+  }
+
+  return (
+    carrier && (
+      <span className="carrier">
+        <CarrierBadge carrier={carrier} />
+        {carrier}
+      </span>
+    )
+  );
+};
+
+/**
  * What an open row shows under its title: the timeline and where the scans come from, then the flip, the pick-up
  * point, the parcel, the links and what you can do (side by side in the board's panel). Drawn only while open.
  */
@@ -223,6 +250,9 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = shownSteps(order, note);
   const point = waitsAt(order);
+  const {carrier, trackingNumber, trackingUrl, lastMile} = order;
+  // The link is the last mile's own page once it has the parcel.
+  const isLastMilePage = undefined !== trackingUrl && lastMile?.url === trackingUrl;
 
   return (
     <div className="details">
@@ -235,43 +265,24 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
       <div className="about">
         {flip && <FlipLine order={order} flip={flip} />}
         {point && <Point point={point} ready={'pickup' === order.stage} />}
-        {(order.carrier || order.trackingNumber) && (
+        {(carrier || trackingNumber || trackingUrl) && (
           <p className="parcel">
-            {order.carrier && (
-              <span className="carrier">
-                <CarrierBadge carrier={order.carrier} />
-                {order.carrier}
-              </span>
-            )}
-            {order.trackingNumber && <CopyNumber number={order.trackingNumber} />}
+            <Carrier carrier={carrier} url={isLastMilePage ? undefined : trackingUrl} />
+            {trackingNumber && <CopyNumber number={trackingNumber} />}
           </p>
         )}
-        {order.lastMile && (
+        {lastMile && (
           <p className="parcel">
-            <span className="carrier">
-              <CarrierBadge carrier={order.lastMile.carrier} />
-              Then {order.lastMile.carrier}
-            </span>
-            <CopyNumber number={order.lastMile.number} />
+            Then
+            <Carrier carrier={lastMile.carrier} url={lastMile.url} />
+            <CopyNumber number={lastMile.number} />
           </p>
         )}
-        {/* The links first (the carrier's, the site's), then what you can do here, in grey. */}
+        {/* The links first (the label, the site's page), then what you can do here, in grey. */}
         <p className="links">
           {label && (
             <a href={label} {...outside}>
               Label
-              <Away />
-            </a>
-          )}
-          {order.trackingUrl && (
-            <a href={order.trackingUrl} title={order.trackingNumber} {...outside}>
-              Track
-              <Away />
-            </a>
-          )}
-          {order.lastMile?.url && order.lastMile.url !== order.trackingUrl && (
-            <a href={order.lastMile.url} title={order.lastMile.number} {...outside}>
-              Last mile
               <Away />
             </a>
           )}

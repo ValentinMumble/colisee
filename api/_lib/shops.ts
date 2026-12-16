@@ -6,7 +6,7 @@
 
 export {readAliexpress} from './shops/aliexpress.js';
 export {readAlltricksList, readAlltricksOrder} from './shops/alltricks.js';
-export {readAmazon} from './shops/amazon.js';
+export {readAmazon, readAmazonTracking} from './shops/amazon.js';
 export {readBanggood} from './shops/banggood.js';
 export {readCdiscount} from './shops/cdiscount.js';
 export {settledToday, stageOf} from './shops/common.js';

@@ -53,6 +53,18 @@ describe('Amazon', () => {
     expect(shipped).toMatchObject({site: 'amazon', id: '402-1234567-1234567', stage: 'shipped'});
     expect(shipped.title).toBeUndefined();
     expect(shipped.price).toBeUndefined();
+    const page = (order: string) =>
+      `https://www.amazon.fr/progress-tracker/package?_encoding=UTF8&orderId=${order}&packageIndex=0&shipmentId=AbCdEfG&vt=EMAIL`;
+    const [linked] = readMailOf('shipment-tracking@amazon.fr', {
+      subject: 'Expédié : « Example Cable USB-C... »',
+      html: `<p>N° de commande 402-1234567-1234567</p>
+        <a href="https://www.amazon.fr/gp/r.html?C=A&amp;U=${encodeURIComponent(page('402-9999999-9999999'))}">Another order</a>
+        <a href="https://www.amazon.fr/gp/r.html?C=A&amp;U=${encodeURIComponent(page('402-1234567-1234567'))}">Suivre votre colis</a>`,
+      date: recent,
+    });
+    expect(linked.trackingUrl).toBe(
+      'https://www.amazon.fr/progress-tracker/package?orderId=402-1234567-1234567&shipmentId=AbCdEfG&packageIndex=0',
+    );
     const stageOf = (subject: string) =>
       readMailOf('shipment-tracking@amazon.fr', {
         subject,

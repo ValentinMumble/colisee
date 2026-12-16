@@ -583,17 +583,26 @@
   text-decoration: none;
 }
 
-/* One line over a thin rule: the carrier (its initial on a disc of its colour) and its number (tap to copy). */
+/* One line over a thin rule: the carrier (a button in its colour to its page for the parcel; with no page, its name
+   beside its disc) and its number (tap to copy). */
 .order .parcel {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 12px;
+  gap: 8px 14px;
   margin: 14px var(--row-x) 0 var(--detail-x);
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   font-size: 13px;
   color: var(--muted);
+}
+
+.order .parcel .track-button {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
 }
 
 /* The number in the system's monospace (none to download), so its digits and letters line up as on the label. */
@@ -643,7 +652,7 @@
   stroke-width: 1.4;
 }
 
-/* Then plain words in a row: Track and the site's page, then following on 17TRACK or "Not sold" in grey. */
+/* Then plain words in a row: the label and the site's page, then following on 17TRACK or "Not sold" in grey. */
 .order .links {
   display: flex;
   flex-wrap: wrap;

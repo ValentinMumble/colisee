@@ -1,8 +1,82 @@
 // Amazon's reader.
 
 import {named, type Fact, type Stage, type Step} from '../orders.js';
-import {textOf} from '../parse.js';
+import {ONE_DAY, textOf} from '../parse.js';
 import {dayOf, decode, priceOf, purchase} from './common.js';
+
+/** Amazon's tracking page for one parcel, from a link to it: only what names the parcel is kept. */
+export const amazonTrackPage = (link: string): {orderId: string; url: string} | undefined => {
+  const url = URL.canParse(link) ? new URL(link) : undefined;
+  if (!url || !/(^|\.)amazon\.[a-z.]{2,6}$/.test(url.hostname)) return undefined;
+  if (!/\/progress-tracker\/package\/?$/.test(url.pathname)) return undefined;
+  const orderId = url.searchParams.get('orderId');
+  const shipmentId = url.searchParams.get('shipmentId');
+  if (!orderId || !shipmentId) return undefined;
+  const parcel = new URLSearchParams({orderId, shipmentId, packageIndex: url.searchParams.get('packageIndex') ?? '0'});
+
+  return {orderId, url: `https://${url.hostname}/progress-tracker/package?${parcel}`};
+};
+
+/** How far the tracking page's bar has come. */
+const MILESTONES: Record<string, Stage> = {
+  ORDERED: 'paid',
+  SHIPPED: 'shipped',
+  OUT_FOR_DELIVERY: 'shipped',
+  DELIVERED: 'delivered',
+};
+
+const WEEKDAYS = [
+  /dimanche|sunday/i,
+  /lundi|monday/i,
+  /mardi|tuesday/i,
+  /mercredi|wednesday/i,
+  /jeudi|thursday/i,
+  /vendredi|friday/i,
+  /samedi|saturday/i,
+];
+
+/** The day Amazon promises, as said on `today`: "Livraison prévue demain", "Arrive le jeudi", "Arriving 18 December". */
+const promisedDay = (promise: string, today: string): string | undefined => {
+  const noon = Date.parse(`${today}T12:00:00Z`);
+  const ahead = (days: number) => new Date(noon + days * ONE_DAY).toISOString().slice(0, 10);
+  if (/aujourd.hui|today/i.test(promise)) return ahead(0);
+  if (/après-demain/i.test(promise)) return ahead(2);
+  if (/demain|tomorrow/i.test(promise)) return ahead(1);
+  const weekday = WEEKDAYS.findIndex(name => name.test(promise));
+
+  return (
+    dayOf(promise, today) ?? (weekday < 0 ? undefined : ahead((weekday - new Date(noon).getUTCDay() + 7) % 7 || 7))
+  );
+};
+
+/**
+ * Amazon's tracking page for one parcel: who carries it ("Expédié avec Amazon"), its number, how far it is and the day
+ * it should come. The page says that day as "demain" or "jeudi", so it counts from the page's own clock.
+ */
+export const readAmazonTracking = (url: URL, html: string): Fact[] => {
+  const data = html.match(/<script[^>]*>(\{[^<]*"progressTracker":[^<]*\})<\/script>/)?.[1];
+  const page = amazonTrackPage(url.href);
+  if (!data || !page) return [];
+  const {trackingId, progressTracker, promise} = JSON.parse(data);
+  const stage = MILESTONES[progressTracker?.lastReachedMilestone];
+  const readAt = Number(html.match(/[&;]ts=(1\d{12})\b/)?.[1]);
+  const today = readAt ? new Date(readAt).toLocaleDateString('sv-SE', {timeZone: 'Europe/Paris'}) : undefined;
+  const day = today && 'shipped' === stage ? promisedDay(promise?.promiseMessage ?? '', today) : undefined;
+  const carrier = textOf(html.match(/<h3[^>]*>\s*(?:Expédié avec|Shipped with)\s+([^<]+)<\/h3>/i)?.[1]);
+
+  return [
+    {
+      site: 'amazon',
+      side: 'purchase',
+      id: page.orderId,
+      stage,
+      ...(carrier ? {carrier} : {}),
+      ...(trackingId ? {trackingNumber: trackingId} : {}),
+      ...(day ? {expected: {day}} : {}),
+      trackingUrl: page.url,
+    },
+  ];
+};
 
 /**
  * Amazon: a year of orders, ten a page, one card each. A card has a status line per parcel ("Delivered 5 December",

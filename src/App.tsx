@@ -151,8 +151,8 @@ const Setup = () => (
       </li>
       <li>
         Open your sales and purchases on Vinted, Leboncoin and eBay, your orders on Amazon and the other shops, and "Mes
-        annonces" on Leboncoin for the Ads tab. A parcel's "Track" link opens its carrier's page, which adds its scans
-        to the order.
+        annonces" on Leboncoin for the Ads tab. In an open order, "Track on" opens the carrier's page for the parcel,
+        which adds its scans to the order.
       </li>
       <li>
         The extension reads what those pages show and sends it to Colisée: to <code>npm run dev</code> when it runs,
