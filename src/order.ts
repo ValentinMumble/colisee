@@ -225,10 +225,13 @@ const BY_STATUS: Stage[] = ['paid', 'ongoing', 'shipped', 'pickup', 'delivered',
 /**
  * The list in the chosen order, within each section: newest first (by the day it was placed; with no day, last), by
  * price in euros, or by status (newest first within one status). Newest and status put parcels on their way soonest
- * expected first.
+ * expected first. Orders placed at the same time (one basket, several sellers) go by key: the server sends them in no
+ * fixed order.
  */
 export const sorted = (orders: Order[], sort: OrderSort): Order[] => {
-  const newest = [...orders].sort((one, other) => (other.createdAt ?? '').localeCompare(one.createdAt ?? ''));
+  const newest = [...orders].sort(
+    (one, other) => (other.createdAt ?? '').localeCompare(one.createdAt ?? '') || one.key.localeCompare(other.key),
+  );
   if ('newest' === sort) return soonestFirst(newest);
   if ('status' === sort) {
     const rank = (order: Order) => (order.stage ? BY_STATUS.indexOf(order.stage) : BY_STATUS.length);
@@ -237,7 +240,7 @@ export const sorted = (orders: Order[], sort: OrderSort): Order[] => {
   }
   const value = (order: Order) => eurosOf(order) ?? order.price ?? 0;
 
-  return [...orders].sort((one, other) => value(other) - value(one));
+  return newest.sort((one, other) => value(other) - value(one));
 };
 
 /** The id of an order's row on the page, to scroll to it. */

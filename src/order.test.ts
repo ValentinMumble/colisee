@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {expectedDayOf, expectedOf, labelOf, noteOf, sorted} from './order.ts';
+import {expectedDayOf, expectedOf, labelOf, noteOf, ORDER_SORTS, sorted} from './order.ts';
 
 const sale = (labelUrl: string, stage: Order['stage'] = 'paid'): Order => ({
   key: 'vinted:900',
@@ -96,5 +96,12 @@ describe('sorted', () => {
       'no day',
       'done',
     ]);
+  });
+
+  it('keeps orders placed at the same time in one order, however the server sends them', () => {
+    const basket = ['one', 'two', 'three'].map(key => made(key, 'paid', '2026-12-10T09:00:00Z'));
+    for (const {id} of ORDER_SORTS) {
+      expect(sorted([...basket].reverse(), id)).toEqual(sorted(basket, id));
+    }
   });
 });
