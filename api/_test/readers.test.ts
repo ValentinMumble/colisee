@@ -3,7 +3,7 @@
 import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {mergeFacts, type Site} from '../_lib/orders.js';
+import {applyFact, mergeFacts, type Site} from '../_lib/orders.js';
 import {readPage} from '../_lib/readers.js';
 import {stageOf} from '../_lib/shops.js';
 
@@ -272,6 +272,51 @@ describe('Fnac', () => {
       {at: '2026-12-01T09:00:00.000Z', label: 'Paid'},
       {at: '2026-12-02T07:00:00.000Z', label: 'Shipped'},
     ]);
+  });
+
+  it('reads when its parcels should come: one day, or from the first to the last', () => {
+    const parcel = (status: string, first: string | null, last = first) => ({
+      status,
+      theoreticalDeliveryDateMin: first,
+      theoreticalDeliveryDateMax: last,
+      theoreticalDeliveryDateExpired: false,
+      articles: [{label: 'Un livre'}],
+    });
+    const planOf = (...parcels: ReturnType<typeof parcel>[]) =>
+      readCapture({
+        site: 'fnac',
+        url: 'https://secure.fnac.com/customercareapi/fr-fr/accounts/0000/orders?page=1',
+        body: {items: [{reference: 'ABC125', orderDate: '2026-12-16T10:00:00Z', parcels}]},
+      })[0].expected;
+
+    expect(planOf(parcel('ORDERED', '2026-12-19T20:30:00Z'))).toEqual({day: '2026-12-19', estimate: true});
+    const plan = {day: '2026-12-22', until: '2026-12-31', estimate: true};
+    expect(planOf(parcel('TO_SEND', '2026-12-22T00:00:00Z', '2026-12-31T00:00:00Z'))).toEqual(plan);
+    expect(
+      planOf(
+        parcel('DELIVERED', '2026-12-18T00:00:00Z'),
+        parcel('SHIPPED', '2026-12-22T00:00:00Z'),
+        parcel('TO_SEND', '2026-12-31T00:00:00Z'),
+      ),
+    ).toEqual(plan);
+    expect(planOf(parcel('DELIVERED', '2026-12-18T00:00:00Z'))).toBeUndefined();
+    expect(planOf(parcel('ORDERED', null))).toBeUndefined();
+  });
+
+  it("gives an estimate, which never replaces the carrier's own plan", () => {
+    const order = applyFact(undefined, 'fnac:1', {site: 'fnac', id: '1', title: 'Made-up item'});
+    const estimated = applyFact(order, 'fnac:1', {
+      site: 'fnac',
+      id: '1',
+      expected: {day: '2026-12-19', estimate: true},
+    });
+    const moved = {day: '2026-12-21', estimate: true};
+
+    expect(applyFact(estimated, 'fnac:1', {site: 'fnac', id: '1', expected: moved}).expected).toEqual(moved);
+    const planned = {...estimated, expected: {day: '2026-12-18'}};
+    expect(applyFact(planned, 'fnac:1', {site: 'fnac', id: '1', expected: moved}).expected).toEqual({
+      day: '2026-12-18',
+    });
   });
 
   it("reads its summer times as Paris's too, two hours ahead of UTC", () => {

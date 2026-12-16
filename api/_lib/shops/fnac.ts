@@ -1,6 +1,6 @@
 // Fnac's reader.
 
-import {named, type Fact, type Stage, type Step} from '../orders.js';
+import {named, type Expected, type Fact, type Stage, type Step} from '../orders.js';
 import {cents, type Json} from '../parse.js';
 import {parisTime, purchase, stageOf} from './common.js';
 
@@ -39,10 +39,29 @@ const FNAC_CARRIERS: Record<string, string> = {
   LIVRAISON_RECOMMANDEE: 'Registered post',
 };
 
+/** When the parcels still to come should: from the first one's earliest day to the last one's latest. */
+const planOf = (parcels: Json[]): Expected | undefined => {
+  const coming = parcels.filter(
+    parcel =>
+      !['delivered', 'cancelled'].includes(fnacStage(parcel.status)) &&
+      !parcel.theoreticalDeliveryDateExpired &&
+      parcel.theoreticalDeliveryDateMin,
+  );
+  const days = coming
+    .flatMap(parcel => [parcel.theoreticalDeliveryDateMin, parcel.theoreticalDeliveryDateMax])
+    .filter(Boolean)
+    .map(at => String(at).slice(0, 10))
+    .sort();
+  const [first, last] = [days[0], days.at(-1)];
+
+  return first ? {day: first, ...(last === first ? {} : {until: last}), estimate: true} : undefined;
+};
+
 /**
  * Fnac: your orders as its "Mes commandes" page loads them (`/customercareapi/fr-fr/accounts/<you>/orders?page=1`, 25
  * a page): each with its parcels, their status and dates, and their articles with pictures. An order stands where its
- * least advanced parcel does (all of them cancelled or refunded: cancelled). Totals are in euros. Orders are keyed by
+ * least advanced parcel does (all of them cancelled or refunded: cancelled), and comes when Fnac says ("Livraison prévue
+ * entre le 22 et le 31 décembre"). Totals are in euros. Orders are keyed by
  * their reference, and carry the shorter number Fnac's mails name.
  */
 export const readFnac = (body: Json): Fact[] =>
@@ -96,6 +115,7 @@ export const readFnac = (body: Json): Fact[] =>
       updatedAt: deliveredAt ?? shippedAt,
       stage,
       carrier,
+      expected: planOf(parcels),
       timeline,
       url: 'https://secure.fnac.com/account/order',
     });

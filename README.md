@@ -140,8 +140,8 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, Orange Connex). Where the site and the carrier tell the same moment, the
-  carrier's scan, with its place, is the one shown. La Poste's planned day and time window show as the order's
-  "Expected" line. When Orange Connex (eBay) or 17TRACK names the carrier that takes the parcel for its last stretch,
+  carrier's scan, with its place, is the one shown. La Poste's planned day and time window, or Fnac's estimated
+  days, show as the order's "Expected" line. When Orange Connex (eBay) or 17TRACK names the carrier that takes the parcel for its last stretch,
   its new number shows under the first one, with Last mile ↗ (an international postal number goes to La Poste's page),
   and that carrier's scans join the same order.
 - On an order page at a shop Colisée has no site for, "Save this order" in the popup copies the page; it shows under

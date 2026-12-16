@@ -98,8 +98,11 @@ export const named = (
   };
 };
 
-/** A carrier's planned delivery: its day ("2026-12-12") and window ("10:00" to "14:00"), in Paris time. */
-export type Expected = {day: string; from?: string; to?: string};
+/**
+ * A planned delivery: its day ("2026-12-12") and window ("10:00" to "14:00"), in Paris time; `until`, the last day of a
+ * plan over several. A shop's own plan is an `estimate`: it never replaces the carrier's.
+ */
+export type Expected = {day: string; until?: string; from?: string; to?: string; estimate?: boolean};
 
 /** The carrier and number a parcel is handed to for its last stretch, with that number's Track page when known. */
 export type LastMile = {carrier: string; number: string; url?: string};
@@ -154,7 +157,7 @@ export type Order = {
   scansRead?: Partial<Record<ScanSource, string>>;
   /** The Track page of the carrier that has the parcel now, read by the extension: Track ↗ goes there. */
   trackPage?: string;
-  /** The day the carrier plans to deliver, with its time window when it gives one (La Poste's Track page). */
+  /** When the carrier plans to deliver (La Poste's Track page gives a time window), or the shop (Fnac). */
   expected?: Expected;
   /** The number the parcel takes for its last stretch, once its first carrier hands it on (eBay's Orange Connex). */
   lastMile?: LastMile;
@@ -283,6 +286,7 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
     const had = (order as Json | undefined)?.[field];
     const isVague = 'carrier' === field && KIND_OF_POST.test(String(value));
     if ((fact.fill || isVague) && undefined !== had && null !== had && '' !== had) continue;
+    if ('expected' === field && fact.expected?.estimate && order?.expected && !order.expected.estimate) continue;
     (next as Json)[field] = value;
   }
   if (fact.untitled && !next.title) next.title = fact.untitled;

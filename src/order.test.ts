@@ -38,6 +38,20 @@ describe('expectedOf', () => {
     expect(expectedOf(parcel('shipped', {day: '2026-12-12'}), '2026-12-12')).toBe('Expected Sat 12 Dec');
   });
 
+  it("names a shop's plan over several days, until its last", () => {
+    const plan = {day: '2026-12-22', until: '2026-12-31', estimate: true};
+    for (const on of ['2026-12-16', '2026-12-31']) {
+      expect(expectedOf(parcel('shipped', plan), on)).toMatch(/^Expected 22 Dec.* to 31 Dec/);
+    }
+    expect(expectedOf(parcel('shipped', plan), '2027-01-01')).toBeUndefined();
+  });
+
+  it('says it before a purchase is sent, not a sale', () => {
+    const plan = {day: '2026-12-19', estimate: true};
+    expect(expectedOf({...parcel('paid', plan), side: 'purchase'}, '2026-12-16')).toBe('Expected Sat 19 Dec');
+    expect(expectedOf({...parcel('paid', plan), side: 'sale'}, '2026-12-16')).toBeUndefined();
+  });
+
   it('says nothing once the day has passed or the parcel has come', () => {
     expect(expectedOf(parcel('shipped', {day: '2026-12-12'}), '2026-12-13')).toBeUndefined();
     expect(expectedOf(parcel('delivered', {day: '2026-12-12'}), '2026-12-11')).toBeUndefined();

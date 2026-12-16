@@ -87,12 +87,14 @@ export const stepsOf = (order: Order): readonly (Step & {scan?: boolean})[] => {
 const today = () => new Date().toLocaleDateString('sv-SE');
 
 /**
- * The carrier's planned delivery while the parcel is on its way and its day has not passed: "Expected Sat 12 Dec,
- * 10:00 to 14:00".
+ * The planned delivery while the parcel is on its way, or a purchase not sent yet, and its day has not passed: "Expected
+ * Sat 12 Dec, 10:00 to 14:00", "Expected 22 Dec to 31 Dec".
  */
 export const expectedOf = (order: Order, on = today()): string | undefined => {
   const plan = order.expected;
-  if (!plan || 'shipped' !== order.stage || plan.day < on) return undefined;
+  const isComing = 'shipped' === order.stage || ('paid' === order.stage && 'purchase' === order.side);
+  if (!plan || !isComing || (plan.until ?? plan.day) < on) return undefined;
+  if (plan.until) return `Expected ${day(`${plan.day}T12:00:00`)} to ${day(`${plan.until}T12:00:00`)}`;
   const window = plan.from && plan.to ? `, ${plan.from} to ${plan.to}` : '';
 
   return `Expected ${weekday(`${plan.day}T12:00:00`)}${window}`;
