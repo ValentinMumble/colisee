@@ -265,8 +265,43 @@ describe('Fnac', () => {
       person: 'Fnac',
       photo: 'https://example.com/a.jpg',
     });
-    // Its stage depends on today's date (a shop's old order counts as done), so its steps are checked instead.
-    expect(fact.timeline?.map(step => step.label)).toEqual(['Paid', 'Shipped']);
+    // Its stage depends on today's date (a shop's old order counts as done), so its steps are checked instead. Fnac's
+    // times are Paris's, in spite of their "Z": one hour ahead of UTC in winter.
+    expect(fact.createdAt).toBe('2026-12-01T09:00:00.000Z');
+    expect(fact.timeline).toEqual([
+      {at: '2026-12-01T09:00:00.000Z', label: 'Paid'},
+      {at: '2026-12-02T07:00:00.000Z', label: 'Shipped'},
+    ]);
+  });
+
+  it("reads its summer times as Paris's too, two hours ahead of UTC", () => {
+    const [fact] = readCapture({
+      site: 'fnac',
+      url: 'https://secure.fnac.com/customercareapi/fr-fr/accounts/0000/orders?page=1',
+      body: {
+        items: [
+          {
+            reference: 'ABC124',
+            orderDate: '2026-07-01T10:00:00Z',
+            parcels: [
+              {
+                status: 'DELIVERED',
+                effectiveShippingDate: '2026-07-02T08:00:00Z',
+                deliveryDate: '2026-07-04T15:00:00Z',
+                articles: [{label: 'Un livre'}],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(fact.timeline?.map(step => step.at)).toEqual([
+      '2026-07-01T08:00:00.000Z',
+      '2026-07-02T06:00:00.000Z',
+      '2026-07-04T13:00:00.000Z',
+    ]);
+    expect(fact.updatedAt).toBe('2026-07-04T13:00:00.000Z');
   });
 });
 
