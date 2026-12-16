@@ -204,7 +204,8 @@ to Colisée (from a Vinted tab, say) loads the lists again, and so does pulling 
 A band under the title fills in yellow as you pull, says when to let go, and stays until the lists are there.
 The look is a Swiss poster at night: black page, big bold Inter Tight (shipped with the app), heavy white rules, and a
 bar down each order in its stage's colour, with four dashes for where the parcel is. The icon is a "c" made of those
-rules and bars, drawn in `design/app-icon.svg`; `sh design/render-icons.sh` renders it everywhere it shows.
+rules and bars, drawn in `design/app-icon.svg`; `sh design/render-icons.sh` renders it everywhere it shows. The extension's popup
+and its notice on the pages wear the same look, with their own copy of the font (SIL Open Font License).
 
 - Vinted: the inbox lists the orders; opening one adds its side, price, carrier and timeline. For a parcel on its way, the
   extension loads its tracking (number, carrier link, scans) as the "informations de suivi" link would, once per

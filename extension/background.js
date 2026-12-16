@@ -7,9 +7,11 @@
 // Colisée did not answer, nothing otherwise.
 const LOCAL_URL = 'http://127.0.0.1:5195/api/capture';
 const LIVE_URL = 'https://colisee.vumble.dev/api/capture';
-const ACCENT = '#24387a';
-/** The badge's colour for new orders, and how long "+n" stays after the last one. */
-const FRESH = '#2f7d55';
+/** The badge's colours, from Colisée's: red when it did not answer, grey while paused, green for new orders. */
+const TROUBLE = '#e02424';
+const PAUSED = '#5c5c58';
+const FRESH = '#008f4e';
+/** How long "+n" stays after the last new order. */
 const FRESH_FOR = 8000;
 const LOG_SIZE = 40;
 
@@ -61,7 +63,7 @@ const labelOf = (kind, url) => {
 };
 
 const showBadge = async text => {
-  await chrome.action.setBadgeBackgroundColor({color: ACCENT});
+  await chrome.action.setBadgeBackgroundColor({color: '!' === text ? TROUBLE : PAUSED});
   await chrome.action.setBadgeText({text});
 };
 

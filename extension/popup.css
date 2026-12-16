@@ -1,207 +1,269 @@
-:root {
-  --page: #f5f3ee;
-  --surface: #ffffff;
-  --ink: #161b2c;
-  --muted: #6a6f80;
-  --line: rgba(22, 27, 44, 0.1);
-  --accent: #24387a;
-  --good: #2e7d4f;
-  --bad: #c0392b;
-  color-scheme: light dark;
+/* The popup, in Colisée's look (src/styles.css): a Swiss poster at night. Black page, white Inter Tight (the app's own
+   file, SIL Open Font License), heavy white rules, square corners, and the stage colours as bars down the left edge:
+   green saved, yellow kept for later, red not saved or not read, grey paused. Always dark. */
+@font-face {
+  font-family: 'Inter Tight';
+  font-weight: 100 900;
+  src: url('inter-tight.woff2') format('woff2');
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #0d1220;
-    --surface: #161d31;
-    --ink: #efe9dc;
-    --muted: #a4a2a0;
-    --line: rgba(239, 233, 220, 0.1);
-    --accent: #e2b45a;
-    --good: #5cc48a;
-    --bad: #ef6f61;
-  }
+:root {
+  --page: #0b0b0b;
+  --surface: #151515;
+  --ink: #f4f4f2;
+  --muted: #8c8c88;
+  --line: rgba(255, 255, 255, 0.16);
+  --saved: #00c46a;
+  --kept: #ffd400;
+  --bad: #ff2d2d;
+  --off: #3a3a38;
+  --to-open: #5c5c58;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   width: 360px;
   margin: 0;
-  padding: 12px 14px 14px;
+  padding: 12px 16px 16px;
   background: var(--page);
   color: var(--ink);
   font:
-    12px/1.4 -apple-system,
-    BlinkMacSystemFont,
-    system-ui,
+    13px/1.4 'Inter Tight',
+    'Helvetica Neue',
+    Helvetica,
+    Arial,
     sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
 }
 
 header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  margin: 0 -16px;
+  padding: 0 16px 10px;
+  border-bottom: 3px solid var(--ink);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.1;
 }
 
 h1 {
-  flex: 1;
-  margin: 0;
-  font-size: 16px;
-  color: var(--accent);
+  font-size: 28px;
+  letter-spacing: -0.03em;
 }
 
 h2 {
-  margin: 0 0 6px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--muted);
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  word-spacing: 0.06em;
 }
 
 h3 {
-  margin: 0 0 4px;
-  font-size: 12px;
+  margin-bottom: 4px;
+  font-size: 14px;
+  letter-spacing: -0.02em;
 }
 
 button {
-  border: 0;
-  border-radius: 999px;
-  padding: 4px 12px;
-  background: var(--line);
-  color: var(--ink);
+  height: 32px;
+  padding: 0 12px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--ink);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 0;
   cursor: pointer;
 }
 
-button.resume {
-  background: var(--accent);
+button:hover {
+  border-color: var(--muted);
+}
+
+button.resume,
+.key button {
   color: var(--page);
+  background: var(--ink);
+  border-color: var(--ink);
 }
 
 button.link {
+  height: auto;
   padding: 0;
-  background: none;
-  color: var(--accent);
-  font-weight: 500;
+  border: 0;
+}
+
+button.link:hover {
+  text-decoration: underline;
 }
 
 section {
-  margin-top: 12px;
+  margin-top: 22px;
 }
 
 .hint {
-  margin: 4px 0 8px;
+  margin: 4px 0 10px;
   color: var(--muted);
 }
 
 .row {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
 }
 
 .server {
-  margin: 8px 0 0;
+  margin: 12px 0 0;
   padding: 6px 10px;
-  border-radius: 10px;
   background: var(--surface);
+  border-left: 6px solid var(--kept);
 }
 
 .server.ok {
-  color: var(--good);
+  border-left-color: var(--saved);
 }
 
 .server.bad {
-  color: var(--bad);
+  border-left-color: var(--bad);
 }
 
 .key {
   display: flex;
-  gap: 6px;
-  margin: 8px 0 0;
+  gap: 8px;
+  margin: 10px 0 0;
 }
 
 .key input {
   flex: 1;
   min-width: 0;
+  height: 32px;
+  padding: 0 10px;
   font: inherit;
   color: var(--ink);
   background: var(--surface);
-  border: 0.5px solid var(--line);
-  border-radius: 8px;
-  padding: 5px 8px;
-}
-
-.key button {
-  font: inherit;
-  font-weight: 600;
-  color: var(--page);
-  background: var(--accent);
-  border: 0;
-  border-radius: 8px;
-  padding: 5px 10px;
-  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 0;
 }
 
 .key-saved {
-  margin: 6px 0 0;
-  font-size: 12px;
+  margin: 8px 0 0;
   color: var(--muted);
 }
 
+.key-saved .link {
+  margin-left: 4px;
+}
+
+/* The pages opened so far: a site per block under a thin rule, two side by side, and the shops last over the whole
+   width, in two columns of their own. */
 .checklist {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-auto-flow: dense;
+  gap: 0 16px;
+  margin-top: 8px;
+  border-top: 3px solid var(--ink);
 }
 
 .site {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--surface);
+  padding: 8px 0 10px;
+}
+
+.site:nth-child(n + 3) {
+  border-top: 1px solid var(--line);
+}
+
+.site.shops {
+  grid-column: 1 / -1;
+  columns: 2;
+  column-gap: 16px;
+}
+
+.site.shops h3 {
+  column-span: all;
 }
 
 .step {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
   color: var(--muted);
+  break-inside: avoid;
+}
+
+/* Opened: a green tick. To open: a grey dash, like a step not reached yet on an order. */
+.step .mark {
+  flex: none;
+  width: 11px;
+  color: var(--to-open);
+  font-weight: 800;
 }
 
 .step.done {
-  color: var(--good);
+  color: var(--ink);
+}
+
+.step.done .mark {
+  color: var(--saved);
 }
 
 .log {
-  margin: 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
   max-height: 260px;
   overflow-y: auto;
-  border-radius: 10px;
-  background: var(--surface);
+  border-top: 3px solid var(--ink);
 }
 
 .entry {
   display: grid;
   grid-template-columns: auto 1fr auto;
   column-gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 0.5px solid var(--line);
+  padding: 7px 0 7px 10px;
+  border-left: 6px solid var(--saved);
 }
 
-.entry .time {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.entry + .entry {
+  border-top: 1px solid var(--line);
 }
 
+.entry.unsaved,
+.entry.missed {
+  border-left-color: var(--bad);
+}
+
+.entry.held {
+  border-left-color: var(--kept);
+}
+
+.entry.paused {
+  border-left-color: var(--off);
+}
+
+.entry .what {
+  font-weight: 700;
+}
+
+.entry .time,
 .entry .state {
-  color: var(--good);
+  color: var(--muted);
 }
 
 .entry.unsaved .state,
 .entry.missed .state {
-  color: var(--bad);
-}
-
-.entry.paused .state {
-  color: var(--muted);
+  color: var(--ink);
 }
 
 .entry .path {
@@ -213,7 +275,7 @@ section {
 }
 
 .empty {
-  padding: 10px;
+  padding: 10px 0;
   color: var(--muted);
 }
 

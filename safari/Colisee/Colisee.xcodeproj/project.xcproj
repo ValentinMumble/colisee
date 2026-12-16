@@ -72,6 +72,7 @@
             { "path": "../../../extension/page-hook.js", "target-membership": [ "Colisee Extension/resources" ] },
             { "path": "../../../extension/relay.js", "target-membership": [ "Colisee Extension/resources" ] },
             { "path": "../../../extension/popup.css", "target-membership": [ "Colisee Extension/resources" ] },
+            { "path": "../../../extension/inter-tight.woff2", "target-membership": [ "Colisee Extension/resources" ] },
           ],
         },
         { "path": "SafariWebExtensionHandler.swift", "target-membership": [ "Colisee Extension/compile-sources" ] },

@@ -90,22 +90,19 @@
     let reading = false;
 
     const STYLE = `
-      .box { font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #161b2c;
-        background: rgba(255, 255, 255, 0.92); -webkit-backdrop-filter: blur(20px) saturate(180%);
-        backdrop-filter: blur(20px) saturate(180%); border-radius: 14px; padding: 9px 12px; max-width: 320px;
-        box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.16); cursor: pointer;
+      .box { font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #f4f4f2;
+        background: #0b0b0b; border-left: 4px solid #00c46a; padding: 9px 12px; max-width: 320px;
+        box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(0, 0, 0, 0.3); cursor: pointer;
         transition: opacity 300ms, transform 300ms; }
+      .box.held { border-left-color: #ffd400; }
+      .box.paused { border-left-color: #5c5c58; }
+      .box.unsaved, .box.missed { border-left-color: #ff2d2d; }
       .box.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
-      .title { font-weight: 700; color: #24387a; }
-      .state { font-weight: 500; color: #6a6f80; margin-left: 6px; }
-      .state.bad { color: #c0392b; }
-      .line { margin-top: 3px; }
-      .warn { margin-top: 3px; color: #c0392b; }
-      @media (prefers-color-scheme: dark) {
-        .box { color: #efe9dc; background: rgba(22, 29, 49, 0.92); }
-        .title { color: #e2b45a; }
-        .state { color: #a4a2a0; }
-      }`;
+      .title { font-weight: 800; letter-spacing: -0.01em; }
+      .state { font-weight: 500; letter-spacing: 0; color: #8c8c88; margin-left: 6px; }
+      .state.bad { color: #f4f4f2; }
+      .line { margin-top: 3px; color: #c9c9c5; }
+      .warn { margin-top: 3px; }`;
 
     const STATES = {
       saved: 'saved',
@@ -160,7 +157,7 @@
       }
       if (progressText) parts.push(line('line', progressText));
       box.replaceChildren(...parts);
-      box.classList.remove('hidden');
+      box.className = `box ${missed.size > 0 && 'saved' === state ? 'missed' : state}`;
       clearTimeout(hideTimer);
       // Stays up while reading by itself, so you know to keep the tab open.
       if (!reading) hideTimer = setTimeout(() => box.classList.add('hidden'), HIDE_AFTER_MS);

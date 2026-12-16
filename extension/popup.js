@@ -93,11 +93,13 @@ const render = async () => {
 
   document.getElementById('checklist').replaceChildren(
     ...SITES.map(site => {
-      const column = element('div', 'site');
+      const column = element('div', `site ${site.id}`);
       column.append(element('h3', '', site.name));
       for (const step of site.steps) {
         const done = Boolean(found[`${step.site ?? site.id}:${step.id}`]);
-        column.append(element('div', done ? 'step done' : 'step', `${done ? '✓' : '○'} ${step.label}`));
+        const line = element('div', done ? 'step done' : 'step');
+        line.append(element('span', 'mark', done ? '✓' : '–'), element('span', '', step.label));
+        column.append(line);
       }
 
       return column;
