@@ -1,6 +1,7 @@
 // What the shops' readers share: prices and days as the shops write them, a stage from a shop's own words, a
 // purchase fact, and how an order settles as the days pass.
 
+import {fromParis} from '../carriers.js';
 import {decodeEntities} from '../entities.js';
 import type {Fact, Order, Site, Stage} from '../orders.js';
 import {moneyOf, ONE_DAY} from '../parse.js';
@@ -48,6 +49,17 @@ export const slashDate = (text: string | undefined): string | undefined => {
   const match = text?.match(/(\d{2})\/(\d{2})\/(\d{4})/);
 
   return match ? `${match[3]}-${match[2]}-${match[1]}` : undefined;
+};
+
+/**
+ * A shop's Paris time as UTC, with no zone (Cdiscount, "2025-12-06T23:27:42.707") or with a "Z" that is not true (Fnac,
+ * "2026-12-16T09:59:26Z" for an order whose mail came at 09:00:04 UTC). A day alone stays as it is.
+ */
+export const parisTime = (at: string | null | undefined): string | undefined => {
+  const match = at?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z?$/);
+  const [year, month, day, hour, minute, second] = (match?.slice(1) ?? []).map(Number);
+
+  return match ? fromParis(year, month, day, hour, minute, second) : (at ?? undefined);
 };
 
 export const FRENCH_MONTHS = [

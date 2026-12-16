@@ -2,19 +2,19 @@
 
 import {named, type Fact, type Step} from '../orders.js';
 import {cents, type Json} from '../parse.js';
-import {purchase, shortDay, stageOf} from './common.js';
+import {parisTime, purchase, shortDay, stageOf} from './common.js';
 
 /** Cdiscount: a year of orders, as its history page's year filter loads them. */
 export const readCdiscount = (body: Json): Fact[] =>
   (body.SaleFolders ?? []).map((folder: Json) => {
-    const createdAt: string = folder.CreationDate;
+    const createdAt = parisTime(folder.CreationDate);
     const stage =
       'DLV' === folder.Status
         ? 'delivered'
         : 'SHI' === folder.Status
           ? 'shipped'
           : stageOf(folder.OrderStatusDisplay ?? '');
-    const timeline: Step[] = [{at: createdAt, label: 'Paid'}];
+    const timeline: Step[] = createdAt ? [{at: createdAt, label: 'Paid'}] : [];
     if (('shipped' === stage || 'delivered' === stage) && folder.ShippingDate) {
       const expected = folder.DeliveryDateBegin && folder.DeliveryDateEnd;
       timeline.push({

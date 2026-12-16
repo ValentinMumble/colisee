@@ -1,9 +1,8 @@
 // Fnac's reader.
 
-import {fromParis} from '../carriers.js';
 import {named, type Fact, type Stage, type Step} from '../orders.js';
 import {cents, type Json} from '../parse.js';
-import {purchase, stageOf} from './common.js';
+import {parisTime, purchase, stageOf} from './common.js';
 
 /** Fnac's statuses (an order's, a parcel's) as stages; one not listed is read from its words. */
 const FNAC_STAGES: Record<string, Stage> = {
@@ -41,17 +40,6 @@ const FNAC_CARRIERS: Record<string, string> = {
 };
 
 /**
- * A time of Fnac's as UTC. It writes Paris time with UTC's "Z" ("2026-12-16T09:59:26Z" for an order whose mail came at
- * 09:00:04 UTC), so the "Z" is not believed.
- */
-const fnacTime = (at: string | null | undefined): string | undefined => {
-  const match = at?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z?$/);
-  const [year, month, day, hour, minute, second] = (match?.slice(1) ?? []).map(Number);
-
-  return match ? fromParis(year, month, day, hour, minute, second) : (at ?? undefined);
-};
-
-/**
  * Fnac: your orders as its "Mes commandes" page loads them (`/customercareapi/fr-fr/accounts/<you>/orders?page=1`, 25
  * a page): each with its parcels, their status and dates, and their articles with pictures. An order stands where its
  * least advanced parcel does (all of them cancelled or refunded: cancelled). Totals are in euros. Orders are keyed by
@@ -69,13 +57,13 @@ export const readFnac = (body: Json): Fact[] =>
         : 0 === live.length
           ? 'cancelled'
           : live.reduce((least, next) => (REACH.indexOf(next) < REACH.indexOf(least) ? next : least));
-    const orderedAt = fnacTime(order.orderDate);
+    const orderedAt = parisTime(order.orderDate);
     const shippedAt = parcels
-      .map(parcel => fnacTime(parcel.effectiveShippingDate))
+      .map(parcel => parisTime(parcel.effectiveShippingDate))
       .filter(Boolean)
       .sort()[0];
     const deliveredAt = parcels
-      .map(parcel => fnacTime(parcel.deliveryDate))
+      .map(parcel => parisTime(parcel.deliveryDate))
       .filter(Boolean)
       .sort()
       .at(-1);

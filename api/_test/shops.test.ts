@@ -364,7 +364,7 @@ describe('Cdiscount', () => {
         },
         {
           OrderNumber: '2511200000CCCC',
-          CreationDate: '2025-11-20T09:00:00.1',
+          CreationDate: '2025-07-20T09:00:00.1',
           Status: 'CAN',
           OrderStatusDisplay: 'cancelled',
           ProductName: 'A bell',
@@ -373,6 +373,7 @@ describe('Cdiscount', () => {
       ],
     });
 
+    // Its times are Paris's, with no zone: one hour ahead of UTC in winter, two in summer.
     expect(facts[0]).toEqual({
       site: 'cdiscount',
       side: 'purchase',
@@ -381,11 +382,11 @@ describe('Cdiscount', () => {
       title: 'A desk lamp + 1 more',
       photo: 'https://example.com/lamp.jpg',
       price: 2598,
-      createdAt: '2025-12-04T10:15:00.5',
+      createdAt: '2025-12-04T09:15:00.000Z',
       updatedAt: '2025-12-07',
       stage: 'delivered',
       timeline: [
-        {at: '2025-12-04T10:15:00.5', label: 'Paid'},
+        {at: '2025-12-04T09:15:00.000Z', label: 'Paid'},
         {at: '2025-12-05', label: 'Shipped'},
         {at: '2025-12-07', label: 'Delivered'},
       ],
@@ -396,11 +397,15 @@ describe('Cdiscount', () => {
       price: 1200,
       stage: 'shipped',
       timeline: [
-        {at: '2025-12-08T20:00:00.25', label: 'Paid'},
+        {at: '2025-12-08T19:00:00.000Z', label: 'Paid'},
         {at: '2025-12-09', label: 'Shipped', detail: 'Expected 11 Dec to 12 Dec'},
       ],
     });
-    expect(facts[2]).toMatchObject({stage: 'cancelled', price: 450, timeline: [{label: 'Paid'}]});
+    expect(facts[2]).toMatchObject({
+      stage: 'cancelled',
+      price: 450,
+      timeline: [{at: '2025-07-20T07:00:00.000Z', label: 'Paid'}],
+    });
   });
 });
 
