@@ -1,6 +1,6 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {isNotice, readMailPickup} from './_lib/mail.js';
-import {SITES, type Site} from './_lib/orders.js';
+import {isNotice, readMailPickup, readMailToSend} from './_lib/mail.js';
+import {SITES, type Fact, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
 import {
@@ -9,6 +9,7 @@ import {
   openOrderIds,
   orderOfParcel,
   readStatus,
+  saleToDo,
   saveAds,
   saveFacts,
   saveScans,
@@ -82,6 +83,27 @@ export async function POST(request: Request) {
   return allowExtension(request, answer);
 }
 
+/**
+ * What the mail of a sale leaves you to do, for a reminder. Leboncoin's name no order: one Colisée does not know yet
+ * makes a reminder all the same while there is time for it, kept by its mail; `settles` is what the reminders to confirm
+ * that item are kept under, done with once its drop-off code is there.
+ */
+const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: Fact | undefined) => {
+  const toSend = told && readMailToSend(mail, body);
+  if (!toSend) return undefined;
+  const {step, until, hour} = toSend;
+  const now = new Date().toLocaleString('sv-SE', {timeZone: 'Europe/Paris'});
+  const isLate = Boolean(until) && `${until} ${hour}` < now;
+  if (isLate && (!tied || 'confirm' === step)) return undefined;
+  const sale = tied ? await saleToDo(`${tied.site}:${tied.id}`, step) : undefined;
+  if (tied && !sale) return undefined;
+  const {title, person, url} = {...told, ...sale};
+  const confirms = `${told.site}:confirm:${told.title}:`;
+  const key = 'confirm' === step ? `${confirms}${mail.pathname.slice(1)}` : told.id ? sale?.key : `${mail}`;
+
+  return {...toSend, key, title, person, url, ...(toSend.keep ? {settles: confirms} : {})};
+};
+
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
@@ -143,9 +165,12 @@ const read = (request: Request) =>
             place: parcel.point?.name ?? parcelOrder?.point?.name,
             address: parcel.point?.address ?? parcelOrder?.point?.address,
           };
-      // Waiting: it speaks of an order Colisée does not have yet, or of a parcel you have to collect, so the watcher
-      // leaves it in your inbox and sends it again later.
-      const waiting = tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect);
+      // What you sold, while you have not confirmed or sent it: it makes a reminder of that too.
+      const send = await toSendOf(new URL(url), parsed, facts[0], tied[0]);
+      // Waiting: it speaks of an order Colisée does not have yet, or of something you have to collect, confirm or send, so the
+      // watcher leaves it in your inbox and sends it again later.
+      const waiting =
+        tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect ?? send);
 
       return json({
         read: tied.length + scanned.orders,
@@ -153,6 +178,7 @@ const read = (request: Request) =>
         added: saved.added,
         waiting,
         collect,
+        send,
         // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
         stage: facts[0]?.stage ?? scans[0]?.stage,
       });

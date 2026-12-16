@@ -1,7 +1,7 @@
 // The mail readers against small made-up mails, shaped like the shops' own (no real orders, names or numbers), sent
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
-import {isNotice, readMailPickup} from '../_lib/mail.js';
+import {isNotice, readMailPickup, readMailToSend} from '../_lib/mail.js';
 import {readMailOf, readMailPage} from './mails.js';
 
 describe('Shopify', () => {
@@ -256,6 +256,63 @@ describe('Tracking mails', () => {
     ]);
   });
 
+  it('tell the last day to send a Vinted sale, as its label does: working days, to the same time', () => {
+    const toSend = (date: string, text = 'Expédie cette commande au cours des 5 prochains jours.') =>
+      readMailToSend(new URL('mail://vinted.fr/1'), {subject: "Ton article s'est vendu !", date, text, html: null});
+
+    expect(toSend('2026-03-04T10:34:48+01:00')).toEqual({step: 'send', until: '2026-03-11', hour: '10:34'});
+    expect(toSend('2026-03-06T19:02:00+01:00')).toEqual({step: 'send', until: '2026-03-13', hour: '19:02'});
+    // A weekend's sale counts from the Monday at 10:00.
+    expect(toSend('2026-03-07T11:22:00+01:00')).toEqual({step: 'send', until: '2026-03-16', hour: '10:00'});
+    expect(toSend('2026-03-08T22:15:00+01:00')).toEqual({step: 'send', until: '2026-03-16', hour: '10:00'});
+    // Still Sunday in UTC, already Monday in Paris.
+    expect(toSend('2026-03-08T23:30:00Z')).toEqual({step: 'send', until: '2026-03-16', hour: '00:30'});
+    expect(toSend('2026-03-04T10:34:48+01:00', 'Autre chose')).toEqual({step: 'send'});
+    expect(
+      readMailToSend(new URL('mail://vinted.fr/1'), {subject: 'Ton reçu pour la commande', text: '', html: null}),
+    ).toBeUndefined();
+  });
+
+  it("read Leboncoin's two mails of a sale: to confirm within 48 hours, then to drop off within 3 days", () => {
+    const at = '2026-03-02T09:00:00.000Z';
+    const url = 'https://www.leboncoin.fr/messages';
+    const ask = (subject: string, html: string, date?: string) =>
+      readMailToSend(new URL('mail://leboncoin.fr/1'), {subject, html, ...(date ? {date} : {date: at})});
+
+    const soldSubject = "Brass bell s'est vendu, confirmez sa disponibilité !";
+    const sold = `<p>example_buyer vous a acheté :</p><p>Brass bell</p><p>40 €</p>
+      <p>À présent, vous avez 48 heures pour confirmer la disponibilité de sa<br>commande.</p>`;
+    expect(readMailOf('noreply@leboncoin.fr', {subject: soldSubject, html: sold})).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'sale',
+        title: 'Brass bell',
+        url,
+        person: 'example_buyer',
+        timeline: [{at, label: 'Paid'}],
+      },
+    ]);
+    expect(ask(soldSubject, sold)).toEqual({step: 'confirm', until: '2026-03-04', hour: '10:00'});
+
+    const codeSubject = 'Votre QR code de dépôt pour la commande Brass bell est disponible';
+    const code = '<p>Vous avez 3 jours pour déposer votre colis en Locker ou en Point Relais®.</p>';
+    expect(readMailOf('noreply@leboncoin.fr', {subject: codeSubject, html: code})).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'sale',
+        title: 'Brass bell',
+        url,
+        stage: 'paid',
+        timeline: [{at, label: 'Shipping label ready', detail: 'Send by 5 Mar'}],
+      },
+    ]);
+    expect(ask(codeSubject, code)).toEqual({step: 'send', until: '2026-03-05', hour: '10:00', keep: true});
+    // The clocks go forward in between: 3 times 24 hours, an hour later on the clock.
+    expect(ask(codeSubject, code, '2026-03-27T20:00:00+01:00')).toMatchObject({until: '2026-03-30', hour: '21:00'});
+    expect(ask(codeSubject, '<p>Autre chose</p>')).toEqual({step: 'send', keep: true});
+    expect(ask('Votre colis pour la commande Brass bell a bien été envoyé', code)).toBeUndefined();
+  });
+
   it("read Vinted's mail that a sale is over, by its transaction number", () => {
     const html = `<p>La vente de Brass bell a été réalisée avec succès.</p><p>N° de Transaction : #1234567890</p>
       <p>Montant de la commande :</p><p>12,00 €</p>`;
@@ -306,8 +363,6 @@ describe('Tracking mails', () => {
     expect(notice('relay.vinted.com', 'Suite à votre livraison shop2shop')).toBe(true);
 
     for (const [sender, subject] of [
-      ['leboncoin.fr', "Brass bell s'est vendu, confirmez sa disponibilité !"],
-      ['leboncoin.fr', 'Votre QR code de dépôt pour la commande Brass bell est disponible'],
       ['leboncoin.fr', "gardez l'accès à votre porte-monnaie !"],
       ['vinted.fr', "Bordereau d'envoi Vinted - à utiliser avant le 9/12/2026 17 h 30 pour Brass bell"],
       ['vinted.fr', 'Brass bell - Confirmation requise'],

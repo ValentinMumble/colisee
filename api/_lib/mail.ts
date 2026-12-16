@@ -4,7 +4,7 @@
 import type {Scans} from './carriers.js';
 import {isObject} from './parse.js';
 import type {Fact} from './orders.js';
-import type {Mail, MailReader, Pickup} from './mail/common.js';
+import type {Mail, MailReader, Pickup, ToSend} from './mail/common.js';
 import {LAYOUTS} from './mail/layouts.js';
 import {SHOPIFY} from './mail/shopify.js';
 import {SITES_BIKES} from './mail/sites-bikes.js';
@@ -64,6 +64,13 @@ export const readMailPickup = (url: URL, body: unknown): Pickup | undefined => {
   const found = readerOf(url, body);
 
   return found?.reader.pickup?.(found.mail);
+};
+
+/** What a mail says of something you sold and have to send. */
+export const readMailToSend = (url: URL, body: unknown): ToSend | undefined => {
+  const found = readerOf(url, body);
+
+  return found?.reader.toSend?.(found.mail);
 };
 
 /** Whether a mail tells no step and asks nothing of you, so there is nothing left to do with it. */

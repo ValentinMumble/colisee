@@ -4,6 +4,7 @@ import type {Ad, AdsPage} from './ads.js';
 import {sameNumber, trackPageOf, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
 import {
+  CODE_READY,
   conversationKeys,
   layFacts,
   listOrders,
@@ -586,6 +587,16 @@ export async function orderOfParcel(trackingNumber: string): Promise<{order?: Or
     Boolean(await redis().hexists(MARKED_DONE, order.key));
 
   return {order, over};
+}
+
+/** The sale with that key, while you have not confirmed or sent it: nor is it over or marked done by you. */
+export async function saleToDo(key: string, step: 'confirm' | 'send'): Promise<Order | undefined> {
+  const order = (await allOrders())[key];
+  if (!order || !['ongoing', 'paid'].includes(order.stage ?? 'ongoing')) return undefined;
+  const isConfirmed = order.labelUrl || order.timeline.some(({label}) => CODE_READY === label);
+  if ('confirm' === step && isConfirmed) return undefined;
+
+  return (await redis().hexists(MARKED_DONE, key)) ? undefined : order;
 }
 
 const isOfParcel = (order: Order, number: string): boolean =>

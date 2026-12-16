@@ -41,10 +41,18 @@ export type MailReader = {
    * have the parcel, or makes a reminder of it (on the Mac) and then lets it go.
    */
   pickup?: (mail: Mail) => Pickup | undefined;
+  /** That you sold something and have to confirm or send it: the same, until it is on its way. */
+  toSend?: (mail: Mail) => ToSend | undefined;
 };
 
 /** The code to collect a parcel with (none when the mail only draws it, to be scanned), and the last day to. */
 export type Pickup = {code?: string; until?: string};
+
+/**
+ * What to do with what you sold, the last day for it ("2026-12-23") and until about when that day, in Paris, when the
+ * mail lets it be told. `keep`: the mail holds something you need to send it (a QR code), so it stays until you did.
+ */
+export type ToSend = {step: 'confirm' | 'send'; until?: string; hour?: string; keep?: boolean};
 
 /** The sender's domain, as the mail's address gives it ("t.shopifyemail.com"). */
 export const senderOf = (url: URL): string => url.hostname;

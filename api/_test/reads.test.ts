@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {Fact, Order} from '../_lib/orders.js';
 
 /** A stand-in for the shared Redis that counts the reads of all the orders, the one read that is heavy. */
@@ -204,19 +204,25 @@ describe('Marking an order done', () => {
 });
 
 describe('A mail that leaves you something to do', () => {
-  const send = async (subject: string, text: string, sender = 'mondialrelay.fr') => {
+  const send = async (subject: string, text: string, sender = 'mondialrelay.fr', html: string | null = null) => {
     const response = await capture(
       new Request('http://localhost/api/capture', {
         method: 'POST',
         body: JSON.stringify({
           site: 'mail',
           url: `mail://${sender}/1`,
-          body: {source: 'tracking', from: '', name: '', subject, date: '2026-03-04T10:00:00+01:00', html: null, text},
+          body: {source: 'tracking', from: '', name: '', subject, date: '2026-03-04T10:00:00+01:00', html, text},
         }),
       }),
     );
 
-    return (await response.json()) as {read: number; waiting?: boolean; notice?: boolean; collect?: object};
+    return (await response.json()) as {
+      read: number;
+      waiting?: boolean;
+      notice?: boolean;
+      collect?: object;
+      send?: object;
+    };
   };
   const ready = () =>
     send(
@@ -271,6 +277,96 @@ describe('A mail that leaves you something to do', () => {
     expect((await allOrders())[parcel.key]?.stage).toBe('delivered');
     expect((await allOrders())[parcel.key]?.timeline).toHaveLength(1);
     expect(await confirm('Something else')).toMatchObject({read: 0, waiting: true});
+  });
+
+  it('of a Vinted sale stays in the inbox until you sent it, its sale written once', async () => {
+    const conversation = '00000000-1111-7222-8333-444444444444';
+    const link = Buffer.from(`https://www.vinted.fr/inbox/${conversation}?source=email|a|b`).toString('base64url');
+    const html = `<p>example_buyer a acheté</p><p>Brass bell</p><p>9,00 €</p>
+      <p>Expédie cette commande au cours des 5 prochains jours.</p><a href="https://links.vinted.com/t/${link}">Voir</a>`;
+    const sold = () => send("Ton article s'est vendu !", '', 'vinted.fr', html);
+    const key = `vinted:${conversation}`;
+    const reminder = {key, title: 'Brass bell', person: 'example_buyer', until: '2026-03-11', hour: '10:00'};
+
+    expect(await sold()).toMatchObject({read: 1, waiting: true, send: reminder});
+    const version = await listVersion();
+    expect(await sold()).toMatchObject({read: 1, waiting: true, send: reminder});
+    expect(await listVersion()).toBe(version);
+
+    await saveFacts([{site: 'vinted', side: 'sale', id: conversation, stage: 'shipped', timeline: []}]);
+    const sent = await sold();
+    expect(sent).toMatchObject({read: 1, waiting: false});
+    expect(sent.send).toBeUndefined();
+    expect((await allOrders())[key]?.stage).toBe('shipped');
+  });
+
+  describe('of a Leboncoin sale', () => {
+    const title = 'Brass bell';
+    const sale: Order = {...lamp, key: 'leboncoin:1', site: 'leboncoin', title, stage: 'ongoing', timeline: []};
+    const of = '2026-03-04T09:00:00.000Z';
+    const sold = () =>
+      send(`${title} s'est vendu, confirmez sa disponibilité !`, 'Vous avez 48 heures pour confirmer', 'leboncoin.fr');
+    const code = () =>
+      send(
+        `Votre QR code de dépôt pour la commande ${title} est disponible`,
+        'Vous avez 3 jours pour déposer',
+        'leboncoin.fr',
+      );
+    const confirm = {step: 'confirm', key: `leboncoin:confirm:${title}:1`, title, until: '2026-03-06', hour: '10:00'};
+    const post = {step: 'send', key: 'mail://leboncoin.fr/1', title, until: '2026-03-07', hour: '10:00', keep: true};
+
+    beforeEach(() => {
+      vi.useFakeTimers({toFake: ['Date'], now: new Date('2026-03-04T12:00:00Z')});
+      hashes[ORDERS] = {[sale.key]: {...sale, createdAt: of}};
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is to confirm, then to send once its code is there, then done with', async () => {
+      expect(await sold()).toMatchObject({read: 1, waiting: true, send: confirm});
+      expect((await allOrders())[sale.key]?.stage).toBe('ongoing');
+
+      expect(await code()).toMatchObject({
+        read: 1,
+        waiting: true,
+        send: {...post, settles: `leboncoin:confirm:${title}:`},
+      });
+      expect((await allOrders())[sale.key]).toMatchObject({stage: 'paid', timeline: [{}, {detail: 'Send by 7 Mar'}]});
+      const version = await listVersion();
+      expect(await code()).toMatchObject({waiting: true, send: post});
+      expect(await listVersion()).toBe(version);
+
+      // Confirmed: nothing left to do with the first mail.
+      const late = await sold();
+      expect(late).toMatchObject({read: 1, waiting: false});
+      expect(late.send).toBeUndefined();
+
+      await saveFacts([{site: 'leboncoin', side: 'sale', id: '1', stage: 'shipped', timeline: []}]);
+      const sent = await code();
+      expect(sent).toMatchObject({read: 1, waiting: false});
+      expect(sent.send).toBeUndefined();
+    });
+
+    it('is to confirm or send before Colisée knows it too, while there is time', async () => {
+      hashes[ORDERS] = {};
+      expect(await sold()).toMatchObject({read: 0, waiting: true, send: confirm});
+      expect(await code()).toMatchObject({read: 0, waiting: true, send: post});
+
+      vi.setSystemTime(new Date('2026-03-08T12:00:00Z'));
+      for (const answer of [await sold(), await code()]) {
+        expect(answer).toMatchObject({read: 0, waiting: true});
+        expect(answer.send).toBeUndefined();
+      }
+    });
+
+    it('is no longer to confirm after its 48 hours', async () => {
+      vi.setSystemTime(new Date('2026-03-06T12:00:00Z'));
+      const answer = await sold();
+
+      expect(answer).toMatchObject({read: 1, waiting: false});
+      expect(answer.send).toBeUndefined();
+    });
   });
 
   it('is told from one without a code, and from news about no parcel, which may go at once', async () => {

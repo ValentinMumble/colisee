@@ -1,14 +1,15 @@
 // Vinted's, Leboncoin's and the carriers' mails: a carrier's (often forwarded by Vinted) gives a parcel's step, which
 // joins the order with that parcel number; Leboncoin's tell a step of the order of an ad, by the ad or its title;
 // Vinted's land on their order by the conversation they link to or the transaction number. Those that tell no step and
-// ask nothing of you are notices; those you still have to act on (a label to print, a drop-off code, a sale or a
-// delivery to confirm) are left unread.
+// ask nothing of you are notices; those you still have to act on (a label to print) are left unread. A parcel to collect
+// and a sale to confirm or send become reminders on the Mac.
 
 import type {Scans} from '../carriers.js';
-import type {Fact, PickupPoint, Side, Stage} from '../orders.js';
+import {CODE_READY, type Fact, type PickupPoint, type Side, type Stage} from '../orders.js';
 import {moneyOf} from '../parse.js';
 import {dayOf, purchase, shortDay} from '../shops/common.js';
-import {linksOf, linesOf, picturesOf, trackingOf, type Mail, type MailReader, type Pickup} from './common.js';
+import {linksOf, linesOf, picturesOf, trackingOf} from './common.js';
+import type {Mail, MailReader, Pickup, ToSend} from './common.js';
 
 /** When the mail was sent, as UTC. */
 const sentAt = (mail: Mail): string | undefined => (mail.date ? new Date(mail.date).toISOString() : undefined);
@@ -167,12 +168,66 @@ const LEBONCOIN_STEPS: {subject: RegExp; side: Side; stage: Stage; label: string
   },
 ];
 
+/** "Brass bell s'est vendu, confirmez sa disponibilité !" and, once you did, "Votre QR code de dépôt ...". */
+const LEBONCOIN_SOLD = /^(.+) s.est vendu, confirmez sa disponibilité/i;
+const LEBONCOIN_CODE = /^votre qr code de dépôt pour la commande (.+) est disponible$/i;
+
+/** A moment on Paris's clock: "2026-12-06" and "22:05". */
+const parisClock = (at: number): {until: string; hour: string} => {
+  const [until, time] = new Date(at).toLocaleString('sv-SE', {timeZone: 'Europe/Paris'}).split(' ');
+
+  return {until, hour: time.slice(0, 5)};
+};
+
+/** A sale to confirm ("vous avez 48 heures pour confirmer"), then to drop off ("vous avez 3 jours pour déposer"). */
+const leboncoinToSend = (mail: Mail): ToSend | undefined => {
+  const subject = mail.subject.trim();
+  const isSold = LEBONCOIN_SOLD.test(subject);
+  if (!isSold && !LEBONCOIN_CODE.test(subject)) return undefined;
+  const [, count, unit] =
+    linesOf(mail)
+      .join(' ')
+      .match(isSold ? /vous avez (\d+) (heures?) pour confirmer/i : /vous avez (\d+) (jours?) pour déposer/i) ?? [];
+  const sent = sentAt(mail);
+  const hours = Number(count ?? 0) * (unit?.startsWith('h') ? 1 : 24);
+
+  return {
+    step: isSold ? 'confirm' : 'send',
+    ...(sent && 0 < hours ? parisClock(Date.parse(sent) + hours * 3_600_000) : {}),
+    ...(isSold ? {} : {keep: true}),
+  };
+};
+
+/**
+ * The two mails of a sale before its parcel goes: the buyer, then that its drop-off code is there. Several ads sold as one
+ * show only the first one's price, so it is left to Leboncoin's page.
+ */
+const readLeboncoinSale = (mail: Mail): Fact[] => {
+  const subject = mail.subject.trim();
+  const title = (subject.match(LEBONCOIN_SOLD) ?? subject.match(LEBONCOIN_CODE))?.[1];
+  const sent = sentAt(mail);
+  if (!title || !sent) return [];
+  const sale: Fact = {site: 'leboncoin', side: 'sale', title, url: 'https://www.leboncoin.fr/messages'};
+  if (LEBONCOIN_CODE.test(subject)) {
+    const until = leboncoinToSend(mail)?.until;
+    const detail = until && `Send by ${shortDay(until)}`;
+
+    return [{...sale, stage: 'paid', timeline: [{at: sent, label: CODE_READY, ...(detail ? {detail} : {})}]}];
+  }
+  const person = linesOf(mail)
+    .map(line => line.match(/^(.+) vous a acheté\s*:?$/i)?.[1])
+    .find(Boolean);
+
+  return [{...sale, ...(person ? {person} : {}), timeline: [{at: sent, label: 'Paid'}]}];
+};
+
 /**
  * Leboncoin's mails: an order's summary, or a step of its parcel (the seller sent yours, the carrier has the one you
  * sent, your buyer got it). They name no order number: the ad they link to, else the title, ties them when saved.
  */
 const readLeboncoin = (mail: Mail, url: URL): Fact[] => {
   if (/^r[ée]capitulatif de votre commande/i.test(mail.subject)) return readLeboncoinSummary(mail, url);
+  if (leboncoinToSend(mail)) return readLeboncoinSale(mail);
   const step = LEBONCOIN_STEPS.find(one => one.subject.test(mail.subject));
   const title = step && mail.subject.match(step.subject)?.[1];
   const sent = sentAt(mail);
@@ -231,6 +286,35 @@ const vintedLinksOf = (mail: Mail): string[] =>
 
     return wrapped ? Buffer.from(wrapped, 'base64url').toString('utf8').split('|')[0] : link;
   });
+
+const SOLD = /^ton article s.est vendu/i;
+
+/**
+ * The last day to send what you sold. "Au cours des 5 prochains jours" counts working days from the sale to the same
+ * time of day, or from the Monday at 10:00 for a weekend's sale, as Vinted's labels say ("à utiliser avant le").
+ */
+const vintedToSend = (mail: Mail): ToSend | undefined => {
+  if (!SOLD.test(mail.subject)) return undefined;
+  const days = Number(
+    linesOf(mail)
+      .join(' ')
+      .match(/au cours des (\d{1,2}) prochains jours/i)?.[1] ?? 0,
+  );
+  const sent = sentAt(mail);
+  if (0 === days || !sent) return {step: 'send'};
+  const sold = parisClock(Date.parse(sent));
+  const day = new Date(`${sold.until}T12:00:00Z`);
+  const isWeekend = () => [0, 6].includes(day.getUTCDay());
+  const goOn = () => {
+    do day.setUTCDate(day.getUTCDate() + 1);
+    while (isWeekend());
+  };
+  const hour = isWeekend() ? '10:00' : sold.hour;
+  if (isWeekend()) goOn();
+  for (let left = days; 0 < left; left--) goOn();
+
+  return {step: 'send', until: day.toISOString().slice(0, 10), hour};
+};
 
 /** "Ton article s'est vendu !": the buyer, the item, its price, and (in its link) the conversation, the order's id. */
 const readVintedSold = (mail: Mail): Fact[] => {
@@ -309,7 +393,7 @@ const readVintedToConfirm = (mail: Mail): Fact[] => {
 };
 
 const readVinted = (mail: Mail): Fact[] => {
-  if (/^ton article s.est vendu/i.test(mail.subject)) return readVintedSold(mail);
+  if (SOLD.test(mail.subject)) return readVintedSold(mail);
   if (/^la transaction est finalisée/i.test(mail.subject)) return readVintedFinished(mail);
   if (TO_CONFIRM.test(mail.subject.trim())) return readVintedToConfirm(mail);
 
@@ -363,12 +447,19 @@ export const TRACKING: MailReader[] = [
     notice: mail => /votre colis n.attend que vous/i.test(mail.subject),
     pickup: pickupAtMondialRelay,
   },
-  {name: 'Leboncoin', from: /(^|\.)leboncoin\.fr$/, read: readLeboncoin, notice: oneOf(LEBONCOIN_NOTICES)},
+  {
+    name: 'Leboncoin',
+    from: /(^|\.)leboncoin\.fr$/,
+    read: readLeboncoin,
+    notice: oneOf(LEBONCOIN_NOTICES),
+    toSend: leboncoinToSend,
+  },
   {
     name: 'Vinted',
     from: /(^|\.)vinted\.(fr|com)$/,
     read: readVinted,
     scans: readVintedDropOff,
     notice: oneOf(VINTED_NOTICES),
+    toSend: vintedToSend,
   },
 ];

@@ -234,6 +234,9 @@ export const conversationKeys = (match: {itemId?: string; personId?: string; tit
     : []),
 ];
 
+/** The step of a sale whose shipping label or drop-off code is there: you confirmed it, it waits to be sent. */
+export const CODE_READY = 'Shipping label ready';
+
 /** Fields that only tie facts together, or merge their own way. */
 const LINKS = ['key', 'id', 'orderId', 'shipmentId', 'timeline', 'stage', 'conversation', 'untitled', 'fill'];
 
