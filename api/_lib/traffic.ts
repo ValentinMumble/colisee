@@ -22,7 +22,9 @@ export function countTraffic(app: string, url: string, token: string): void {
   if (world[COUNTING] || 'test' === process.env.NODE_ENV) return;
   world[COUNTING] = true;
   const send = globalThis.fetch;
-  const place = 'production' === process.env.VERCEL_ENV ? 'live' : 'dev';
+  // Vite says "development"; a .env.local copied from Vercel can say "production" on the Mac too.
+  const isLive = 'production' === process.env.VERCEL_ENV && 'development' !== process.env.NODE_ENV;
+  const place = isLive ? 'live' : 'dev';
   let unsaved = 0;
   let saving: Promise<void> | null = null;
 
