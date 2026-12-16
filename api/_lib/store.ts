@@ -22,6 +22,7 @@ import {
 } from './orders.js';
 import {withShopPhoto} from './photos.js';
 import {settledToday} from './shops.js';
+import {countTraffic} from './traffic.js';
 import {withEuros} from './rates.js';
 import type {Wallet, WalletRead} from './wallets.js';
 
@@ -114,6 +115,7 @@ export function redis() {
   const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new HttpError(503, 'The order store is not connected yet');
+  countTraffic('colisee', url, token);
   client ??= new Redis({url, token});
 
   return client;
