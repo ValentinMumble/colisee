@@ -210,10 +210,63 @@ const fnacOrders = (mail: Mail): Fact[] => {
   }
   const top = lineAfter(lines, /^n[°º] de commande\s*:?$/i);
   if (1 === blocks.length && !blocks[0].number && /^[A-Z0-9]{10,16}$/.test(top ?? '')) blocks[0].number = top;
-  const sum = blocks.reduce((all, block) => all + costOf(block), 0);
-  if (unsure || 0 === blocks.length || sum !== total) return [];
-  if (blocks.some(block => !block.number || 0 === block.items.length)) return [];
   const photos = picturesOf(mail).filter(picture => /fnac-static\.com\/multimedia\/(?:PE\/)?Images\//.test(picture));
+
+  return unsure ? [] : fnacFacts(mail, blocks, total, photos);
+};
+
+/**
+ * A Fnac.com order mail as it is since December 2026 ("Votre commande fnac.com est confirmée !"): each order under its
+ * "N° de commande :" line, with its seller (none named when it is Fnac, shown as a logo), its delivery fee, then its
+ * items: the name, its maker for some, its kind, "Quantité : 1", the price and the delivery days.
+ */
+const fnacConfirmed = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const end = lines.findIndex(line => /^paiement$/i.test(line));
+  const total = fnacPrice(lines, lines.findIndex(line => /^montant total ttc$/i.test(line)) + 1)?.price;
+  if (end < 0 || undefined === total) return [];
+  const blocks: FnacBlock[] = [];
+  // Where the next item's lines start.
+  let first = 0;
+  for (let index = 0; index < end; index++) {
+    const line = lines[index];
+    const number = line.match(/^n[°º] de commande\s*:\s*([A-Z0-9]{10,16})$/i)?.[1];
+    const seller = line.match(/^vendu(?: et livr[ée])? par\b\s*(.*)$/i)?.[1];
+    const fee = line.match(/^frais de livraison\s*:\s*(.+)$/i)?.[1];
+    const block = blocks.at(-1);
+    if (number) blocks.push({number, items: [], fee: 0, goods: true});
+    else if (!block) continue;
+    else if (undefined !== seller) block.seller = seller;
+    else if (fee) {
+      const paid = /^gratuits?$/i.test(fee) ? 0 : fnacPrice([fee], 0)?.price;
+      if (undefined === paid) return [];
+      block.fee += paid;
+    } else if (/^quantit[ée]\s*:\s*\d+$/i.test(line)) {
+      const details = lines.slice(first, index);
+      const priced = fnacPrice(lines, index + 1);
+      if (!priced || 0 === details.length) return [];
+      block.items.push({name: 3 <= details.length ? `${details[0]}, ${details[1]}` : details[0], price: priced.price});
+      if (details.some(detail => FNAC_NOT_GOODS.test(detail))) block.goods = false;
+      index = priced.last;
+    } else if (!/^livraison\s*:/i.test(line)) continue;
+    first = index + 1;
+  }
+  // The items' pictures stand above the payment. They come through the mail's tracker, which sends on to this address.
+  const [above] = (mail.html ?? '').split(/>\s*Paiement\s*</i);
+  const photos = picturesOf({...mail, html: above}).flatMap(picture => {
+    const name = picture.match(/\/im\/(\d+\/[0-9a-f]{64}\.jpe?g)\b/i)?.[1];
+
+    return name ? [`https://img-cache.net/im/${name}`] : [];
+  });
+
+  return fnacFacts(mail, blocks, total, photos);
+};
+
+/** The orders of a Fnac.com mail, or none when they do not add up to its total. */
+const fnacFacts = (mail: Mail, blocks: FnacBlock[], total: number, photos: string[]): Fact[] => {
+  const sum = blocks.reduce((all, block) => all + costOf(block), 0);
+  if (0 === blocks.length || sum !== total) return [];
+  if (blocks.some(block => !block.number || 0 === block.items.length)) return [];
   const pictured = withPhotos(
     blocks.flatMap(block => block.items),
     photos,
@@ -253,6 +306,7 @@ const fnacShipped = (mail: Mail): Fact[] => {
 const fnac = (mail: Mail, url: URL): Fact[] => {
   if (/^photos?\./.test(url.hostname)) return fnacPhoto(mail);
   if (/^votre commande fnac\.com du\b/i.test(mail.subject)) return fnacOrders(mail);
+  if (/^votre commande fnac\.com est confirm[ée]e/i.test(mail.subject)) return fnacConfirmed(mail);
   if (/^votre colis est en route\b/i.test(mail.subject)) return fnacShipped(mail);
 
   return [];

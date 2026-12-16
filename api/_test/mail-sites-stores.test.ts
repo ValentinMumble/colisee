@@ -182,6 +182,65 @@ describe('Fnac', () => {
     expect(mail('<p>40</p><p>€00</p>')).toEqual([]);
   });
 
+  it('reads the order mails as Fnac.com writes them since December 2026', () => {
+    const picture = (letter: string) => `im/1000000/${letter.repeat(64)}.jpg`;
+    const item = (name: string, details: string[], price: string, letter: string) =>
+      `<img src="https://r.notify1-fc.fnac.com/${picture(letter)}?e=token"><p>${name}</p>
+       ${details.map(detail => `<p>${detail}</p>`).join('')}<p>Quantité : 1</p><p>${price}</p>
+       <p>Livraison : du 5 au 6 mars</p>`;
+    const mail = (total: string, orders: string) =>
+      readMailOf('service-clientele@fnac.com', {
+        subject: 'Votre commande fnac.com est confirmée !',
+        html: `
+          <p>Votre commande est confirmée, on s'en occupe !</p><p>Détail de ma commande</p>${orders}
+          <p>Livraison à domicile</p><p>Adresse de livraison</p><p>1 rue Example</p>
+          <p>Paiement</p><p>Mode de règlement</p><p>Chèque cadeau</p><p>Montant total TTC</p><p>${total}</p>
+          <img src="https://r.notify1-fc.fnac.com/${picture('f')}?e=token">`,
+        date: recent,
+      });
+    const own = `<p>N° de commande : AB1CD2EF3GH4J</p><p>Vendu par</p><p>Frais de livraison : Gratuits</p>
+      ${item('Example Bricks', ['Example Toys'], '27,50 €', 'a')}${item('Example Album', ['CD album'], '7,00 €', 'b')}`;
+    const sellers = `
+      <p>N° de commande : KL5MN6PQ7RS8T</p><p>Vendu et livré par EXAMPLE RECORDS</p>
+      <p>Frais de livraison : 2,80 €</p>${item('Example Vinyl', ['Example Band', 'Vinyle album'], '16,20 €', 'c')}
+      <p>N° de commande : UV9WX0YZ1AB2C</p><p>Vendu et livré par EXAMPLE MUSIC</p>
+      <p>Frais de livraison : 4,90 €</p>${item('Example Stand', ['Accessoire'], '19,90 €', 'd')}`;
+
+    expect(mail('34,50 €', own)).toMatchObject([
+      {
+        site: 'fnac',
+        id: 'AB1CD2EF3GH4J',
+        title: 'Example Bricks + 1 more',
+        items: [
+          {name: 'Example Bricks', price: 2750},
+          {name: 'Example Album', price: 700},
+        ],
+        photo: `https://img-cache.net/${picture('a')}`,
+        price: 3450,
+        currency: 'EUR',
+        person: 'Fnac',
+        stage: 'paid',
+      },
+    ]);
+    expect(mail('43,80 €', sellers)).toMatchObject([
+      {
+        id: 'KL5MN6PQ7RS8T',
+        title: 'Example Vinyl, Example Band',
+        photo: `https://img-cache.net/${picture('c')}`,
+        price: 1900,
+        person: 'EXAMPLE RECORDS',
+      },
+      {
+        id: 'UV9WX0YZ1AB2C',
+        title: 'Example Stand',
+        photo: `https://img-cache.net/${picture('d')}`,
+        price: 2480,
+        person: 'EXAMPLE MUSIC',
+      },
+    ]);
+    expect(mail('40,00 €', sellers)).toEqual([]);
+  });
+
   it('moves an order on from its parcel mail, and leaves customer service mails out', () => {
     const [shipped] = readMailOf('service-clientele@fnac.com', {
       subject: 'Votre colis est en route',
