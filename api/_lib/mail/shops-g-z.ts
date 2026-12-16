@@ -135,8 +135,12 @@ const becanerie = (mail: Mail): Fact[] => {
   );
 };
 
-/** momox's words for a book's state, after its title: ", Très bon état - À offrir", ", D'occasion - bon état". */
-const CONDITION = /,\s*[^,]*(?:occasion|état|etat|neuf)[^,]*$/i;
+/**
+ * momox's words for an item's state, after its title: ", Très bon état - À offrir", and since late 2026 " - Très bon
+ * état - À offrir", " - D'occasion - bon état".
+ */
+const CONDITION =
+  /,\s*[^,]*(?:occasion|état|etat|neuf)[^,]*$|\s-\s(?:d.occasion|(?:très )?bon état|état|(?:comme )?neuf)(?:\s-\s.*)?$/i;
 
 /**
  * The items of momox's order mail: each title (its state left out) on the line above its "EAN:", then its unit price,
@@ -144,13 +148,26 @@ const CONDITION = /,\s*[^,]*(?:occasion|état|etat|neuf)[^,]*$/i;
  */
 const momoxItems = (lines: string[]): Line[] =>
   lines.flatMap((line, index) => {
-    if (!/^EAN:/i.test(lines[index + 1] ?? '')) return [];
+    if (!/^EAN\s?:/i.test(lines[index + 1] ?? '')) return [];
     const after = lines.slice(index + 2);
-    const end = after.findIndex(next => !isPrice(next) && !/^(\d+|quantit[ée]\b.*|prix\b.*)$/i.test(next));
+    const end = after.findIndex(next => !isPrice(next) && !/^(\d+|quantit[ée].*|prix\b.*)$/i.test(next));
     const prices = (end < 0 ? after : after.slice(0, end)).filter(isPrice);
 
     return [{name: line.replace(CONDITION, ''), price: money(prices.at(-1)).price}];
   });
+
+/** The total paid: on its label's line, or the last of the prices after it (the labels can all come first). */
+const momoxTotal = (lines: string[]): string | undefined => {
+  const label = /^(?:total|prix total \(tva incluse\))\s*:\s*/i;
+  const index = lines.findIndex(line => label.test(line));
+  if (index < 0) return undefined;
+  const said = lines[index].replace(label, '').trim();
+  if (said) return said;
+  const after = lines.slice(index + 1);
+  const end = after.findIndex(line => !isPrice(line) && !/^\d+$/.test(line));
+
+  return (end < 0 ? after : after.slice(0, end)).filter(isPrice).at(-1);
+};
 
 /**
  * momox shop (second-hand books and media): its order mails from momox-shop.fr. Its "sent" mails (momox.de) list the
@@ -158,7 +175,7 @@ const momoxItems = (lines: string[]): Line[] =>
  */
 const momox = (mail: Mail): Fact[] => {
   const lines = linesOf(mail);
-  const number = `${mail.subject}\n${lines.join('\n')}`.match(/(?:#\s*|commande\s+)(\d{6,})/i)?.[1];
+  const number = `${mail.subject}\n${lines.join('\n')}`.match(/(?:#\s*|n°\s*|commande\s+(?::\s*)?)(\d{6,})/i)?.[1];
   if (!number) return [];
   const pictures = picturesOf(mail).filter(picture => /medimops\.eu\/product\//.test(picture));
 
@@ -169,7 +186,7 @@ const momox = (mail: Mail): Fact[] => {
       shop: 'momox shop',
       stage: mailStage(mail.subject),
       ...named(withPhotos(momoxItems(lines), pictures)),
-      ...money(valueAfter(lines, /^(?:total|prix total \(tva incluse\))\s*:\s*/i)),
+      ...money(momoxTotal(lines)),
     }),
   );
 };

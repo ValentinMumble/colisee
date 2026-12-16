@@ -93,6 +93,49 @@ describe('momox shop', () => {
       price: 1259,
     });
   });
+
+  it('reads its late 2026 mail: the state after a dash, the totals under all their labels', () => {
+    const html =
+      '<img src="https://images2.medimops.eu/product/aa/M001-small.jpg">' +
+      paragraphs(
+        'N° de commande : 900800701',
+        'Example Album - Live - Très bon état - À offrir',
+        'EAN : 0000000000001',
+        'Quantité : 1',
+        "Prix à l'unité : 3.20 €",
+        '3.20 €',
+      ) +
+      '<img src="https://images2.medimops.eu/product/bb/M002-small.jpg">' +
+      paragraphs(
+        "Another Album - D'occasion - bon état",
+        'EAN : 0000000000002',
+        'Quantité : 2',
+        "Prix à l'unité : 2.00 €",
+        '4.00 €',
+        'Total des articles (HT) :',
+        'Code promo :',
+        'Frais de livraison :',
+        'Prix total (TVA incluse) :',
+        '7.20 €',
+        '0',
+        '2.99 €',
+        '10.19 €',
+        'Mode de paiement :',
+      );
+    const [fact] = readMailOf('service@service.momox-shop.fr', {
+      subject: 'Votre commande momox shop n°900800701',
+      html,
+    });
+
+    expect(fact).toMatchObject({
+      id: 'momox-shop.fr/900800701',
+      items: [
+        {name: 'Example Album - Live', price: 320},
+        {name: 'Another Album', price: 400},
+      ],
+      price: 1019,
+    });
+  });
 });
 
 describe('Probikeshop', () => {
