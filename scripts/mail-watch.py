@@ -38,6 +38,7 @@ import imaplib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -69,6 +70,11 @@ MAC = 'darwin' == sys.platform
 BATCH = 20
 # --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old).
 LATELY = 20 * 60
+# Seconds to wait for an answer. A Mac that goes to sleep in the middle of a check loses its connection to Gmail, and
+# with no limit the check would wait for hours, with no other one starting meanwhile.
+PATIENCE = 60
+# Seconds before it tries again.
+PAUSE = 15
 
 
 def say(*words):
@@ -304,25 +310,29 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
                 continue
             # A parcel to collect: once its reminder is made, its mail has nothing more to say.
             if MAC and answer.get('collect') and remind(answer['collect']):
-                sent[ids[uid]] = 1
                 if trash:
                     to_trash.append(uid)
+                else:
+                    sent[ids[uid]] = 1
                 continue
             # A tracking or Amazon mail whose order Colisée does not have yet (the site not read since it was bought), or
             # whose parcel you have to collect, is sent again each time, until the order is there, the parcel collected
             # or the mail older than the search.
             if 'label' != source and answer.get('waiting'):
                 continue
-            sent[ids[uid]] = answer.get('read', 0)
             if answer.get('read'):
                 say('  read %s: %s' % (capture['body']['from'], capture['body']['subject'][:70]))
                 # Amazon's mail of an order stays, and so does the one with a locker's code; its other parcel mails go.
                 if trash and ('recent' != source or answer.get('stage') in ('shipped', 'delivered', 'done')):
                     to_trash.append(uid)
+                    continue
+            sent[ids[uid]] = answer.get('read', 0)
     if to_trash:
         trash_folder = next(raw for flags, raw, _ in folders(imap) if '\\Trash' in flags)
         imaplib.Commands.setdefault('MOVE', ('SELECTED',))
         imap.uid('MOVE', b','.join(to_trash), quoted(trash_folder))
+        # Noted only now: when the connection drops before this, the next check sends them again and moves them.
+        sent.update((ids[uid], 1) for uid in to_trash)
         say('  %d moved to the Trash' % len(to_trash))
     return set(ids.values())
 
@@ -356,6 +366,7 @@ def main():
             sent = json.load(file)
 
     address, secret = credentials()
+    socket.setdefaulttimeout(PATIENCE)
     imap = imaplib.IMAP4_SSL('imap.gmail.com')
     imap.login(address, secret)
     try:
@@ -392,8 +403,23 @@ def main():
         imap.logout()
 
 
+def keep_trying(tries):
+    """
+    Checks the mails, again when the connection was lost: the Mac went to sleep in the middle, or has no network yet.
+    Time stands still for this script while the Mac sleeps, so it tries again once the Mac is awake.
+    """
+    for left in reversed(range(tries)):
+        try:
+            return main()
+        except (OSError, imaplib.IMAP4.abort) as error:
+            if 0 == left:
+                raise
+            say('Cut off (%s), trying again' % error)
+            time.sleep(PAUSE)
+
+
 if '__main__' == __name__:
     try:
-        main()
+        keep_trying(3 if '--backup' in sys.argv else 1)
     except (OSError, imaplib.IMAP4.error) as error:
         sys.exit('Problem: %s' % error)

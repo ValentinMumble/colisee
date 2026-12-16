@@ -2,7 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Colisée's mail watcher on the Mac, the Pi's backup: at 15 and 45 past each hour from 08:15 to 21:45, it checks the
-  mails if no machine did in the last 20 minutes (the Pi checks on the hour and at half past).
+  mails if no machine did in the last 20 minutes (the Pi checks on the hour and at half past). It also does each time
+  the Mac comes online: macOS writes resolv.conf again when a network comes up.
   Install: npm run schedule. A Mac asleep at those times runs it once when it wakes.
 -->
 <plist version="1.0">
@@ -186,6 +187,10 @@
       <key>Minute</key>
       <integer>45</integer>
     </dict>
+  </array>
+  <key>WatchPaths</key>
+  <array>
+    <string>/private/var/run/resolv.conf</string>
   </array>
   <key>StandardOutPath</key>
   <string>/Users/valentin.dijkstra/Library/Logs/colisee-mail.log</string>
