@@ -27,6 +27,9 @@
 # <item>", ticks "Confirm <item>" and stays until the parcel is sent. The Pi has no Reminders: it leaves those mails to
 # the Mac, which looks for them even when the Pi checked the rest.
 #
+# The Mac also sends the carriers' texts of the last two weeks (site "text"), read by a small app of their own
+# (scripts/texts/, npm run texts): their steps join the orders, and their codes become reminders too. Texts stay in Messages.
+#
 #   mail-watch.py --dev      to npm run dev (http://127.0.0.1:5195) rather than colisee.vumble.dev
 #
 # Python 3.7 or later, standard library only (the Pi runs Volumio's Debian).
@@ -70,6 +73,9 @@ REMIND_QUERY = (
     ' newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 )
 MAC = 'darwin' == sys.platform
+# The app that reads the carriers' texts: the job that starts it, and the file it writes them in.
+TEXTS_JOB = 'dev.vumble.colisee-texts'
+TEXTS = os.path.expanduser('~/Library/Caches/colisee-mail/texts.json')
 BATCH = 20
 # --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old).
 LATELY = 20 * 60
@@ -259,10 +265,12 @@ def tick(reminder):
 
 def reminder_of(answer):
     """
-    The reminder a mail asks for: what it is of (a parcel's number, a sale's key), its name, its notes and its last day.
-    A parcel with no code in writing gives none: its mail stays.
+    The reminder a mail or a text asks for: what it is of (a parcel's number, a sale's key), its name, its notes and its
+    last day. A parcel with no code in writing gives none: its mail stays.
     """
-    parcel, sale = answer.get('collect'), answer.get('send')
+    parcel, sale, told = answer.get('collect'), answer.get('send'), answer.get('remind')
+    if told:
+        return told['of'], told['name'], told['notes'], told.get('until')
     if parcel and parcel.get('code'):
         place = parcel.get('place') or 'the pick-up point'
         # Carriers write their points in capitals.
@@ -280,8 +288,8 @@ def reminder_of(answer):
 
 def remind(answer):
     """
-    Makes the reminder a mail asks for, once per parcel or sale (a parcel's second mail, "still waiting", makes none);
-    says whether there is one.
+    Makes the reminder a mail or a text asks for, once per parcel or sale (a parcel's text after its mail, or its second
+    mail, "still waiting", makes none); says whether there is one.
     """
     wanted = reminder_of(answer)
     if not wanted:
@@ -303,7 +311,7 @@ def remind(answer):
     except subprocess.TimeoutExpired:
         problem = 'Reminders did not answer (macOS may be asking to allow it)'
     if problem:
-        say('Problem: no reminder for %s, its mail stays: %s' % (of, problem[:200]))
+        say('Problem: no reminder for %s yet, tried again next time: %s' % (of, problem[:200]))
         return False
     made[of] = ran.stdout.strip()
     # A sale with its drop-off code is confirmed: the reminder to confirm it is done with.
@@ -376,6 +384,53 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
     return set(ids.values())
 
 
+def carriers_texts():
+    """The carriers' texts of the last two weeks, from the app that may read your messages; none when it is not there."""
+    if not MAC or not os.path.exists(os.path.expanduser('~/Library/LaunchAgents/%s.plist' % TEXTS_JOB)):
+        return []
+    if os.path.exists(TEXTS):
+        os.remove(TEXTS)
+    # Started by macOS rather than from here: the permission to read messages is the app's own, not Python's.
+    subprocess.run(['launchctl', 'kickstart', 'gui/%d/%s' % (os.getuid(), TEXTS_JOB)], capture_output=True)
+    until = time.time() + PATIENCE / 2
+    while not os.path.exists(TEXTS):
+        if until < time.time():
+            say('Problem: Colisée Texts gave no answer')
+            return []
+        time.sleep(0.2)
+    with open(TEXTS) as file:
+        answer = json.load(file)
+    os.remove(TEXTS)
+    if answer.get('problem'):
+        say('Problem: %s' % answer['problem'])
+    return answer['texts']
+
+
+def watch_texts(sent, again, target, auth):
+    """Sends the carriers' texts not sent before, after the mails: a mail tells the same parcel's last day too."""
+    texts = carriers_texts()
+    todo = [text for text in texts if again or 'text:' + text['id'] not in sent]
+    if texts:
+        say('texts: %d from carriers, %d to send' % (len(texts), len(todo)))
+    for text in todo:
+        body = {name: text[name] for name in ('from', 'date', 'text')}
+        try:
+            answer = send(target, auth, {'site': 'text', 'body': body})
+        except urllib.error.HTTPError as error:
+            say('  text from %s refused (%d): %s' % (text['from'], error.code, error.read()[:200]))
+            if 401 == error.code:
+                sys.exit('Problem: Colisée refused the key.')
+            continue
+        if reminder_of(answer) and not remind(answer):
+            continue
+        # No order has its parcel's number yet: sent again each time, until one does or the text is two weeks old.
+        if answer.get('waiting'):
+            continue
+        if answer.get('read'):
+            say('  read a text from %s' % text['from'])
+        sent['text:' + text['id']] = answer.get('read', 0)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Sends Colisée your order mails.")
     parser.add_argument('--again', action='store_true', help='send every mail again')
@@ -420,6 +475,7 @@ def main():
                 labelled = set(gmail_ids(imap, imap.uid('SEARCH', 'ALL')[1][0].split()).values())
             search = ['X-GM-RAW', quoted(REMIND_QUERY)]
             watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, labelled)
+            watch_texts(sent, options.again, target, auth)
             return
         if label:
             labelled = watch(imap, label, ['ALL'], 'label', sent, options.again, target, auth, False)
@@ -429,6 +485,7 @@ def main():
         labelled |= watch(imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, labelled)
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
         watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, labelled)
+        watch_texts(sent, options.again, target, auth)
         # Done: Colisée shows when the mails were last checked.
         try:
             send(target, auth, {'site': 'mail', 'checked': True})

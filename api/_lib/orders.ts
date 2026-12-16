@@ -110,7 +110,7 @@ export type Stage = 'ongoing' | 'paid' | 'shipped' | 'pickup' | 'delivered' | 'd
 export const STAGES: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered', 'done', 'cancelled'];
 
 /** One step of an order's timeline, in English. */
-export type ScanSource = 'extension' | '17track' | 'mail';
+export type ScanSource = 'extension' | '17track' | 'mail' | 'text';
 
 /** A step of an order's timeline; a carrier scan also says where it came from (a Track page or 17TRACK). */
 export type Step = {at: string; label: string; detail?: string; from?: ScanSource};

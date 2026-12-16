@@ -513,6 +513,10 @@ const minuteOf = (step: Step): string => {
   return Number.isNaN(time) ? step.at : new Date(time).toISOString().slice(0, 16);
 };
 
+const dayIn = (step: Step): string => minuteOf(step).slice(0, 10);
+
+const tellsOneStep = (from: ScanSource): boolean => 'mail' === from || 'text' === from;
+
 /**
  * A parcel's scans after a read: each source's whole history (a Track page or 17TRACK gives all of it each time), side by
  * side, so a sparse read (17TRACK asking DPD Germany: 2 scans, where Chronopost's page gave 11) adds its newest scan
@@ -526,19 +530,23 @@ export const mergeScans = (kept: Step[], read: Step[], from: ScanSource, before:
   const others = sourced.filter(step => step.from !== from);
   const fresh = read.map(step => ({...step, from}));
   const newer = latestOf(fresh) >= latestOf(own);
-  // A mail tells one step at a time, so the steps of each mail add up; a Track page's or 17TRACK's new read tells them
-  // all, so it replaces its own earlier ones.
-  const mine =
-    'mail' === from
-      ? [...own, ...fresh.filter(step => !own.some(old => old.at === step.at && old.label === step.label))]
-      : newer
-        ? fresh
-        : own;
+  // A mail or a text tells one step at a time, so their steps add up; a Track page's or 17TRACK's new read tells them all,
+  // so it replaces its own earlier ones.
+  const mine = tellsOneStep(from)
+    ? [...own, ...fresh.filter(step => !own.some(old => old.at === step.at && old.label === step.label))]
+    : newer
+      ? fresh
+      : own;
   const all = [...others, ...mine];
   const onPages = new Set(all.filter(step => 'extension' === step.from).map(minuteOf));
+  // A carrier often sends a mail and a text of the same step, minutes apart: the text's is left out.
+  const isToldElsewhere = (step: Step) =>
+    'text' === step.from &&
+    all.some(one => 'text' !== one.from && one.label === step.label && dayIn(one) === dayIn(step));
 
   return all
     .filter(step => 'extension' === step.from || !onPages.has(minuteOf(step)))
+    .filter(step => !isToldElsewhere(step))
     .sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
 };
 
@@ -589,6 +597,61 @@ export async function orderOfParcel(trackingNumber: string): Promise<{order?: Or
   return {order, over};
 }
 
+/** The first word of a shop's name, plain: "example" for "EXAMPLE MUSIC". */
+const firstWord = (name: string | undefined): string =>
+  name
+    ?.normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .match(/[a-z0-9]+/)?.[0] ?? '';
+
+/** Orders of these name a person, not a shop. */
+const FROM_PEOPLE: Site[] = ['vinted', 'leboncoin', 'person'];
+
+/**
+ * The purchase a parcel from that sender is of, when its number is in no order: the only one bought from a shop of that
+ * name in the month before, not delivered yet and with no tracking number. None when two could be.
+ */
+export const boughtFrom = (orders: Order[], sender: string, sent: string): Order | undefined => {
+  const word = firstWord(sender);
+  if (word.length < 4) return undefined;
+  const at = Date.parse(sent);
+  const found = orders.filter(order => {
+    const placed = Date.parse(order.createdAt ?? '');
+
+    return (
+      'purchase' === order.side &&
+      !FROM_PEOPLE.includes(order.site) &&
+      ['ongoing', 'paid', 'shipped'].includes(order.stage ?? '') &&
+      !order.trackingNumber &&
+      placed <= at &&
+      at - 30 * 86_400_000 < placed &&
+      [order.person, order.site, shopNameOf(order.key)].some(name => word === firstWord(name))
+    );
+  });
+
+  return 1 === found.length ? found[0] : undefined;
+};
+
+export const orderFrom = async (sender: string, sent: string): Promise<Order | undefined> =>
+  boughtFrom(Object.values(await allOrders()), sender, sent);
+
+/**
+ * Whether a purchase reached that pick-up point about when a text said a parcel did (from two days before): its mail told
+ * Colisée, and gave its code.
+ */
+export async function isKnownAt(place: string, sent: string): Promise<boolean> {
+  const from = Date.parse(sent) - 2 * 86_400_000;
+
+  return Object.values(await allOrders()).some(
+    order =>
+      'purchase' === order.side &&
+      ['pickup', 'delivered', 'done'].includes(order.stage ?? '') &&
+      place.toLowerCase() === order.point?.name?.trim().toLowerCase() &&
+      from < Date.parse(order.updatedAt ?? order.createdAt ?? ''),
+  );
+}
+
 /** The sale with that key, while you have not confirmed or sent it: nor is it over or marked done by you. */
 export async function saleToDo(key: string, step: 'confirm' | 'send'): Promise<Order | undefined> {
   const order = (await allOrders())[key];
@@ -615,9 +678,8 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
     const kept = order.scans ?? [];
     const merged = mergeScans(kept, scan.steps, from, order.scansFrom ?? 'extension');
     // A mail with your pick-up code comes again at each check until you have the parcel: it has nothing new to write.
-    const told = (step: Step) =>
-      kept.some(old => 'mail' === old.from && old.at === step.at && old.label === step.label);
-    if ('mail' === from && scan.steps.every(told)) continue;
+    const told = (step: Step) => kept.some(old => from === old.from && old.at === step.at && old.label === step.label);
+    if (tellsOneStep(from) && scan.steps.every(told)) continue;
     const now = new Date().toISOString();
     const next: Order =
       0 < scan.steps.length
@@ -629,7 +691,9 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
       next.trackPage = scan.page;
     }
     if (scan.lastMile) next.lastMile = scan.lastMile;
-    if (scan.expected) next.expected = scan.expected;
+    // A mail or a text older than the latest scan says nothing of the plan any more.
+    const isOutdated = tellsOneStep(from) && latestOf(scan.steps) < latestOf(kept);
+    if (scan.expected && !isOutdated) next.expected = scan.expected;
     else if (null === scan.expected) delete next.expected;
     if (scan.point && !order.point && 'purchase' === order.side) next.point = scan.point;
     const settled = 'done' === order.stage || 'cancelled' === order.stage;

@@ -65,7 +65,7 @@ const MONDIAL_RELAY_STEPS: {subject: RegExp; stage: 'shipped' | 'pickup'; label:
 ];
 
 /** A day with no year ("20/12") as "2026-12-20": the first one from the day the mail was sent. */
-const dayFrom = (text: string | undefined, sent: string): string | undefined => {
+export const dayFrom = (text: string | undefined, sent: string): string | undefined => {
   const match = text?.match(/^(\d{2})\/(\d{2})$/);
   if (!match) return undefined;
   const year = Number(sent.slice(0, 4));
@@ -173,7 +173,7 @@ const LEBONCOIN_SOLD = /^(.+) s.est vendu, confirmez sa disponibilité/i;
 const LEBONCOIN_CODE = /^votre qr code de dépôt pour la commande (.+) est disponible$/i;
 
 /** A moment on Paris's clock: "2026-12-06" and "22:05". */
-const parisClock = (at: number): {until: string; hour: string} => {
+export const parisClock = (at: number): {until: string; hour: string} => {
   const [until, time] = new Date(at).toLocaleString('sv-SE', {timeZone: 'Europe/Paris'}).split(' ');
 
   return {until, hour: time.slice(0, 5)};

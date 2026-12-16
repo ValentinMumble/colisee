@@ -19,7 +19,8 @@ per shop, plus the Shopify, PrestaShop and WooCommerce layouts many shops share)
 a pick-up point's mail into a step of the parcel's order. Leboncoin's and Vinted's move their orders on: sold, handed to
 the carrier, delivered, finished. A mail from a site Colisée also reads (Amazon, Vinted,
 Decathlon...) lands on that site's order and only fills in what its pages did not give. An order needs an item and a
-price; apps, downloads and bills are left out. Nothing is sent anywhere else.
+price; apps, downloads and bills are left out. Carriers' texts on the Mac do the same (`api/_lib/texts.ts`): a step of the
+parcel's order, and its code in a reminder. Nothing is sent anywhere else.
 
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
@@ -87,6 +88,14 @@ it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour fro
 didn't, those reminders aside. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
 `npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
+
+On the Mac it also sends the carriers' texts of the last two weeks, as site `text`. `npm run texts` builds and installs the
+small app that reads them (`scripts/texts/`, needs Xcode and an Apple Development certificate), to allow once in System
+Settings, Privacy & Security, Full Disk Access: it gives only texts about a parcel sent under a carrier's name (Mondial
+Relay, Pickup, Colissimo, Chronopost, GLS, DPD, FedEx, UPS, Vinted Go, Decathlon), never your other messages, and opens no
+link. A parcel's number ties a text to its order, else the shop it names when one open order is from there. The code to
+collect a parcel or to give the driver goes in a reminder's name ("Collect at <place>: <code>"), once per parcel even when
+a mail said it too, and is not stored. The texts stay in Messages.
 
 ## The extension
 
@@ -157,7 +166,7 @@ status, parcels on their way come soonest expected first) (from 1000px wide, the
 stands (a coloured stage, the pick-up point a purchase goes to and, while open, a four-dash status bar with the carrier's initial on a disc of its colour before it) and its price (+ in green for a sale, − in white
 for a purchase; a green ↑ or a white ↓ on the photo's corner says which too); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, a dot for a carrier's
-mail, with when each was last read; the sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
+mail, a ring for its text, with when each was last read; the sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
 history, a scan both give at the same minute shows once, and a run of the same scan at one depot shows once; each step
 has its time, its day on the first of each day), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
 (name, hours, Map ↗), then one line with the carrier and the tracking number in monospace (tap to copy it:

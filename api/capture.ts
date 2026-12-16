@@ -6,7 +6,9 @@ import {readPage} from './_lib/readers.js';
 import {
   noteChanged,
   noteRead,
+  isKnownAt,
   openOrderIds,
+  orderFrom,
   orderOfParcel,
   readStatus,
   saleToDo,
@@ -16,6 +18,7 @@ import {
   saveWallet,
   tieToStored,
 } from './_lib/store.js';
+import {isTooLate, readText, type Text} from './_lib/texts.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -104,6 +107,34 @@ const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: 
   return {...toSend, key, title, person, url, ...(toSend.keep ? {settles: confirms} : {})};
 };
 
+/**
+ * A carrier's text (scripts/mail-watch.py, on the Mac): its step joins the order with that parcel number, and its code
+ * makes a reminder while you have not collected the parcel. The code is only in the answer, never stored. A number no
+ * order has goes to the one its sender tells, if any. Waiting: no order has it yet, so the text is sent again later.
+ */
+const readCarrierText = async (body: unknown) => {
+  const {scans, reminder, sender, carrier} = readText(body);
+  const [scan] = scans;
+  if (scan && sender && !(await orderOfParcel(scan.trackingNumber)).order) {
+    const bought = await orderFrom(sender, scan.steps[0].at);
+    if (bought) {
+      const {site, key, side} = bought;
+      const id = key.slice(`${site}:`.length);
+      await saveFacts([{site, id, side, carrier, trackingNumber: scan.trackingNumber, timeline: []}]);
+    }
+  }
+  const {orders} = await saveScans(scans, 'text');
+  const answer = {read: orders, orders, added: 0, waiting: 0 < scans.length && 0 === orders};
+  if (!reminder) return answer;
+  const {date: sent} = body as Text;
+  if (isTooLate(reminder, sent, Date.now())) return answer;
+  const {parcel, passAt, notes, ...remind} = reminder;
+  if (passAt && (await isKnownAt(passAt, sent))) return answer;
+  const {order, over} = parcel ? await orderOfParcel(parcel) : {over: false};
+
+  return over ? answer : {...answer, remind: {...remind, notes: [...(order ? [order.title] : []), ...notes]}};
+};
+
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
@@ -114,6 +145,7 @@ const read = (request: Request) =>
 
       return json({read: 0, orders: 0, added: 0});
     }
+    if ('text' === site) return json(await readCarrierText(body));
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site && 'mail' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }

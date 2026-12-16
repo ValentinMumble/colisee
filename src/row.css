@@ -439,16 +439,20 @@
 
 /*
  * Where a step comes from, by its mark: the site's own steps a filled square, the carrier's scans the extension read
- * from its Track page a hollow one, 17TRACK's a diamond. The latest keeps its stage's colour.
+ * from its Track page a hollow one, 17TRACK's a diamond, a mail's a disc, a text's a ring. The latest keeps its stage's
+ * colour.
  */
 .timeline li.from-extension::before,
-.sources .from-extension::before {
+.sources .from-extension::before,
+.timeline li.from-text::before,
+.sources .from-text::before {
   background: none;
   border: 1.5px solid var(--muted);
   box-sizing: border-box;
 }
 
-.timeline li.from-extension:first-child::before {
+.timeline li.from-extension:first-child::before,
+.timeline li.from-text:first-child::before {
   background: none;
   border-color: var(--tone);
 }
@@ -459,7 +463,9 @@
 }
 
 .timeline li.from-mail::before,
-.sources .from-mail::before {
+.sources .from-mail::before,
+.timeline li.from-text::before,
+.sources .from-text::before {
   border-radius: 50%;
 }
 
