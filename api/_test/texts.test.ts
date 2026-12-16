@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import type {Order} from '../_lib/orders.js';
+import {applyFact, type Order} from '../_lib/orders.js';
 import {boughtFrom, mergeScans} from '../_lib/store.js';
 import {isTooLate, readText} from '../_lib/texts.js';
 
@@ -155,6 +155,15 @@ describe('a carrier’s text', () => {
     ]);
   });
 
+  it('from GLS and DPD gives their page for the parcel, no other', () => {
+    const said = 'Votre colis 12AB3C45 de EXEMPLE est en route. Gérez votre livraison : https://';
+
+    expect(read('GLSFrance', `${said}moncolis.gls-france.com/1aBcDeF2gH`).trackingUrl).toBe(
+      'https://moncolis.gls-france.com/1aBcDeF2gH',
+    );
+    expect(read('GLSFrance', `${said}moncolis.example/1aBcDeF2gH`).trackingUrl).toBeUndefined();
+  });
+
   it('is left alone from anyone else, or with other words', () => {
     const said = 'Votre colis 10203040 est disponible au LOCKER 1. Retirez-le vite avec le code 123456.';
 
@@ -213,6 +222,21 @@ describe('the order of a parcel whose number none has', () => {
     for (const other of others)
       expect(boughtFrom([made('fnac:1', {person: 'Exemple', ...other})], 'Exemple', sent)).toBeUndefined();
     expect(boughtFrom([made('vinted:1', {person: 'exemple'})], 'VINTED', sent)).toBeUndefined();
+  });
+});
+
+describe('a carrier a text named', () => {
+  it('stays when Fnac only says the parcel is tracked', () => {
+    const order = applyFact(undefined, 'fnac:1', {
+      site: 'fnac',
+      id: '1',
+      title: 'Made-up item',
+      carrier: 'Tracked post',
+    });
+    const named = applyFact(order, 'fnac:1', {site: 'fnac', id: '1', carrier: 'GLS'});
+
+    expect(order.carrier).toBe('Tracked post');
+    expect(applyFact(named, 'fnac:1', {site: 'fnac', id: '1', carrier: 'Tracked post'}).carrier).toBe('GLS');
   });
 });
 

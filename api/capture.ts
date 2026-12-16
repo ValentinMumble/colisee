@@ -113,14 +113,16 @@ const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: 
  * order has goes to the one its sender tells, if any. Waiting: no order has it yet, so the text is sent again later.
  */
 const readCarrierText = async (body: unknown) => {
-  const {scans, reminder, sender, carrier} = readText(body);
+  const {scans, reminder, sender, carrier, trackingUrl} = readText(body);
   const [scan] = scans;
-  if (scan && sender && !(await orderOfParcel(scan.trackingNumber)).order) {
-    const bought = await orderFrom(sender, scan.steps[0].at);
-    if (bought) {
-      const {site, key, side} = bought;
+  if (scan) {
+    const {trackingNumber, steps} = scan;
+    const {order: known} = await orderOfParcel(trackingNumber);
+    const found = known ?? (sender ? await orderFrom(sender, steps[0].at) : undefined);
+    if (found && (!known || (trackingUrl && !known.trackingUrl))) {
+      const {site, key, side} = found;
       const id = key.slice(`${site}:`.length);
-      await saveFacts([{site, id, side, carrier, trackingNumber: scan.trackingNumber, timeline: []}]);
+      await saveFacts([{site, id, side, timeline: [], trackingUrl, ...(known ? {} : {carrier, trackingNumber})}]);
     }
   }
   const {orders} = await saveScans(scans, 'text');

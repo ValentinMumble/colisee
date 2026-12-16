@@ -31,6 +31,8 @@ export type TextRead = {
   /** Who sent the parcel, as the text names it, and its carrier: they tell the order when none has its number yet. */
   sender?: string;
   carrier?: string;
+  /** The carrier's own page for the parcel, for Track: opened by you only. */
+  trackingUrl?: string;
 };
 
 /** "CARREFOUR CONTACT" as "Carrefour Contact": carriers write most of their points in capitals. */
@@ -177,12 +179,14 @@ const toYourDoor =
               ? 'On its way'
               : undefined;
     const sender = SENDERS.map(one => said.match(one)?.[1]).find(Boolean);
+    const link = said.match(/\b(?:moncolis\.gls-france\.com|my\.dpd\.fr)\/\w+/)?.[0];
     const hours = planned?.from ? `${planned.from} to ${planned.to}` : undefined;
     const detail = hours ?? (planned && !isToday ? shortDay(planned.day) : undefined);
 
     return {
       carrier,
       ...(sender ? {sender} : {}),
+      ...(link ? {trackingUrl: `https://${link}`} : {}),
       scans:
         parcel && label
           ? [

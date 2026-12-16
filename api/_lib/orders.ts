@@ -237,6 +237,9 @@ export const conversationKeys = (match: {itemId?: string; personId?: string; tit
 /** The step of a sale whose shipping label or drop-off code is there: you confirmed it, it waits to be sent. */
 export const CODE_READY = 'Shipping label ready';
 
+/** How a parcel goes, where Fnac names no carrier: it never replaces a carrier known from elsewhere. */
+const KIND_OF_POST = /^(tracked|registered) post$/i;
+
 /** Fields that only tie facts together, or merge their own way. */
 const LINKS = ['key', 'id', 'orderId', 'shipmentId', 'timeline', 'stage', 'conversation', 'untitled', 'fill'];
 
@@ -278,7 +281,8 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   for (const [field, value] of Object.entries(fact)) {
     if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;
     const had = (order as Json | undefined)?.[field];
-    if (fact.fill && undefined !== had && null !== had && '' !== had) continue;
+    const isVague = 'carrier' === field && KIND_OF_POST.test(String(value));
+    if ((fact.fill || isVague) && undefined !== had && null !== had && '' !== had) continue;
     (next as Json)[field] = value;
   }
   if (fact.untitled && !next.title) next.title = fact.untitled;
