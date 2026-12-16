@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Colisée's icon: its c, a column of orders. The app's heavy white rules above and below, and down the left edge the
+       bars of an order's stages: to send, on its way, at the pick-up point, delivered (the colours of src/orders.css).
+       Full bleed (iOS and macOS round the corners). design/render-icons.sh draws it everywhere it shows. -->
+  <rect width="1024" height="1024" fill="#0b0b0b"/>
+  <g fill="#f4f4f2"><rect x="208" y="144" width="608" height="128"/><rect x="208" y="752" width="608" height="128"/></g>
+  <rect x="208" y="288" width="232" height="100" fill="#ff5a1f"/>
+  <rect x="208" y="404" width="232" height="100" fill="#3d6bff"/>
+  <rect x="208" y="520" width="232" height="100" fill="#ffd400"/>
+  <rect x="208" y="636" width="232" height="100" fill="#00c46a"/>
+</svg>
