@@ -212,13 +212,16 @@ def owner_header():
     return {'authorization': 'Bearer ' + found.group(1).strip()}
 
 
-def checked_lately(target, auth):
-    """How many minutes ago a machine last checked the mails, if that was lately."""
+def last_check(target, auth):
+    """
+    How many minutes ago a machine last checked the mails, if that was lately, and the version of Colisée's orders
+    (None when it gives none).
+    """
     request = urllib.request.Request(target + '?open=mail', headers=auth)
     for attempt in range(6):
         try:
             with urllib.request.urlopen(request, timeout=30) as answer:
-                at = json.load(answer).get('readAt')
+                known = json.load(answer)
             break
         except urllib.error.HTTPError:
             raise
@@ -227,10 +230,25 @@ def checked_lately(target, auth):
             if 5 == attempt:
                 raise
             time.sleep(10)
+    at, version = known.get('readAt'), known.get('version')
     if not at:
-        return None
+        return None, version
     ago = time.time() - calendar.timegm(time.strptime(at[:19], '%Y-%m-%dT%H:%M:%S'))
-    return round(ago / 60) if ago < LATELY else None
+    return (round(ago / 60) if ago < LATELY else None), version
+
+
+def is_waiting(sent, of, version):
+    """
+    Whether that mail or text already got "waiting" with Colisée's orders as they are: sending it again would get the same
+    answer, after reading all the orders (0.7 MB each time, of the 10 GB a month the apps share).
+    """
+    return version is not None and version == sent.get('waiting:' + of)
+
+
+def wait(sent, of, version):
+    """Notes that it waits, to send it again once Colisée's orders changed."""
+    if version is not None:
+        sent['waiting:' + of] = version
 
 
 # Makes a reminder in the default list, due all day on the last day to do it: name, notes, year, month, day.
@@ -326,7 +344,7 @@ def remind(answer):
     return True
 
 
-def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=()):
+def watch(imap, folder, search, source, sent, again, target, auth, trash, version, skip=()):
     """
     Sends the folder's mails that match the search and were not sent before (but those in `skip`); returns the Gmail
     ids of all the mails it found.
@@ -335,7 +353,13 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
     _, found = imap.uid('SEARCH', *search)
     uids = found[0].split()
     ids = gmail_ids(imap, uids)
-    todo = [uid for uid in uids if uid in ids and ids[uid] not in skip and (again or ids[uid] not in sent)]
+    todo = [
+        uid
+        for uid in uids
+        if uid in ids
+        and ids[uid] not in skip
+        and (again or (ids[uid] not in sent and not is_waiting(sent, ids[uid], version)))
+    ]
     say('%s: %d mails, %d to send' % (source, len(uids), len(todo)))
     to_trash = []
     for start in range(0, len(todo), BATCH):
@@ -356,6 +380,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
             # say, unless it holds the code to send it with: that one stays, and is sent again until the parcel is.
             if MAC and remind(answer):
                 if (answer.get('send') or {}).get('keep'):
+                    wait(sent, ids[uid], version)
                     continue
                 if trash:
                     to_trash.append(uid)
@@ -363,9 +388,12 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, skip=(
                     sent[ids[uid]] = 1
                 continue
             # A tracking or Amazon mail whose order Colisée does not have yet (the site not read since it was bought), or
-            # whose parcel you have to collect or send, is sent again each time, until the order is there, the parcel
-            # collected or sent, or the mail older than the search.
+            # whose parcel you have to collect or send, is sent again when Colisée's orders changed, until the order is
+            # there, the parcel collected or sent, or the mail older than the search. One whose reminder could not be
+            # made is sent again each time.
             if 'label' != source and answer.get('waiting'):
+                if not (MAC and reminder_of(answer)):
+                    wait(sent, ids[uid], version)
                 continue
             if answer.get('read'):
                 say('  read %s: %s' % (capture['body']['from'], capture['body']['subject'][:70]))
@@ -406,10 +434,15 @@ def carriers_texts():
     return answer['texts']
 
 
-def watch_texts(sent, again, target, auth):
+def watch_texts(sent, again, target, auth, version):
     """Sends the carriers' texts not sent before, after the mails: a mail tells the same parcel's last day too."""
     texts = carriers_texts()
-    todo = [text for text in texts if again or 'text:' + text['id'] not in sent]
+    ids = {text['id']: 'text:' + text['id'] for text in texts}
+    todo = [
+        text
+        for text in texts
+        if again or (ids[text['id']] not in sent and not is_waiting(sent, ids[text['id']], version))
+    ]
     if texts:
         say('texts: %d from carriers, %d to send' % (len(texts), len(todo)))
     for text in todo:
@@ -423,12 +456,14 @@ def watch_texts(sent, again, target, auth):
             continue
         if reminder_of(answer) and not remind(answer):
             continue
-        # No order has its parcel's number yet: sent again each time, until one does or the text is two weeks old.
+        # No order has its parcel's number yet: sent again when Colisée's orders changed, until one does or the text is
+        # two weeks old.
         if answer.get('waiting'):
+            wait(sent, ids[text['id']], version)
             continue
         if answer.get('read'):
             say('  read a text from %s' % text['from'])
-        sent['text:' + text['id']] = answer.get('read', 0)
+        sent[ids[text['id']]] = answer.get('read', 0)
 
 
 def main():
@@ -442,8 +477,8 @@ def main():
     target = DEV if options.dev else LIVE
     auth = {} if options.dev else owner_header()
     only_reminders = False
+    minutes, version = last_check(target, auth)
     if options.backup:
-        minutes = checked_lately(target, auth)
         now = time.strftime('%d %b %H:%M')
         if minutes is not None and not MAC:
             say('%s: checked %d min ago, nothing to do' % (now, minutes))
@@ -474,18 +509,20 @@ def main():
                 imap.select(quoted(label), readonly=True)
                 labelled = set(gmail_ids(imap, imap.uid('SEARCH', 'ALL')[1][0].split()).values())
             search = ['X-GM-RAW', quoted(REMIND_QUERY)]
-            watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, labelled)
-            watch_texts(sent, options.again, target, auth)
+            watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled)
+            watch_texts(sent, options.again, target, auth, version)
             return
         if label:
-            labelled = watch(imap, label, ['ALL'], 'label', sent, options.again, target, auth, False)
+            labelled = watch(imap, label, ['ALL'], 'label', sent, options.again, target, auth, False, version)
         else:
             say('No label %s in this Gmail.' % LABEL)
         recent = ['X-GM-RAW', quoted(RECENT_QUERY)]
-        labelled |= watch(imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, labelled)
+        labelled |= watch(
+            imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, version, labelled
+        )
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
-        watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, labelled)
-        watch_texts(sent, options.again, target, auth)
+        watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled)
+        watch_texts(sent, options.again, target, auth, version)
         # Done: Colisée shows when the mails were last checked.
         try:
             send(target, auth, {'site': 'mail', 'checked': True})
@@ -493,6 +530,8 @@ def main():
             say('Could not tell Colisée the check is done: %s' % error)
     finally:
         os.makedirs(HOME, exist_ok=True)
+        # A mail or text that got its answer waits no more.
+        sent = {of: told for of, told in sent.items() if not (of.startswith('waiting:') and of[8:] in sent)}
         with open(state + '.new', 'w') as file:
             json.dump(sent, file)
         os.replace(state + '.new', state)

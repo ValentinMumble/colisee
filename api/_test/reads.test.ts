@@ -71,7 +71,8 @@ const {allOrders, ignoreOrder, listVersion, markDone, ORDERS, saveFacts, saveSca
   await import('../_lib/store.js');
 const {GET: getOrders, POST: postOrders} = await import('../orders.js');
 const {GET: getAds} = await import('../ads.js');
-const {POST: capture} = await import('../capture.js');
+const {GET: asks, POST: capture} = await import('../capture.js');
+const {refreshTracking} = await import('../_lib/track17.js');
 
 const lamp: Order = {
   key: 'vinted:1001',
@@ -385,4 +386,65 @@ describe('GET /api/ads', () => {
     expect(ads).toEqual([]);
     expect(await read(`?since=${encodeURIComponent(version)}`)).toEqual({version});
   });
+});
+
+describe('The hourly 17TRACK read', () => {
+  const parcel: Order = {...lamp, key: 'ebay:5', site: 'ebay', side: 'purchase', trackingNumber: 'AB1234567'};
+  let depot = '2026-03-03T09:00:00Z';
+
+  beforeEach(() => {
+    process.env.TRACK17_KEY = 'made-up';
+    depot = '2026-03-03T09:00:00Z';
+    hashes[ORDERS] = {...hashes[ORDERS], [parcel.key]: parcel};
+    hashes['colisee:track17'] = {AB1234567: '2026-03-02T09:00:00.000Z'};
+    const events = () => [{time_utc: depot, description: 'In transit', sub_status: 'InTransit_Arrival'}];
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        data: {accepted: [{number: 'AB1234567', track_info: {tracking: {providers: [{events: events()}]}}}]},
+      }),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads all the orders once to find the parcel, then only its own', async () => {
+    expect(await refreshTracking()).toEqual({parcels: 1, updated: 1});
+    expect(wholeReads).toBe(1);
+
+    depot = '2026-03-04T09:00:00Z';
+    expect(await refreshTracking()).toEqual({parcels: 1, updated: 1});
+    expect(wholeReads).toBe(1);
+    expect((hashes[ORDERS][parcel.key] as Order).scans?.map(step => step.at)).toEqual(['2026-03-04T09:00:00.000Z']);
+  });
+
+  it('changes nothing when 17TRACK has nothing new, but says twice a day that it was read', async () => {
+    await refreshTracking();
+    const before = copy([hashes[ORDERS], hashes[VERSIONS]]);
+    expect(await refreshTracking()).toEqual({parcels: 1, updated: 0});
+    expect([hashes[ORDERS], hashes[VERSIONS]]).toEqual(before);
+
+    const order = hashes[ORDERS][parcel.key] as Order;
+    hashes[ORDERS][parcel.key] = {...order, scansRead: {'17track': '2026-03-03T10:00:00.000Z'}};
+    expect((await refreshTracking()).updated).toBe(1);
+  });
+
+  it('finds the order again when it moved to another key', async () => {
+    await refreshTracking();
+    await writeOrders([{...parcel, key: 'ebay:6'}], [parcel.key]);
+    await refreshTracking();
+
+    expect((hashes[ORDERS]['ebay:6'] as Order).scans).toHaveLength(1);
+  });
+});
+
+it('tells the mail watcher the version of the orders, which changes with them', async () => {
+  const version = async () => {
+    const response = await asks(new Request('http://localhost/api/capture?open=mail'));
+
+    return ((await response.json()) as {version: string}).version;
+  };
+  const first = await version();
+  expect(await version()).toBe(first);
+  await saveFacts([page]);
+  expect(await version()).not.toBe(first);
+  expect(wholeReads).toBeLessThanOrEqual(1);
 });

@@ -7,6 +7,7 @@ import {
   noteChanged,
   noteRead,
   isKnownAt,
+  listVersion,
   openOrderIds,
   orderFrom,
   orderOfParcel,
@@ -50,7 +51,8 @@ export function OPTIONS(request: Request) {
 /**
  * Answers the extension: that Colisée runs, or (`?open=vinted`, `?open=leboncoin`, owner only) which of that site's
  * orders are still under way, for it to read again, and when its orders were last read (by any browser). `?open=mail`
- * tells the mail watcher when the mails were last checked (by any machine).
+ * tells the mail watcher when the mails were last checked (by any machine), and the version of the orders: while it is
+ * the same, a mail or text whose order was missing has nothing new to find.
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -66,7 +68,9 @@ export async function GET(request: Request) {
 
       const [ids, status] = await Promise.all(['mail' === site ? [] : openOrderIds(site), readStatus()]);
 
-      return json({ids, readAt: status.readAt[site] ?? null});
+      const version = 'mail' === site ? await listVersion() : undefined;
+
+      return json({ids, readAt: status.readAt[site] ?? null, version});
     }),
   );
 }

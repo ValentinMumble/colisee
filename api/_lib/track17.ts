@@ -8,7 +8,17 @@ import {
 } from './carriers.js';
 import {HttpError} from './http.js';
 import type {LastMile, Order, Step} from './orders.js';
-import {allOrders, countChange, FOLLOWED, ORDERS, redis, saveScans} from './store.js';
+import {
+  allOrders,
+  countChange,
+  FOLLOWED,
+  FOLLOWED_ORDERS,
+  isOfParcel,
+  ORDERS,
+  ordersAt,
+  redis,
+  saveScans,
+} from './store.js';
 
 /**
  * 17TRACK (api.17track.net, v2.4): one place that follows parcels at most carriers, so tracking refreshes without the
@@ -196,15 +206,36 @@ const registration = (order: Order & {trackingNumber: string}) => {
 };
 
 /**
+ * The orders with the numbers you follow. Which ones they are is kept, so only they are read: all the orders are read
+ * once for a number just followed, or when an order kept has moved to another key.
+ */
+async function followedOrders(): Promise<Order[]> {
+  const store = redis();
+  const numbers = Object.keys((await store.hgetall<Record<string, string>>(FOLLOWED)) ?? {});
+  if (0 === numbers.length) return [];
+  const kept = (await store.hmget<Record<string, string[] | null>>(FOLLOWED_ORDERS, ...numbers)) ?? {};
+  const keys = [...new Set(numbers.flatMap(number => kept[number] ?? []))];
+  const orders = await ordersAt(keys);
+  if (numbers.every(number => kept[number]) && orders.length === keys.length) return orders;
+
+  const all = Object.values(await allOrders());
+  const found = numbers.map(number => [number, all.filter(order => isOfParcel(order, number))] as const);
+  const index = Object.fromEntries(found.map(([number, list]) => [number, list.map(({key}) => key)]));
+  await store.hset(FOLLOWED_ORDERS, index);
+
+  return [...new Set(found.flatMap(([, list]) => list))];
+}
+
+/**
  * Brings the scans of the purchases you follow, still on their way, up to date from 17TRACK. A number just followed
  * has no scans for a few minutes, until 17TRACK has asked its carrier.
  */
 export async function refreshTracking(): Promise<Refresh> {
-  const store = redis();
-  const [orders, followed] = await Promise.all([allOrders(), store.hgetall<Record<string, string>>(FOLLOWED)]);
+  const orders = await followedOrders();
+  const followed = await redis().hgetall<Record<string, string>>(FOLLOWED);
   const parcels = [
     ...new Map(
-      Object.values(orders)
+      orders
         .filter(isTracked)
         .filter(order => followed?.[numberOf(order)])
         .map(order => [numberOf(order), order]),
@@ -218,7 +249,8 @@ export async function refreshTracking(): Promise<Refresh> {
     );
     for (const one of answer.data?.accepted ?? []) scans.push(readTrackInfo(one.number, one.track_info));
   }
-  const {orders: updated} = await saveScans(scans, '17track');
+  const keys = orders.map(({key}) => key);
+  const {changed: updated} = await saveScans(scans, '17track', keys);
 
   return {parcels: parcels.length, updated};
 }
@@ -233,6 +265,7 @@ export async function followParcel(key: string, follow: boolean): Promise<Refres
   if (!order || !isTracked(order)) throw new HttpError(404, 'No purchase on its way with that key');
   if (!follow) {
     await store.hdel(FOLLOWED, numberOf(order));
+    await store.hdel(FOLLOWED_ORDERS, numberOf(order));
     await countChange();
 
     return refreshTracking();

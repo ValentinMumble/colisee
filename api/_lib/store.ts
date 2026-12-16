@@ -38,6 +38,8 @@ export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
 export const ADS = 'colisee:ads';
 /** The purchases' tracking numbers you follow on 17TRACK, each with when you chose to (track17.ts). */
 export const FOLLOWED = 'colisee:track17';
+/** Which orders have each followed number (a list of their keys), so the hourly read takes those and not all 900. */
+export const FOLLOWED_ORDERS = 'colisee:track17-orders';
 /** The ads you marked sold in person, by key, each with the time you marked it: kept apart, so a new read keeps it. */
 export const SOLD_IN_PERSON = 'colisee:ads-sold-in-person';
 /** The orders you chose to leave out (bought for someone else), by key, each with when: kept apart from the orders. */
@@ -581,11 +583,20 @@ export const linkNames = (link: string | undefined, number: string): boolean =>
     (link ?? '').toUpperCase(),
   );
 
-export async function saveScans(scans: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
+/** `keys`: the only orders to look at, when the caller knows which have those numbers. */
+export async function saveScans(scans: Scans[], from: ScanSource, keys?: string[]): Promise<SavedScans> {
   const read = scans.filter(scan => 0 < scan.steps.length || scan.stage);
-  if (0 === read.length) return {orders: 0, added: 0};
+  if (0 === read.length) return {orders: 0, added: 0, changed: 0};
 
-  return alone(() => mergeScansIntoOrders(read, from));
+  return alone(() => mergeScansIntoOrders(read, from, keys));
+}
+
+/** The orders with these keys, read by themselves; those no longer there are left out. */
+export async function ordersAt(keys: string[]): Promise<Order[]> {
+  if (0 === keys.length) return [];
+  const stored = (await redis().hmget<Record<string, Order | null>>(ORDERS, ...keys)) ?? {};
+
+  return Object.values(stored).filter((order): order is Order => Boolean(order));
 }
 
 /** The order of the parcel with that number, and whether it is over: collected, cancelled or marked done by you. */
@@ -665,13 +676,27 @@ export async function saleToDo(key: string, step: 'confirm' | 'send'): Promise<O
   return (await redis().hexists(MARKED_DONE, key)) ? undefined : order;
 }
 
-const isOfParcel = (order: Order, number: string): boolean =>
+export const isOfParcel = (order: Order, number: string): boolean =>
   sameNumber(order.trackingNumber, number) ||
   sameNumber(order.lastMile?.number, number) ||
   linkNames(order.trackingUrl, number);
 
-async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{orders: number; added: number}> {
-  const stored = Object.values(await allOrders());
+/** How many orders the scans were of, and how many of those they changed. */
+type SavedScans = {orders: number; added: number; changed: number};
+
+/** 17TRACK is read every hour: with nothing new, the order is written again only when its last read is this old. */
+const READ_AGAIN_AFTER = 12 * 3_600_000;
+
+/** Whether a read only moved on when the order was last read, which was lately. */
+const isSameAsBefore = (before: Order, after: Order, from: ScanSource): boolean => {
+  const last = Date.parse(before.scansRead?.[from] ?? '');
+  const {scansReadAt, scansRead} = before;
+
+  return Date.now() - last < READ_AGAIN_AFTER && storedSame(before, {...after, scansReadAt, scansRead});
+};
+
+async function mergeScansIntoOrders(read: Scans[], from: ScanSource, keys?: string[]): Promise<SavedScans> {
+  const stored = keys ? await ordersAt(keys) : Object.values(await allOrders());
   const changed: Order[] = [];
   let found = 0;
   for (const order of stored) {
@@ -705,11 +730,13 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource): Promise<{o
     }
     const latest = next.scans?.at(-1)?.at;
     if (latest && Date.parse(latest) > Date.parse(next.updatedAt ?? '0')) next.updatedAt = latest;
+    // Each write has every open page, and Tillroll, read all the orders again.
+    if ('17track' === from && isSameAsBefore(order, next, from)) continue;
     changed.push(next);
   }
   await writeOrders(changed);
 
-  return {orders: found, added: 0};
+  return {orders: found, added: 0, changed: changed.length};
 }
 
 /** Lays what one page said over the stored orders. Gives how many orders it changed. */
