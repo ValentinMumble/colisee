@@ -12,6 +12,7 @@ import {
   orderFrom,
   orderOfParcel,
   readStatus,
+  readWatchEvery,
   saleToDo,
   saveAds,
   saveFacts,
@@ -54,7 +55,7 @@ export function OPTIONS(request: Request) {
  * orders are still under way, for it to read again, and when its orders were last read (by any browser); or
  * (`?open=carrier`) the Track pages of the parcels on their way, to open and read. `?open=mail`
  * tells the mail watcher when the mails were last checked (by any machine), and the version of the orders: while it is
- * the same, a mail or text whose order was missing has nothing new to find.
+ * the same, a mail or text whose order was missing has nothing new to find; and how often it should check.
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -71,9 +72,9 @@ export async function GET(request: Request) {
 
       const [ids, status] = await Promise.all(['mail' === site ? [] : openOrderIds(site), readStatus()]);
 
-      const version = 'mail' === site ? await listVersion() : undefined;
+      const [version, every] = 'mail' === site ? await Promise.all([listVersion(), readWatchEvery()]) : [];
 
-      return json({ids, readAt: status.readAt[site] ?? null, version});
+      return json({ids, readAt: status.readAt[site] ?? null, version, every});
     }),
   );
 }

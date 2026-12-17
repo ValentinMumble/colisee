@@ -4,7 +4,8 @@
 # mail into its order, and a carrier's into steps of the order with that parcel number; the others are left alone.
 # It runs on the Pi every 30 minutes by day, then at 00:00, 02:00 and 06:00 (papyrus/pi/setup-colisee-mail.sh), and on the Mac
 # as its backup (npm run schedule, dev.vumble.colisee-mail.plist): a quarter of an hour after each of the Pi's daytime
-# runs and until 23:15, only when the Pi did not check. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
+# runs and until 23:15, only when the Pi did not check. Usage's Watchers card can make either check less often, or not at
+# all: a start that comes too early then ends at once. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
 # write readers from.
 #
 # Gmail is read over IMAP with an app password (https://myaccount.google.com/apppasswords), the mails with BODY.PEEK so
@@ -19,7 +20,8 @@
 #   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
 #                            Amazon's and Fnac's: those of a parcel on its way or delivered, once used
-#   mail-watch.py --backup   only if no machine checked the mails in the last 20 minutes
+#   mail-watch.py --backup   only if no machine checked the mails lately (20 minutes, longer when the Pi is set to
+#                            check less often)
 #
 # On a Mac, a mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the
 # last day), as does one that something sold ("Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, the last
@@ -73,12 +75,17 @@ REMIND_QUERY = (
     ' newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 )
 MAC = 'darwin' == sys.platform
+# Empty: its date says when this machine last checked.
+CHECKED = os.path.join(HOME, 'checked')
 # The app that reads the carriers' texts: the job that starts it, and the file it writes them in.
 TEXTS_JOB = 'dev.vumble.colisee-texts'
 TEXTS = os.path.expanduser('~/Library/Caches/colisee-mail/texts.json')
 BATCH = 20
-# --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old).
+# --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old); longer when the Pi was
+# set to check less often.
 LATELY = 20 * 60
+# How much earlier than its time a check may come: the Pi's timer starts up to a minute late, a check takes a few.
+EARLY = 5 * 60
 # Seconds to wait for an answer. A Mac that goes to sleep in the middle of a check loses its connection to Gmail, and
 # with no limit the check would wait for hours, with no other one starting meanwhile.
 PATIENCE = 60
@@ -214,8 +221,8 @@ def owner_header():
 
 def last_check(target, auth):
     """
-    How many minutes ago a machine last checked the mails, if that was lately, and the version of Colisée's orders
-    (None when it gives none).
+    How many minutes ago a machine last checked the mails, if that was lately, the version of Colisée's orders (None when
+    it gives none), and how often each machine should check: {'pi': minutes, 'mac': minutes}, 0 for never.
     """
     request = urllib.request.Request(target + '?open=mail', headers=auth)
     for attempt in range(6):
@@ -230,11 +237,34 @@ def last_check(target, auth):
             if 5 == attempt:
                 raise
             time.sleep(10)
-    at, version = known.get('readAt'), known.get('version')
+    at, version, pace = known.get('readAt'), known.get('version'), known.get('every') or {}
     if not at:
-        return None, version
+        return None, version, pace
     ago = time.time() - calendar.timegm(time.strptime(at[:19], '%Y-%m-%dT%H:%M:%S'))
-    return (round(ago / 60) if ago < LATELY else None), version
+    lately = max(LATELY, (pace.get('pi', 0) - 10) * 60)
+    return (round(ago / 60) if ago < lately else None), version, pace
+
+
+def too_early(pace):
+    """Why this machine should not check now, by the time chosen for it on Usage; None when it should."""
+    minutes = pace.get('mac' if MAC else 'pi')
+    if minutes is None:
+        return None
+    if 0 == minutes:
+        return 'turned off on Usage'
+    if not os.path.exists(CHECKED):
+        return None
+    ago = time.time() - os.path.getmtime(CHECKED)
+    if 0 <= ago < minutes * 60 - EARLY:
+        return 'checked %d min ago, set to every %d min' % (round(ago / 60), minutes)
+    return None
+
+
+def note_checked():
+    """Notes that this machine just checked, for the next time it starts."""
+    os.makedirs(HOME, exist_ok=True)
+    with open(CHECKED, 'w'):
+        pass
 
 
 def is_waiting(sent, of, version):
@@ -493,9 +523,14 @@ def main():
     target = DEV if options.dev else LIVE
     auth = {} if options.dev else owner_header()
     only_reminders = False
-    minutes, version = last_check(target, auth)
+    minutes, version, pace = last_check(target, auth)
+    now = time.strftime('%d %b %H:%M')
+    # What you start yourself always checks: the Mac's own job is the one with --backup, the Pi has only its timer.
+    early = too_early(pace) if not options.again and not options.dev and (options.backup or not MAC) else None
+    if early:
+        say('%s: skipped, %s' % (now, early) if MAC else 'Skipped, %s' % early)
+        return
     if options.backup:
-        now = time.strftime('%d %b %H:%M')
         if minutes is not None and not MAC:
             say('%s: checked %d min ago, nothing to do' % (now, minutes))
             return
@@ -527,6 +562,7 @@ def main():
             search = ['X-GM-RAW', quoted(REMIND_QUERY)]
             watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled)
             watch_texts(sent, options.again, target, auth, version)
+            note_checked()
             return
         if label:
             labelled = watch(imap, label, ['ALL'], 'label', sent, options.again, target, auth, False, version)
@@ -539,6 +575,7 @@ def main():
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
         watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled)
         watch_texts(sent, options.again, target, auth, version)
+        note_checked()
         # Done: Colisée shows when the mails were last checked.
         try:
             send(target, auth, {'site': 'mail', 'checked': True})

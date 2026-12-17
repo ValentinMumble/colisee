@@ -74,7 +74,8 @@ colisee-tracking`), and a read that finds new scans updates open pages within 15
 are not read from there: they need a browser signed in to them (Vinted answers only its own pages), which a Pi 3 (1 GB,
 32-bit) can't run; the extension in the Mac's browsers reads them.
 
-`scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00), then at 00:00, 02:00 and 06:00, each time fetching the script from this repo first: it reads Gmail
+`scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00), then at 00:00, 02:00 and 06:00, each time fetching the script from this repo first. How often each watcher checks is chosen on Usage's Watchers card
+(Redis `colisee:watch-every`, minutes, 0 for never): one started too early ends at once. It reads Gmail
 over IMAP with an app password (the mails stay unread) and posts each new mail to `/api/capture` as site `mail`. It keeps
 the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves

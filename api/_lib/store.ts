@@ -70,6 +70,16 @@ export const CHANGES = 'colisee:orders-changes';
 /** All the orders compressed, as they were at some version: a server that starts reads this and the changes since. */
 export const PACKED = 'colisee:orders-packed';
 
+/** How often each watcher checks, in minutes (0: never), as chosen on Usage, which writes it. */
+export const WATCH_EVERY = 'colisee:watch-every';
+
+export type WatchEvery = {pi: number; mac: number; tracking: number};
+
+/** The choices made, and the watchers' usual times for the others: the mails' on the Pi and the Mac, then 17TRACK. */
+export async function readWatchEvery(): Promise<WatchEvery> {
+  return {pi: 30, mac: 30, tracking: 60, ...(await redis().hgetall<Partial<WatchEvery>>(WATCH_EVERY))};
+}
+
 /** A wallet just read: it replaces that site's. */
 export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
   await redis().hset(WALLETS, {[site]: {...wallet, at: new Date().toISOString()}});

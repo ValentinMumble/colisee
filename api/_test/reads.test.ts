@@ -108,6 +108,7 @@ const {GET: getOrders, POST: postOrders} = await import('../orders.js');
 const {GET: getAds} = await import('../ads.js');
 const {GET: asks, POST: capture} = await import('../capture.js');
 const {refreshTracking} = await import('../_lib/track17.js');
+const {POST: readTracking} = await import('../tracking.js');
 
 const lamp: Order = {
   key: 'vinted:1001',
@@ -621,6 +622,41 @@ it('gives the extension the Track pages of the parcels on their way, not read la
   const response = await asks(new Request('http://localhost/api/capture?open=carrier'));
 
   expect(((await response.json()) as {ids: string[]}).ids).toEqual([page(22), page(21)]);
+});
+
+describe('how often the watchers check', () => {
+  const asked = async () => {
+    const response = await asks(new Request('http://localhost/api/capture?open=mail'));
+
+    return ((await response.json()) as {every: object}).every;
+  };
+  const track = async (agent: string) => {
+    const headers = {'user-agent': agent};
+    const response = await readTracking(
+      new Request('http://localhost/api/tracking', {method: 'POST', headers, body: '{}'}),
+    );
+
+    return (await response.json()) as {skipped?: boolean};
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('is the usual unless chosen otherwise', async () => {
+    expect(await asked()).toEqual({pi: 30, mac: 30, tracking: 60});
+    hashes['colisee:watch-every'] = {pi: 120, mac: 0};
+    expect(await asked()).toEqual({pi: 120, mac: 0, tracking: 60});
+  });
+
+  it("skips the Pi's 17TRACK hours in between, never a read you ask for", async () => {
+    vi.useFakeTimers({toFake: ['Date'], now: new Date('2026-12-17T13:02:00Z')});
+    expect((await track('curl/7.64.0')).skipped).toBeUndefined();
+    hashes['colisee:watch-every'] = {tracking: 120};
+    expect((await track('curl/7.64.0')).skipped).toBe(true);
+    expect((await track('Mozilla/5.0')).skipped).toBeUndefined();
+    vi.setSystemTime(new Date('2026-12-17T14:02:00Z'));
+    expect((await track('curl/7.64.0')).skipped).toBeUndefined();
+    hashes['colisee:watch-every'] = {tracking: 0};
+    expect((await track('curl/7.64.0')).skipped).toBe(true);
+  });
 });
 
 describe('a tracking number you give', () => {
