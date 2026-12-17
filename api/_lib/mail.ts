@@ -3,7 +3,7 @@
 
 import type {Scans} from './carriers.js';
 import {isObject} from './parse.js';
-import type {Fact} from './orders.js';
+import type {Fact, Order} from './orders.js';
 import type {Mail, MailReader, Pickup, ToSend} from './mail/common.js';
 import {LAYOUTS} from './mail/layouts.js';
 import {SHOPIFY} from './mail/shopify.js';
@@ -13,6 +13,7 @@ import {SITES_STORES} from './mail/sites-stores.js';
 import {SHOPS_A_F} from './mail/shops-a-f.js';
 import {SHOPS_G_Z} from './mail/shops-g-z.js';
 import {TRACKING} from './mail/tracking.js';
+import {plainStage, readUnknownMail, type Unknown} from './mail/unknown.js';
 
 /** Bills and subscriptions (phone, energy, tax): no purchases, left out. */
 const BILLS =
@@ -57,6 +58,19 @@ export const readMailScans = (url: URL, body: unknown): Scans[] => {
   const found = readerOf(url, body);
 
   return found?.reader.scans?.(found.mail, url) ?? [];
+};
+
+/** What a mail none of the readers got anything from tells of one of your orders, by the number it names. */
+export const readByNumber = async (
+  url: URL,
+  body: unknown,
+  orders: () => Promise<Order[]>,
+): Promise<Unknown | undefined> => {
+  if (!isObject(body) || 'string' !== typeof body.subject || BILLS.test(url.hostname)) return undefined;
+  // The orders are read only for a mail that can tell a step.
+  if (!plainStage(body.subject)) return undefined;
+
+  return readUnknownMail(body as Mail, url.hostname, await orders());
 };
 
 /** What a mail says you need to collect its parcel. */

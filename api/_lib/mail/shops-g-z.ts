@@ -170,21 +170,21 @@ const momoxTotal = (lines: string[]): string | undefined => {
 };
 
 /**
- * momox shop (second-hand books and media): its order mails from momox-shop.fr. Its "sent" mails (momox.de) list the
- * books with no prices and its invoices (medimops.de) name the order only.
+ * momox shop (second-hand books and media): its order mails from momox-shop.fr. Its "sent" mails list the books with no
+ * prices and no parcel number: they only move on an order kept from its order mail. Its invoices (medimops.de) name the
+ * order only.
  */
 const momox = (mail: Mail): Fact[] => {
   const lines = linesOf(mail);
   const number = `${mail.subject}\n${lines.join('\n')}`.match(/(?:#\s*|n°\s*|commande\s+(?::\s*)?)(\d{6,})/i)?.[1];
   if (!number) return [];
+  const about = {domain: 'momox-shop.fr', number, shop: 'momox shop', stage: mailStage(mail.subject)};
+  if ('shipped' === about.stage) return [shopOrder(mail, about)];
   const pictures = picturesOf(mail).filter(picture => /medimops\.eu\/product\//.test(picture));
 
   return sure(
     shopOrder(mail, {
-      domain: 'momox-shop.fr',
-      number,
-      shop: 'momox shop',
-      stage: mailStage(mail.subject),
+      ...about,
       ...named(withPhotos(momoxItems(lines), pictures)),
       ...money(momoxTotal(lines)),
     }),

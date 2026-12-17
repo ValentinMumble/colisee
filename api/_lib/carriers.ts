@@ -21,6 +21,8 @@ export type Scans = {
   lastMile?: LastMile;
   /** The pick-up point it goes to, for a purchase whose site names none. */
   point?: PickupPoint;
+  /** The start of the title of the sale it is the parcel of: it ties a number no order has yet (Vinted Go's mail). */
+  sold?: string;
 };
 
 /** The Track page a person opens, for the carriers whose address is known from the number alone. */

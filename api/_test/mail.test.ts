@@ -335,7 +335,9 @@ describe('Tracking mails', () => {
   it("read Vinted Go's mail that it has the parcel you dropped off as a step of that parcel", () => {
     const read = readMailPage('no-reply@vinted.com', {
       subject: 'Nous allons nous occuper de ton colis ! #1234567890123456',
-      html: '<p>Numéro de suivi :</p><p>1234567890123456</p>',
+      html:
+        '<p>Numéro de suivi :</p><p>1234567890123456</p><p>Détails de la commande</p><p>An example brass be...</p>' +
+        '<p>25.00 €</p>',
     });
 
     expect(read.facts).toEqual([]);
@@ -344,6 +346,7 @@ describe('Tracking mails', () => {
         trackingNumber: '1234567890123456',
         stage: 'shipped',
         steps: [{at: '2026-03-02T09:00:00.000Z', label: 'Handed to the carrier'}],
+        sold: 'An example brass be',
       },
     ]);
   });

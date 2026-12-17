@@ -21,7 +21,7 @@ import {
   tiesOf,
   withShipmentOrders,
 } from './orders.js';
-import type {trackingOf} from './numbers.js';
+import {pageOfNumber, type trackingOf} from './numbers.js';
 import {withShopPhoto} from './photos.js';
 import {settledToday} from './shops.js';
 import {countTraffic} from './traffic.js';
@@ -830,6 +830,47 @@ export const boughtFrom = (orders: Order[], sender: string, sent: string): Order
 
 export const orderFrom = async (sender: string, sent: string): Promise<Order | undefined> =>
   boughtFrom(Object.values(await allOrders()), sender, sent);
+
+const plain = (title: string): string => title.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The Vinted sale a parcel you dropped off is of, when its number is in no order: the only one of the month before whose
+ * title starts with those words, not delivered yet and with no tracking number. None when two could be.
+ */
+export const soldAs = (orders: Order[], title: string, sent: string): Order | undefined => {
+  const start = plain(title);
+  if (start.length < 4) return undefined;
+  const at = Date.parse(sent);
+  const found = orders.filter(order => {
+    const placed = Date.parse(order.createdAt ?? '');
+
+    return (
+      'vinted' === order.site &&
+      'sale' === order.side &&
+      ['ongoing', 'paid', 'shipped'].includes(order.stage ?? '') &&
+      !order.trackingNumber &&
+      placed <= at &&
+      at - 30 * 86_400_000 < placed &&
+      plain(order.title).startsWith(start)
+    );
+  });
+
+  return 1 === found.length ? found[0] : undefined;
+};
+
+/** Gives a sale the number of the parcel you dropped off for it, told by its title, when no order has that number. */
+export async function tieSoldParcel({trackingNumber, sold, steps}: Scans): Promise<void> {
+  if (!sold) return;
+  const orders = Object.values(await allOrders());
+  if (orders.some(order => isOfParcel(order, trackingNumber))) return;
+  const order = soldAs(orders, sold, steps[0].at);
+  if (!order) return;
+  const trackingUrl = pageOfNumber('Vinted Go', trackingNumber);
+  const id = order.key.slice('vinted:'.length);
+  await saveFacts([
+    {site: 'vinted', id, side: 'sale', timeline: [], carrier: 'Vinted Go', trackingNumber, trackingUrl},
+  ]);
+}
 
 /**
  * Whether a purchase reached that pick-up point about when a text said a parcel did (from two days before): its mail told

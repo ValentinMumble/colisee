@@ -1,9 +1,10 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {isNotice, readMailPickup, readMailToSend} from './_lib/mail.js';
+import {isNotice, readByNumber, readMailPickup, readMailToSend} from './_lib/mail.js';
 import {SITES, type Fact, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
 import {
+  allOrders,
   noteChanged,
   noteRead,
   isKnownAt,
@@ -18,6 +19,7 @@ import {
   saveFacts,
   saveScans,
   saveWallet,
+  tieSoldParcel,
   tieToStored,
   trackPagesToRead,
 } from './_lib/store.js';
@@ -179,12 +181,24 @@ const read = (request: Request) =>
     } catch {
       // Not JSON: nothing to tell from it.
     }
-    const {facts, scans, ads, wallet, order} = readPage({
+    const {
+      facts: readFacts,
+      scans: readScans,
+      ads,
+      wallet,
+      order,
+    } = readPage({
       site: site as Site | 'carrier' | 'mail',
       url,
       body: parsed,
       request: askedFor,
     });
+    // A mail no reader got anything from (a shop's new words): the order or parcel it names by a number Colisée has.
+    const unknown =
+      'mail' === site && 0 === readFacts.length + readScans.length && !isNotice(new URL(url), parsed)
+        ? await readByNumber(new URL(url), parsed, async () => Object.values(await allOrders()))
+        : undefined;
+    const {facts, scans} = unknown ?? {facts: readFacts, scans: readScans};
     // A carrier's Track page: its scans join the order with that tracking number.
     if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
     // A mail (scripts/mail-watch.py): the orders a shop's mail tells, or the scans a carrier's mail tells, which join
@@ -195,6 +209,7 @@ const read = (request: Request) =>
       if (isNotice(new URL(url), parsed)) return json({read: 1, orders: 0, added: 0, notice: true});
       const tied = (await tieToStored(facts)).map(fact => ({...fact, fill: true}));
       const saved = await saveFacts(tied);
+      for (const scan of scans) await tieSoldParcel(scan);
       const scanned = await saveScans(scans, 'mail');
 
       // What you need to collect its parcel, while you have not: the Mac's watcher makes a reminder of it.
@@ -226,6 +241,8 @@ const read = (request: Request) =>
         send,
         // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
         stage: facts[0]?.stage ?? scans[0]?.stage,
+        // Read by its numbers only, it may still hold something for you: the watcher leaves it in your inbox.
+        ...(unknown?.keep ? {keep: true} : {}),
       });
     }
     // A replay (scripts/replay-captures.mjs) reads old pages again for their orders only: an old list of your ads would

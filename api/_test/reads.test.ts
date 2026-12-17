@@ -379,6 +379,30 @@ describe('A mail that leaves you something to do', () => {
     );
   const parcel: Order = {...lamp, side: 'purchase', trackingNumber: '10203040'};
 
+  it('gives the sale you dropped off its number by the start of its title, unless two could be', async () => {
+    const {trackingNumber: _, ...open} = {...lamp, title: 'An example brass bell', stage: 'paid' as const};
+    const droppedOff = () =>
+      send(
+        'Nous allons nous occuper de ton colis ! #1234567890123456',
+        'Détails de la commande\nAn example brass be...\n25.00 €',
+        'vinted.com',
+      );
+    hashes[ORDERS] = {[open.key]: open, 'vinted:2': {...open, key: 'vinted:2'}};
+    hashes[VERSIONS] = {orders: 2, others: 1};
+    expect(await droppedOff()).toMatchObject({read: 0, waiting: true});
+
+    hashes[ORDERS] = {[open.key]: open, 'vinted:2': {...open, key: 'vinted:2', title: 'A desk lamp'}};
+    hashes[VERSIONS] = {orders: 3, others: 1};
+    expect(await droppedOff()).toMatchObject({read: 1, waiting: false});
+    expect((await allOrders())[open.key]).toMatchObject({
+      stage: 'shipped',
+      carrier: 'Vinted Go',
+      trackingNumber: '1234567890123456',
+      trackingUrl: 'https://vintedgo.com/fr/tracking/1234567890123456',
+    });
+    expect((await allOrders())['vinted:2'].trackingNumber).toBeUndefined();
+  });
+
   beforeEach(() => {
     hashes[ORDERS] = {[parcel.key]: parcel};
   });

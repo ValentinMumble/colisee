@@ -400,20 +400,26 @@ const readVinted = (mail: Mail): Fact[] => {
   return readVintedReceipt(mail);
 };
 
-/** Vinted Go's "Nous allons nous occuper de ton colis !": the parcel you dropped off, by its tracking number. */
+/**
+ * Vinted Go's "Nous allons nous occuper de ton colis !": the parcel you dropped off, by its tracking number, and what is
+ * in it ("Example brass be..." over its price), which tells the sale while Vinted's pages have not given the number.
+ */
 const readVintedDropOff = (mail: Mail): Scans[] => {
   const number = mail.subject.match(/occuper de ton colis\s*!?\s*#([A-Z0-9]{8,30})$/i)?.[1];
   const sent = sentAt(mail);
+  if (!number || !sent) return [];
+  const lines = linesOf(mail);
+  const at = lines.findIndex(line => /^détails de la commande$/i.test(line));
+  const sold = at < 0 ? undefined : lines[at + 1]?.replace(/\s*(?:\.{3}|…)$/, '');
 
-  return number && sent
-    ? [
-        {
-          trackingNumber: number.toUpperCase(),
-          stage: 'shipped',
-          steps: [{at: sent, label: 'Handed to the carrier'}],
-        },
-      ]
-    : [];
+  return [
+    {
+      trackingNumber: number.toUpperCase(),
+      stage: 'shipped',
+      steps: [{at: sent, label: 'Handed to the carrier'}],
+      ...(sold ? {sold} : {}),
+    },
+  ];
 };
 
 /** Leboncoin's mails with nothing to keep or do: your ad is online, changed or removed, money on its way to your bank. */

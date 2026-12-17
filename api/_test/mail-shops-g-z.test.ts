@@ -136,6 +136,17 @@ describe('momox shop', () => {
       price: 1019,
     });
   });
+
+  it('moves the order on from its "sent" mail, which names the books with no price', () => {
+    const [fact] = readMailOf('service@service.momox-shop.fr', {
+      subject: "Confirmation d'expédition de votre commande 900800701",
+      html: paragraphs('N° de commande : 900800701', 'Example Album - Live', '- 0000000000001 -', 'CD'),
+      date: new Date(Date.now() - 86_400_000).toISOString(),
+    });
+
+    expect(fact).toMatchObject({id: 'momox-shop.fr/900800701', stage: 'shipped', timeline: [{label: 'Shipped'}]});
+    expect(fact.title).toBeUndefined();
+  });
 });
 
 describe('Probikeshop', () => {

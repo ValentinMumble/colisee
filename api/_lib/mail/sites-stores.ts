@@ -315,7 +315,9 @@ const fnac = (mail: Mail, url: URL): Fact[] => {
   if (/^photos?\./.test(url.hostname)) return fnacPhoto(mail);
   if (/^votre commande fnac\.com du\b/i.test(mail.subject)) return fnacOrders(mail);
   if (/^votre commande fnac\.com est confirm[ée]e/i.test(mail.subject)) return fnacConfirmed(mail);
-  if (/^votre colis est en route\b|^la commande fnac\.com\b.*\b(?:envoy|exp[ée]di)[ée]e/i.test(mail.subject)) {
+  if (
+    /^votre (?:dernier )?colis est en route\b|^la commande fnac\.com\b.*\b(?:envoy|exp[ée]di)[ée]e/i.test(mail.subject)
+  ) {
     return fnacShipped(mail);
   }
 

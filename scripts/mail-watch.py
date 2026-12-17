@@ -302,6 +302,21 @@ def wait(sent, of, version):
         sent['waiting:' + of] = version
 
 
+def deployment(version):
+    """Which Colisée that is: the version of its orders starts with it."""
+    return version.split('.')[0]
+
+
+def is_settled(sent, of, source, version):
+    """
+    Whether a mail needs no sending now: Colisée took what it tells, or it waits. One outside the label that Colisée found
+    nothing in is sent once more to each new Colisée, whose readers may know its words by then.
+    """
+    if of not in sent:
+        return is_waiting(sent, of, version)
+    return bool(sent[of]) or 'label' == source or version is None or deployment(version) == sent.get('unread:' + of)
+
+
 # Makes a reminder in the default list, due all day on the last day to do it: name, notes, year, month, day.
 REMINDER = '''
 on run argv
@@ -446,7 +461,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
         for uid in uids
         if uid in ids
         and ids[uid] not in skip
-        and (again or (ids[uid] not in sent and not is_waiting(sent, ids[uid], version)))
+        and (again or not is_settled(sent, ids[uid], source, version))
     ]
     say('%s: %d mails, %d to send' % (source, len(uids), len(todo)))
     to_trash = []
@@ -489,11 +504,15 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 say('  read %s%s' % (mail, told_of(answer)))
                 # Amazon's, Fnac's or a shop's mail of an order stays, and so does the one with a locker's code; their other
                 # parcel mails go.
-                if trash and (source not in ('recent', 'shop') or answer.get('stage') in ('shipped', 'delivered', 'done')):
+                # One read only by a number in it stays when it may hold more (a code, a carrier's question).
+                is_step = source not in ('recent', 'shop') or answer.get('stage') in ('shipped', 'delivered', 'done')
+                if trash and is_step and not answer.get('keep'):
                     to_trash.append(uid)
                     continue
             else:
                 say('  nothing in %s' % mail)
+                if 'label' != source and version is not None:
+                    sent['unread:' + ids[uid]] = deployment(version)
             sent[ids[uid]] = answer.get('read', 0)
     if to_trash:
         trash_folder = next(raw for flags, raw, _ in folders(imap) if '\\Trash' in flags)
@@ -640,8 +659,12 @@ def main():
             say('Could not tell Colisée the check is done: %s' % error)
     finally:
         os.makedirs(HOME, exist_ok=True)
-        # A mail or text that got its answer waits no more.
-        sent = {of: told for of, told in sent.items() if not (of.startswith('waiting:') and of[8:] in sent)}
+        # A mail or text that got its answer waits no more, nor is one read at last to be sent again.
+        sent = {
+            of: told
+            for of, told in sent.items()
+            if not (of.startswith('waiting:') and of[8:] in sent or of.startswith('unread:') and sent.get(of[7:]))
+        }
         with open(state + '.new', 'w') as file:
             json.dump(sent, file)
         os.replace(state + '.new', state)
