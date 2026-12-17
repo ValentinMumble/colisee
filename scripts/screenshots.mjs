@@ -293,9 +293,20 @@ const browser = await chromium.launch();
 /** A page of the app at this size, its /api answered with the sample orders. */
 const open = async (viewport, path = '/', ready = '.order') => {
   const context = await browser.newContext({viewport, deviceScaleFactor: 2, colorScheme: 'dark'});
-  await context.route('**/api/orders', route => route.fulfill({json: {orders: ORDERS, wallets: WALLETS}}));
-  await context.route('**/api/ads', route => route.fulfill({json: ADS}));
-  await context.route('**/api/capture', route => route.fulfill({json: {running: true}}));
+  // Every call to /api is answered here, whatever it asks (?since=...): one let through would reach your real orders.
+  const answers = {
+    '/api/orders': {orders: ORDERS, wallets: WALLETS, version: 'sample'},
+    '/api/ads': {ads: ADS, version: 'sample'},
+    '/api/capture': {running: true},
+  };
+  await context.route(
+    url => url.pathname.startsWith('/api/'),
+    route => {
+      const answer = answers[new URL(route.request().url()).pathname];
+
+      return answer ? route.fulfill({json: answer}) : route.abort();
+    },
+  );
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${PORT}${path}`);
   await page.waitForSelector(ready);
