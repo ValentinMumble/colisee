@@ -1,5 +1,5 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {isNotice, readByNumber, readMailPickup, readMailToSend} from './_lib/mail.js';
+import {isKept, isNotice, readByNumber, readMailPickup, readMailToSend} from './_lib/mail.js';
 import {SITES, type Fact, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
@@ -241,8 +241,8 @@ const read = (request: Request) =>
         send,
         // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
         stage: facts[0]?.stage ?? scans[0]?.stage,
-        // Read by its numbers only, it may still hold something for you: the watcher leaves it in your inbox.
-        ...(unknown?.keep ? {keep: true} : {}),
+        // It may still hold something for you (a code for the driver, or words no reader knows): the watcher leaves it.
+        ...((unknown?.keep ?? isKept(new URL(url), parsed)) ? {keep: true} : {}),
       });
     }
     // A replay (scripts/replay-captures.mjs) reads old pages again for their orders only: an old list of your ads would

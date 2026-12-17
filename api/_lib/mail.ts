@@ -87,6 +87,13 @@ export const readMailToSend = (url: URL, body: unknown): ToSend | undefined => {
   return found?.reader.toSend?.(found.mail);
 };
 
+/** Whether a mail should stay in your inbox although Colisée took its step. */
+export const isKept = (url: URL, body: unknown): boolean => {
+  const found = readerOf(url, body);
+
+  return found?.reader.keep?.(found.mail) ?? false;
+};
+
 /** Whether a mail tells no step and asks nothing of you, so there is nothing left to do with it. */
 export const isNotice = (url: URL, body: unknown): boolean => {
   const found = readerOf(url, body);

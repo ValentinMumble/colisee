@@ -41,6 +41,8 @@ export type MailReader = {
    * have the parcel, or makes a reminder of it (on the Mac) and then lets it go.
    */
   pickup?: (mail: Mail) => Pickup | undefined;
+  /** Whether a mail that tells a step also holds something you may need (a code for the driver): it stays in your inbox. */
+  keep?: (mail: Mail) => boolean;
   /** That you sold something and have to confirm or send it: the same, until it is on its way. */
   toSend?: (mail: Mail) => ToSend | undefined;
 };

@@ -1,7 +1,7 @@
 // The mail readers against small made-up mails, shaped like the shops' own (no real orders, names or numbers), sent
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
-import {isNotice, readMailPickup, readMailToSend} from '../_lib/mail.js';
+import {isKept, isNotice, readMailPickup, readMailToSend} from '../_lib/mail.js';
 import {readMailOf, readMailPage} from './mails.js';
 
 describe('Shopify', () => {
@@ -330,6 +330,36 @@ describe('Tracking mails', () => {
         timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Finished'}],
       },
     ]);
+  });
+
+  it("read Colissimo's mails by their title, with the planned day, and keep those with a code or a missed delivery", () => {
+    const lines = (...said: string[]) => ({
+      subject: 'Votre colis arrive !',
+      html: said.map(line => `<p>${line}</p>`).join(''),
+    });
+    const scan = (...said: string[]) => readMailPage('noreply@notif-colissimo-laposte.info', lines(...said)).scans?.[0];
+    const isLeft = (...said: string[]) => isKept(new URL('mail://notif-colissimo-laposte.info/1'), lines(...said));
+    const parcel = ['N° du colis', '6A00000000001', 'Votre colis', 'EXAMPLE'];
+    const transit = ['En transit', ...parcel, 'est en transit.', 'Il sera livré', 'mercredi 4 mars'];
+    const today = ['Jour de livraison', ...parcel, 'Il sera livré', "aujourd'hui", 'code confidentiel suivant :'];
+
+    expect(scan(...transit)).toEqual({
+      trackingNumber: '6A00000000001',
+      stage: 'shipped',
+      steps: [{at: '2026-03-02T09:00:00.000Z', label: 'In transit'}],
+      expected: {day: '2026-03-04'},
+    });
+    expect(scan(...transit, 'entre 10:00 et 14:00')?.expected).toEqual({day: '2026-03-04', from: '10:00', to: '14:00'});
+    expect(scan(...today)).toMatchObject({steps: [{label: 'Out for delivery'}], expected: {day: '2026-03-02'}});
+    expect(scan('Nouvelle livraison', ...parcel, 'Echec de livraison')).toMatchObject({
+      steps: [{label: 'Could not be delivered'}],
+      expected: null,
+    });
+    expect(scan('Colis livré', ...parcel, 'a été livré')?.stage).toBe('delivered');
+    expect(scan('Offre du jour', ...parcel)).toBeUndefined();
+    expect(isLeft(...transit)).toBe(false);
+    expect(isLeft(...today)).toBe(true);
+    expect(isLeft('Nouvelle livraison', ...parcel, 'Echec de livraison')).toBe(true);
   });
 
   it("read Vinted Go's mail that it has the parcel you dropped off as a step of that parcel", () => {

@@ -179,6 +179,47 @@ export const parisClock = (at: number): {until: string; hour: string} => {
   return {until, hour: time.slice(0, 5)};
 };
 
+/** Colissimo's mails about a parcel: the title each opens with, and the step it tells. */
+const COLISSIMO_STEPS: {title: RegExp; stage: 'shipped' | 'delivered'; label: string}[] = [
+  {title: /^confirmation (?:de )?dépôt$/i, stage: 'shipped', label: 'Dropped off by the sender'},
+  {title: /^en transit$/i, stage: 'shipped', label: 'In transit'},
+  {title: /^jour de livraison$/i, stage: 'shipped', label: 'Out for delivery'},
+  {title: /^incident (?:de )?livraison$/i, stage: 'shipped', label: 'Delayed'},
+  {title: /^nouvelle livraison$/i, stage: 'shipped', label: 'Could not be delivered'},
+  {title: /^colis livré$/i, stage: 'delivered', label: 'Delivered'},
+];
+
+/**
+ * Colissimo's mails, yours or of a parcel you sent: its step (by the title over the parcel's number: one subject serves
+ * several), and the planned day with its hours ("Il sera livré", "samedi 19 décembre", "entre 10:00 et 14:00"). A delay
+ * or a missed delivery ends the plan.
+ */
+const readColissimo = (mail: Mail): Scans[] => {
+  const lines = linesOf(mail);
+  const at = lines.findIndex(line => /^n° du colis\b/i.test(line));
+  const number = `${lines[at] ?? ''} ${lines[at + 1] ?? ''}`.match(/colis\s*:?\s*([A-Z0-9]{11,15})\b/i)?.[1];
+  const step = COLISSIMO_STEPS.find(({title}) => lines.slice(0, Math.max(at, 0)).some(line => title.test(line)));
+  const sent = sentAt(mail);
+  if (!number || !step || !sent) return [];
+  const planned = lines.findIndex(line => /^il sera livré$/i.test(line));
+  const [said = '', hours = ''] = planned < 0 ? [] : lines.slice(planned + 1);
+  const day = /^aujourd.hui$/i.test(said) ? parisClock(Date.parse(sent)).until : dayOf(said, sent);
+  const [, from, to] = hours.match(/^entre (\d{2}:\d{2}) et (\d{2}:\d{2})$/i) ?? [];
+  const isOff = ['Delayed', 'Could not be delivered'].includes(step.label);
+
+  return [
+    {
+      trackingNumber: number.toUpperCase(),
+      stage: step.stage,
+      steps: [{at: sent, label: step.label}],
+      ...(day ? {expected: {day, ...(from && to ? {from, to} : {})}} : isOff ? {expected: null} : {}),
+    },
+  ];
+};
+
+/** A code to show the driver, or a delivery to plan again: yours to act on. */
+const isColissimoKept = (mail: Mail): boolean => /code confidentiel|echec de livraison/i.test(linesOf(mail).join(' '));
+
 /** A sale to confirm ("vous avez 48 heures pour confirmer"), then to drop off ("vous avez 3 jours pour déposer"). */
 const leboncoinToSend = (mail: Mail): ToSend | undefined => {
   const subject = mail.subject.trim();
@@ -452,6 +493,13 @@ export const TRACKING: MailReader[] = [
     // "Votre colis n'attend que vous": to everyone, about no parcel.
     notice: mail => /votre colis n.attend que vous/i.test(mail.subject),
     pickup: pickupAtMondialRelay,
+  },
+  {
+    name: 'Colissimo',
+    from: /(^|\.)notif-colissimo-laposte\.info$/,
+    read: () => [],
+    scans: readColissimo,
+    keep: isColissimoKept,
   },
   {
     name: 'Leboncoin',
