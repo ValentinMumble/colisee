@@ -1,7 +1,7 @@
 // Colisée Texts: hands the mail watcher (scripts/mail-watch.py) the carriers' texts among your messages, and nothing
 // else. macOS keeps the messages behind Full Disk Access, which would open all your files to every Python script if
 // Python had it, so this small app has it instead, and gives only texts about a parcel sent under one of the names below
-// in the last two weeks. It opens the messages read-only, opens no link and sends nothing.
+// in the last week. It opens the messages read-only, opens no link and sends nothing.
 //
 // The watcher starts it (launchctl kickstart, so macOS counts the permission as this app's own, not Python's), reads
 // ~/Library/Caches/colisee-mail/texts.json, which only you can read, and deletes it.
@@ -13,7 +13,7 @@ import SQLite3
 let carriers = [
   "MRELAY", "Pickup", "VintedGo", "DECATHLON", "Colissimo", "Chronopost", "GLSFrance", "DPD France", "FedEx", "38238",
 ]
-let days = 14.0
+let days = 7.0
 
 struct Text: Encodable {
   let id: String

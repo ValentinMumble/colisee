@@ -1,3 +1,4 @@
+import {gunzipSync, gzipSync} from 'node:zlib';
 import {isDeepStrictEqual} from 'node:util';
 import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
@@ -61,11 +62,13 @@ export const WALLETS = 'colisee:wallets';
  * How many times the orders (`orders`) and everything else the lists are made of (`others`: ads, conversations, your
  * answers) were changed. A page or a server holding a list asks for these two numbers rather than for the list: the
  * orders alone are 0.7 MB, and the shared Redis has 10 GB of reads a month for every app. `logged`: how many of the
- * changes to the orders CHANGES names.
+ * changes to the orders CHANGES names. `packed`, `packedAt`: the version PACKED holds, and when it was read.
  */
 export const VERSIONS = 'colisee:versions';
 /** The keys each change to the orders wrote or removed, the latest last: a server reads those, not all the orders. */
 export const CHANGES = 'colisee:orders-changes';
+/** All the orders compressed, as they were at some version: a server that starts reads this and the changes since. */
+export const PACKED = 'colisee:orders-packed';
 
 /** A wallet just read: it replaces that site's. */
 export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
@@ -128,7 +131,7 @@ export function redis() {
   return client;
 }
 
-type Versions = {orders?: number; others?: number; logged?: number};
+type Versions = {orders?: number; others?: number; logged?: number; packed?: number; packedAt?: number};
 
 const readVersions = async (): Promise<Versions | null> => await redis().hgetall<Versions>(VERSIONS);
 
@@ -160,8 +163,41 @@ const HELD_FOR = 60 * 60 * 1000;
 const CHANGES_KEPT = 200;
 /** A change to more orders than this names none: reading them all costs about the same. */
 const MANY = 200;
+/** How long PACKED serves: each day all the orders are read once, whatever the count says. */
+const PACKED_FOR = 24 * 60 * 60 * 1000;
+/** PACKED is made again once this many orders changed since: reading them costs more than the new copy saves. */
+const REPACK_AFTER = 60;
 /** The orders as this server last read or wrote them, kept between calls. */
 let held: Held | null = null;
+
+type Packed = {version: number; logged: number; orders: string};
+
+/** Keeps the orders compressed for the servers that start later. Failing only costs them a longer read. */
+async function pack({version, logged, orders}: Held, packedAt: number): Promise<void> {
+  const packed: Packed = {version, logged, orders: gzipSync(JSON.stringify(orders)).toString('base64')};
+  try {
+    await redis().multi().set(PACKED, packed).hset(VERSIONS, {packed: version, packedAt}).exec();
+  } catch {
+    // The next server to start tries again.
+  }
+}
+
+/** The orders from PACKED and the changes since; null when it is too old, or not there. */
+async function fromPacked({orders: version = 0, packed, packedAt = 0}: Versions): Promise<Held | null> {
+  if (undefined === packed || CHANGES_KEPT < version - packed || PACKED_FOR < Date.now() - packedAt) return null;
+  const kept = await redis().get<Packed>(PACKED);
+  if (!kept) return null;
+  const orders = JSON.parse(gunzipSync(Buffer.from(kept.orders, 'base64')).toString()) as Record<string, Order>;
+  const started: Held = {version: kept.version, logged: kept.logged, readAt: Date.now(), orders};
+  const caughtUp = started.version === version ? started : await withChanges(started, version);
+  if (caughtUp && REPACK_AFTER < changedBetween(orders, caughtUp.orders)) await pack(caughtUp, packedAt);
+
+  return caughtUp;
+}
+
+/** How many orders a catch-up read again (it keeps the others as they are, the same objects). */
+const changedBetween = (before: Record<string, Order>, after: Record<string, Order>): number =>
+  Object.keys(after).filter(key => before[key] !== after[key]).length;
 
 /**
  * The orders a server holds with the changes made since, reading only the orders those name. Null when it cannot tell:
@@ -194,18 +230,22 @@ async function withChanges(before: Held, version: number): Promise<Held | null> 
 }
 
 /**
- * Every order by key: those this server holds, with the ones changed since read again, else all of them read. Not to be
- * changed in place.
+ * Every order by key: those this server holds, or the compressed ones when it just started, with the ones changed since
+ * read again; else all of them read. Not to be changed in place.
  */
 export async function allOrders(): Promise<Record<string, Order>> {
-  const {orders: version, logged = 0} = (await readVersions()) ?? {};
+  const versions = (await readVersions()) ?? {};
+  const {orders: version, logged = 0} = versions;
   if (undefined !== version && held && Date.now() - held.readAt < HELD_FOR) {
     if (held.version === version) return held.orders;
     const caughtUp = await withChanges(held, version);
     if (caughtUp) return (held = caughtUp).orders;
   }
+  const started = undefined === version ? null : await fromPacked(versions);
+  if (started) return (held = started).orders;
   const orders = (await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {};
   held = undefined === version ? null : {version, logged, readAt: Date.now(), orders};
+  if (held) await pack(held, held.readAt);
 
   return orders;
 }

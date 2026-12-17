@@ -89,7 +89,7 @@ didn't, those reminders aside. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
 `npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
 
-On the Mac it also sends the carriers' texts of the last two weeks, as site `text`. `npm run texts` builds and installs the
+On the Mac it also sends the carriers' texts of the last week, as site `text`. `npm run texts` builds and installs the
 small app that reads them (`scripts/texts/`, needs Xcode and an Apple Development certificate), to allow once in System
 Settings, Privacy & Security, Full Disk Access: it gives only texts about a parcel sent under a carrier's name (Mondial
 Relay, Pickup, Colissimo, Chronopost, GLS, DPD, FedEx, UPS, Vinted Go, Decathlon), never your other messages, and opens no
@@ -192,7 +192,7 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15
   seconds: Redis `colisee:changed-at`). The lists only travel when they changed: the page sends the version it holds
   (Redis `colisee:versions`), and the server keeps the orders in memory between calls and reads only those changed since
-  (`colisee:orders-changes`).
+  (`colisee:orders-changes`). One that just started begins from a compressed copy of them (`colisee:orders-packed`).
 
 A tap on the totals in the title bar opens **Stats** (`/stats`), a dashboard (on a wide screen, the headline figures across the top, then
 two columns): the balance (sold, bought, the difference, what resales made), each

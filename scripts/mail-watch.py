@@ -27,7 +27,7 @@
 # <item>", ticks "Confirm <item>" and stays until the parcel is sent. The Pi has no Reminders: it leaves those mails to
 # the Mac, which looks for them even when the Pi checked the rest.
 #
-# The Mac also sends the carriers' texts of the last two weeks (site "text"), read by a small app of their own
+# The Mac also sends the carriers' texts of the last week (site "text"), read by a small app of their own
 # (scripts/texts/, npm run texts): their steps join the orders, and their codes become reminders too. Texts stay in Messages.
 #
 #   mail-watch.py --dev      to npm run dev (http://127.0.0.1:5195) rather than colisee.vumble.dev
@@ -428,7 +428,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
 
 
 def carriers_texts():
-    """The carriers' texts of the last two weeks, from the app that may read your messages; none when it is not there."""
+    """The carriers' texts of the last week, from the app that may read your messages; none when it is not there."""
     if not MAC or not os.path.exists(os.path.expanduser('~/Library/LaunchAgents/%s.plist' % TEXTS_JOB)):
         return []
     if os.path.exists(TEXTS):
@@ -472,7 +472,7 @@ def watch_texts(sent, again, target, auth, version):
         if reminder_of(answer) and not remind(answer):
             continue
         # No order has its parcel's number yet: sent again when Colisée's orders changed, until one does or the text is
-        # two weeks old.
+        # a week old.
         if answer.get('waiting'):
             wait(sent, ids[text['id']], version)
             say('  no order yet for a text from %s' % text['from'])

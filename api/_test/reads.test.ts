@@ -69,6 +69,7 @@ vi.mock('@upstash/redis', () => {
         hincrby: (key: string, field: string, by: number) => queue(() => this.hincrby(key, field, by)),
         rpush: (key: string, value: unknown) => queue(() => this.rpush(key, value)),
         ltrim: (key: string, start: number) => queue(() => this.ltrim(key, start)),
+        set: (key: string, value: unknown) => queue(() => this.set(key, copy(value))),
         lrange: (key: string, start: number) => queue(() => this.lrange(key, start)),
         exec: async () => {
           const answers: unknown[] = [];
@@ -231,6 +232,58 @@ describe('Reading all the orders', () => {
 
     expect(wholeReads).toBe(2);
     expect(await listVersion()).toBeNull();
+  });
+});
+
+describe('A server that starts', () => {
+  /** The same code with nothing in memory, as on a new server. */
+  const start = async () => {
+    vi.resetModules();
+
+    return await import('../_lib/store.js');
+  };
+
+  it('reads the compressed orders and those changed since, not all of them', async () => {
+    await allOrders();
+    await saveFacts([page]);
+    await writeOrders([{...bell, key: 'leboncoin:3'}], [bell.key]);
+    ordersRead = [];
+
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect(ordersRead.sort()).toEqual(['leboncoin:2', 'leboncoin:3', 'vinted:1001']);
+    expect(wholeReads).toBe(1);
+  });
+
+  it('compresses them again once many changed, so the next one has little to catch up on', async () => {
+    await allOrders();
+    await writeOrders(Array.from({length: 61}, (_, count) => ({...bell, key: `leboncoin:${count + 10}`})));
+    await (await start()).allOrders();
+    ordersRead = [];
+
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect(ordersRead).toEqual([]);
+    expect(wholeReads).toBe(1);
+  });
+
+  it('reads them all when the copy is over a day old, too far behind, or a change was not named', async () => {
+    const whole = async () => {
+      wholeReads = 0;
+      expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+
+      return wholeReads;
+    };
+    await allOrders();
+    expect(await whole()).toBe(0);
+
+    hashes[VERSIONS].packedAt = Date.now() - 25 * 60 * 60 * 1000;
+    expect(await whole()).toBe(1);
+
+    for (let count = 0; count < 201; count++) await writeOrders([{...bell, price: count}]);
+    expect(await whole()).toBe(1);
+
+    hashes[ORDERS] = {...hashes[ORDERS], [bell.key]: {...bell, title: 'Written by older code'}};
+    hashes[VERSIONS].orders = Number(hashes[VERSIONS].orders) + 1;
+    expect(await whole()).toBe(1);
   });
 });
 
