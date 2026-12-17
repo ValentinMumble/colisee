@@ -342,8 +342,45 @@ describe('Amazon', () => {
   })}</script>
 <h3 class="a-spacing-small">${'ORDERED' === milestone ? 'Informations sur la livraison' : 'Expédié avec Amazon'}</h3>
 <a href="/pixel?old_oo=0&amp;ts=${clock}">x</a>`;
+  const scansOf = (...days: [string, [string, string, string][]][]) =>
+    `<div id="tracking-events-container"><div class="a-row tracking-event-trackingId-text"><h4> Numéro de suivi&nbsp;: FR0000000001 </h4></div>${days
+      .map(
+        ([day, scans]) =>
+          `<span class="tracking-event-date">${day}</span>${scans
+            .map(
+              ([time, name, place]) =>
+                `<span class="tracking-event-time">${time}</span><span class="vertical-line"></span><span class="tracking-event-message">${name}</span><span class="tracking-event-location">${place}</span>`,
+            )
+            .join('')}`,
+      )
+      .join('')}</div>`;
   const trackUrl =
     'https://www.amazon.fr/progress-tracker/package?orderId=000-0000000-0000008&_encoding=UTF8&shipmentId=AbCdEfG&packageIndex=0&vt=NOTIFICATIONS';
+
+  it("reads the scans of a parcel's tracking page by time, with their place, and leaves out one with no time", () => {
+    const page =
+      trackPage('SHIPPED', 'Livraison prévue demain') +
+      scansOf(
+        [
+          'mercredi 16 décembre',
+          [
+            ['14:06', 'Le colis a quitté le centre Amazon', 'Lyon, Auvergne-Rhône-Alpes FR'],
+            ['2:31', 'Le colis est arrivé dans un centre Amazon', 'Lyon, Auvergne-Rhône-Alpes FR'],
+          ],
+        ],
+        ['mardi 15 décembre', [['', "Le colis a quitté les locaux de l'expéditeur", '']]],
+      );
+    expect(readPage({site: 'amazon', url: trackUrl, body: page}).scans).toEqual([
+      {
+        trackingNumber: 'FR0000000001',
+        steps: [
+          {at: '2026-12-16T01:31:00.000Z', label: 'Arrived at a depot', detail: 'Lyon, Auvergne-Rhône-Alpes FR'},
+          {at: '2026-12-16T13:06:00.000Z', label: 'Left a depot', detail: 'Lyon, Auvergne-Rhône-Alpes FR'},
+        ],
+      },
+    ]);
+    expect(readPage({site: 'amazon', url: trackUrl, body: trackPage('SHIPPED', '')}).scans).toEqual([]);
+  });
 
   it('reads a parcel tracking page: carrier, number, stage, and the day it should come', () => {
     expect(readShop('amazon', trackUrl, trackPage('SHIPPED', 'Livraison prévue demain'))).toEqual([

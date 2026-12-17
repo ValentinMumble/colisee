@@ -1,5 +1,6 @@
 // Amazon's reader.
 
+import {fromParis, type Scans} from '../carriers.js';
 import {named, type Fact, type Stage, type Step} from '../orders.js';
 import {ONE_DAY, textOf} from '../parse.js';
 import {dayOf, decode, priceOf, purchase} from './common.js';
@@ -49,6 +50,66 @@ const promisedDay = (promise: string, today: string): string | undefined => {
   );
 };
 
+/** The page's own day ("2026-12-17", in Paris), from its clock. */
+const pageDay = (html: string): string | undefined => {
+  const readAt = Number(html.match(/[&;]ts=(1\d{12})\b/)?.[1]);
+
+  return readAt ? new Date(readAt).toLocaleDateString('sv-SE', {timeZone: 'Europe/Paris'}) : undefined;
+};
+
+/** Amazon's scan names in English: an unknown one keeps its own words. */
+const AMAZON_SCANS: [RegExp, string][] = [
+  [/en cours de livraison|out for delivery/i, 'Out for delivery'],
+  [/prêt (à être|pour le) retir|ready for (pick|collect)|disponible/i, 'Ready to collect'],
+  [/(n'a pas pu|non|pas) (être )?livré|tentative|could not|attempted|undeliver/i, 'Could not be delivered'],
+  [/\blivré|\bdelivered/i, 'Delivered'],
+  [/retard|delay/i, 'Delayed'],
+  [/arrivé|arrived/i, 'Arrived at a depot'],
+  [/quitté les locaux|left the (seller|shipper)|picked up/i, 'Picked up by the carrier'],
+  [/quitté|\bleft|departed/i, 'Left a depot'],
+];
+
+/**
+ * The scans of that same page, under "Voir les informations mises à jour": already in it, hidden until that is pressed.
+ * A day over its scans, newest first, each with its time, name and place. A scan with no time is left out: it is the
+ * hand-over to the carrier, which the order already shows as its "Shipped" step.
+ */
+export const readAmazonScans = (_: URL, html: string): Scans[] => {
+  const trackingNumber = textOf(html.match(/tracking-event-trackingId-text">([\s\S]*?)<\/div>/)?.[1]).match(
+    /[A-Z0-9]{8,}$/,
+  )?.[0];
+  const today = pageDay(html);
+  if (!trackingNumber || !today) return [];
+  let day: string | undefined;
+  let hour: number | undefined;
+  let minute = 0;
+  const steps: Step[] = [];
+  for (const [, part, inner] of html.matchAll(
+    /<span class="tracking-event-(date|time|message|location)">([\s\S]*?)<\/span>/g,
+  )) {
+    const text = textOf(inner);
+    if ('date' === part) {
+      // Written with no year: this one's, or the one before for a day still to come.
+      day = dayOf(text, `${today.slice(0, 4)}-01-01`);
+      if (day && today < day) day = `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`;
+    } else if ('time' === part) {
+      const time = text.match(/^(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+      hour = time ? (Number(time[1]) % (time[3] ? 12 : 24)) + (/pm/i.test(time[3] ?? '') ? 12 : 0) : undefined;
+      minute = Number(time?.[2] ?? 0);
+    } else if ('message' === part && text && day && undefined !== hour) {
+      const [year, month, date] = day.split('-').map(Number);
+      const words = text.replace(/’/g, "'");
+      const label = AMAZON_SCANS.find(([pattern]) => pattern.test(words))?.[1] ?? text;
+      steps.push({at: fromParis(year, month, date, hour, minute), label});
+    } else if ('location' === part && text && undefined !== hour && steps.length) {
+      steps[steps.length - 1].detail = text;
+    }
+  }
+  steps.sort((one, other) => one.at.localeCompare(other.at));
+
+  return steps.length ? [{trackingNumber, steps}] : [];
+};
+
 /**
  * Amazon's tracking page for one parcel: who carries it ("Expédié avec Amazon"), its number, how far it is and the day
  * it should come. The page says that day as "demain" or "jeudi", so it counts from the page's own clock.
@@ -59,8 +120,7 @@ export const readAmazonTracking = (url: URL, html: string): Fact[] => {
   if (!data || !page) return [];
   const {trackingId, progressTracker, promise} = JSON.parse(data);
   const stage = MILESTONES[progressTracker?.lastReachedMilestone];
-  const readAt = Number(html.match(/[&;]ts=(1\d{12})\b/)?.[1]);
-  const today = readAt ? new Date(readAt).toLocaleDateString('sv-SE', {timeZone: 'Europe/Paris'}) : undefined;
+  const today = pageDay(html);
   const day = today && 'shipped' === stage ? promisedDay(promise?.promiseMessage ?? '', today) : undefined;
   const carrier = textOf(html.match(/<h3[^>]*>\s*(?:Expédié avec|Shipped with)\s+([^<]+)<\/h3>/i)?.[1]);
 

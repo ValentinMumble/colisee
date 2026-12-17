@@ -39,6 +39,7 @@ import {
   readAlltricksList,
   readAlltricksOrder,
   readAmazon,
+  readAmazonScans,
   readAmazonTracking,
   readBanggood,
   readCdiscount,
@@ -179,6 +180,7 @@ export const READERS: Reader[] = [
     facts: (url, body) => readAmazon(url.hostname, body),
   },
   {site: 'amazon', page: /\/progress-tracker\/package\/?$/, body: 'text', facts: readAmazonTracking},
+  {site: 'amazon', page: /\/progress-tracker\/package\/?$/, body: 'text', scans: readAmazonScans},
   {
     site: 'fnac',
     page: /\/customercareapi\/[^/]+\/accounts\/[^/]+\/orders$/,

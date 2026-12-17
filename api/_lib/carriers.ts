@@ -448,7 +448,15 @@ export const readGls = (_: URL, body: unknown): Scans[] => {
     .replace(/<(script|style|head|svg)\b[\s\S]*?<\/\1>/gi, ' ')
     .split(/<[^>]+>/)
     .map(textOf)
-    .filter(Boolean);
+    .filter(Boolean)
+    // A scan's day and time are drawn apart ("17/12/2026", then "01:19"): one line again.
+    .flatMap((line, index, all) => {
+      const isTime = (text = '') => /^\d{2}:\d{2}$/.test(text);
+      const isDay = (text = '') => /^\d{2}\/\d{2}\/\d{4}$/.test(text);
+      if (isDay(line) && isTime(all[index + 1])) return [`${line} ${all[index + 1]}`];
+
+      return isTime(line) && isDay(all[index - 1]) ? [] : [line];
+    });
   const after = (label: RegExp) => lines[lines.findIndex(line => label.test(line)) + 1] ?? '';
   const trackingNumber = after(/^colis$/i).match(/^[A-Z0-9]{8,14}$/)?.[0];
   const history = lines.findIndex(line => /^historique$/i.test(line));

@@ -246,5 +246,9 @@ const read = (request: Request) =>
     // an order Colisée knows means the site changed it and its reader needs an update.
     const missed = await noteRead(site as Site, 0 < savedAds + facts.length, order ? {key: order, url} : undefined);
 
-    return json({read: savedAds + facts.length, ...(await saveFacts(facts)), ...(missed ? {missed} : {})});
+    const saved = await saveFacts(facts);
+    // Amazon's own tracking page gives its scans too: they join the order, which has its parcel's number by now.
+    if (0 < scans.length) await saveScans(scans, 'extension');
+
+    return json({read: savedAds + facts.length, ...saved, ...(missed ? {missed} : {})});
   });
