@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's and Fnac's recent mails, and the tracking mails
-# of Vinted, Leboncoin and the carriers, one by one (POST /api/capture, site "mail"). Colisée's mail readers (api/_lib/mail.ts) turn a shop's
+# Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's and Fnac's recent mails, the tracking mails
+# of Vinted, Leboncoin and the carriers, and the parcel mails of the shops you labelled a mail of lately, one by one (POST /api/capture, site "mail"). Colisée's mail readers (api/_lib/mail.ts) turn a shop's
 # mail into its order, and a carrier's into steps of the order with that parcel number; the others are left alone.
 # It runs on the Pi every 30 minutes by day, then at 00:00, 02:00 and 06:00 (papyrus/pi/setup-colisee-mail.sh), and on the Mac
 # as its backup (npm run schedule, dev.vumble.colisee-mail.plist): a quarter of an hour after each of the Pi's daytime
@@ -19,7 +19,7 @@
 #   mail-watch.py --again    every mail again (after a reader was added or changed)
 #   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
-#                            Amazon's and Fnac's: those of a parcel on its way or delivered, once used
+#                            Amazon's, Fnac's and the shops': those of a parcel on its way or delivered, once used
 #   mail-watch.py --backup   only if no machine checked the mails lately (20 minutes, longer when the Pi is set to
 #                            check less often)
 #
@@ -68,6 +68,16 @@ TRACKING_QUERY = (
 )
 # Amazon's and Fnac's recent mails, outside the label too (Fnac's from its customer service: the others are adverts).
 RECENT_QUERY = 'from:(amazon OR service-clientele@fnac.com) newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
+# A shop's mails of a parcel (by their subject), which never go to the label, when the label has a mail of that shop from
+# the last SHOP_DAYS days: your order.
+SHOP_QUERY = (
+    'from:(%s) subject:(expédié OR expédiée OR expédition OR envoyé OR envoyée OR "en route" OR transit OR colis OR suivi'
+    ' OR livré OR livrée OR livraison OR shipped OR shipment OR "on the way" OR "on its way" OR dispatched OR tracking'
+    ' OR "out for delivery" OR delivered) newer_than:30d'
+)
+SHOP_DAYS = 60
+# Senders that are no shop of their own: people's addresses.
+PEOPLE = re.compile(r'@(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|orange|free|sfr|laposte|wanadoo)\.')
 # The mails to make a reminder of (a pick-up code, something you sold), whatever machine read the others.
 REMIND_QUERY = (
     'from:(vinted OR leboncoin OR chronopost OR pickup OR mondialrelay)'
@@ -396,13 +406,39 @@ def remind(answer):
     return True
 
 
+def shops_of(imap, label):
+    """
+    The domains that sent the label's mails of the last SHOP_DAYS days, people's left out: a shop often tells of the order
+    from one address and of its parcel from another.
+    """
+    imap.select(quoted(label), readonly=True)
+    _, found = imap.uid('SEARCH', 'X-GM-RAW', quoted('newer_than:%dd' % SHOP_DAYS))
+    uids = found[0].split()
+    if not uids:
+        return []
+    _, lines = imap.uid('FETCH', b','.join(uids), '(BODY.PEEK[HEADER.FIELDS (FROM)])')
+    senders = set()
+    for line in lines:
+        if isinstance(line, tuple):
+            header = email.message_from_bytes(line[1], policy=email.policy.default)
+            senders.add(email.utils.parseaddr(str(header['from'] or ''))[1].lower())
+    shops = [one for one in senders if re.match(r'^[\w.+-]+@[\w.-]+$', one) and not PEOPLE.search(one)]
+    # Without its mail-only parts: "service.example.fr" as "example.fr", "mail.example.co.uk" as "example.co.uk".
+    return sorted({re.search(r'[\w-]+\.(?:(?:co|com|org)\.)?[\w-]+$', one).group(0) for one in shops})
+
+
 def watch(imap, folder, search, source, sent, again, target, auth, trash, version, skip=()):
     """
     Sends the folder's mails that match the search and were not sent before (but those in `skip`); returns the Gmail
     ids of all the mails it found.
     """
     imap.select(quoted(folder), readonly=not trash)
-    _, found = imap.uid('SEARCH', *search)
+    if search[-1].isascii():
+        _, found = imap.uid('SEARCH', *search)
+    else:
+        # Gmail tells "expédié" from "expedie", and IMAP takes accents only on a line of their own.
+        imap.literal = search[-1][1:-1].replace('\\"', '"').encode()
+        _, found = imap.uid('SEARCH', 'CHARSET', 'UTF-8', *search[:-1])
     uids = found[0].split()
     ids = gmail_ids(imap, uids)
     todo = [
@@ -451,8 +487,9 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 continue
             if answer.get('read'):
                 say('  read %s%s' % (mail, told_of(answer)))
-                # Amazon's or Fnac's mail of an order stays, and so does the one with a locker's code; its other parcel mails go.
-                if trash and ('recent' != source or answer.get('stage') in ('shipped', 'delivered', 'done')):
+                # Amazon's, Fnac's or a shop's mail of an order stays, and so does the one with a locker's code; their other
+                # parcel mails go.
+                if trash and (source not in ('recent', 'shop') or answer.get('stage') in ('shipped', 'delivered', 'done')):
                     to_trash.append(uid)
                     continue
             else:
@@ -587,7 +624,13 @@ def main():
             imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, version, labelled
         )
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
-        watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled)
+        labelled |= watch(
+            imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled
+        )
+        shops = shops_of(imap, label) if label else []
+        if shops:
+            search = ['X-GM-RAW', quoted(SHOP_QUERY % ' OR '.join(shops))]
+            watch(imap, every, search, 'shop', sent, options.again, target, auth, options.trash, version, labelled)
         watch_texts(sent, options.again, target, auth, version)
         note_checked()
         # Done: Colisée shows when the mails were last checked.

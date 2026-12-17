@@ -4,7 +4,7 @@
 import type {Scans} from '../carriers.js';
 import {named, type Fact} from '../orders.js';
 import {moneyOf, textOf} from '../parse.js';
-import {linesOf, mailStage, picturesOf, siteOrder, type Mail, type MailReader} from './common.js';
+import {linesOf, mailStage, picturesOf, siteOrder, trackingOf, type Mail, type MailReader} from './common.js';
 
 /** The line after the first one that fits `label`. */
 const lineAfter = (lines: string[], label: RegExp): string | undefined => {
@@ -294,11 +294,16 @@ const fnacFacts = (mail: Mail, blocks: FnacBlock[], total: number, photos: strin
  * de vous être envoyée"): only moves its order on, named by the number.
  */
 const fnacShipped = (mail: Mail): Fact[] => {
-  const number = `${mail.subject}\n${linesOf(mail).join('\n')}`.match(
-    /(?:commande fnac\.com n[°º]\s*|n[°º] de\s+commande\s*:\s*)([A-Z0-9]{10,16})\b/i,
+  const said = linesOf(mail).join('\n');
+  const number = `${mail.subject}\n${said}`.match(
+    /(?:commande fnac\.com n[°º]\s*|n[°º] de\s+commande\s*:\s*|^commande\s+n[°º]\s*:\s*)([A-Z0-9]{10,16})\b/im,
   )?.[1];
+  if (!number) return [];
+  const order = siteOrder(mail, 'fnac', {number, stage: 'shipped', ...trackingOf(mail)});
+  if (!/d[’']autres? (?:le|les) suivr|^le reste arrivera/im.test(`${mail.subject}\n${said}`)) return [order];
+  const detail = 'Part of the order, the rest comes later';
 
-  return number ? [siteOrder(mail, 'fnac', {number, stage: 'shipped'})] : [];
+  return [{...order, partSent: true, timeline: order.timeline?.map(step => ({...step, detail}))}];
 };
 
 /**

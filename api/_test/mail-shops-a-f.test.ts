@@ -134,6 +134,65 @@ describe('Bike24', () => {
   });
 });
 
+describe('BrickLink', () => {
+  const order = `Order ID: #10000001
+
+--------------------------------------
+Order Summary:
+--------------------------------------
+Total: EUR 2.10
+Shipping: EUR 3.60
+Grand Total: EUR 5.70
+--------------------------------------
+Items in Order:
+--------------------------------------
+*Batch #1 (submitted Mar 2, 2026 09:52)
+[Used] Black Example Plate 2 x 4  (x4) ..... EUR 0.39 each = EUR 1.56
+[New] Orange Example Pin  (x4) ..... EUR 0.134 each = EUR 0.536
+
+--------------------------------------
+Seller Information:
+--------------------------------------
+BrickLink Store Name: EXAMPLE BRICKS`;
+
+  it('reads the order, its parts and its grand total, then moves it on once shipped', () => {
+    const [bought] = readMailOf('blservice@bricklink.com', {
+      subject: 'BrickLink Order #10000001 - Some One Has Purchased from EXAMPLE BRICKS',
+      text: order,
+      date: recent,
+    });
+    expect(bought).toMatchObject({
+      site: 'shop',
+      id: 'bricklink.com/10000001',
+      shop: 'BrickLink',
+      person: 'EXAMPLE BRICKS',
+      title: 'Black Example Plate 2 x 4 + 1 more',
+      items: [
+        {name: 'Black Example Plate 2 x 4', price: 156},
+        {name: 'Orange Example Pin', price: 54},
+      ],
+      price: 570,
+      currency: 'EUR',
+      stage: 'paid',
+    });
+    const [shipped] = readMailOf('noreply@bricklink.com', {
+      subject: 'BrickLink Order #10000001 Has Been Shipped',
+      text: 'Your parcel left today. Thank you!',
+      date: recent,
+    });
+    expect(shipped).toMatchObject({id: 'bricklink.com/10000001', stage: 'shipped'});
+    expect(shipped.title).toBeUndefined();
+  });
+
+  it('leaves out an order with no grand total yet, and messages about one', () => {
+    const noTotal = order.replace(/^Grand Total.*$/m, '');
+    const subject = 'BrickLink Order #10000001 - Some One Buys LEGO(R) From Example';
+    expect(readMailOf('service@bricklink.com', {subject, text: noTotal, date: recent})).toEqual([]);
+    for (const about of ['Re: Invoice for BrickLink Order #10000001', 'Regarding BrickLink Order #10000001'])
+      expect(readMailOf('service@bricklink.com', {subject: about, text: order, date: recent})).toEqual([]);
+  });
+});
+
 describe('dbrand', () => {
   it('reads its receipt and its "released" mail, and leaves a mail in Shopify layout to that reader', () => {
     const [receipt] = readMailOf('robots@dbrand.com', {

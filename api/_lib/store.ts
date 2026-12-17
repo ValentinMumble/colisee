@@ -905,8 +905,15 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource, keys?: stri
     if (scan.expected && !isOutdated) next.expected = scan.expected;
     else if (null === scan.expected) delete next.expected;
     if (scan.point && !order.point && 'purchase' === order.side) next.point = scan.point;
+    // One parcel of several has come: the order is still on its way.
+    const isPartOnly = order.partSent && 'delivered' === scan.stage;
     const settled = 'done' === order.stage || 'cancelled' === order.stage;
-    if (scan.stage && !settled && STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)) {
+    if (
+      scan.stage &&
+      !isPartOnly &&
+      !settled &&
+      STAGES.indexOf(order.stage ?? 'ongoing') < STAGES.indexOf(scan.stage)
+    ) {
       next.stage = scan.stage;
     }
     const latest = next.scans?.at(-1)?.at;

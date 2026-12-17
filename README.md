@@ -14,7 +14,7 @@ so they move with no app open. Following one registers its number with 17TRACK (
 one-off; reads are free).
 
 Your mail fills in the rest: the same machine sends Colisée each new mail of a Gmail label (🛒, where order mails go),
-Amazon's and Fnac's recent mails, and the tracking mails of Vinted, Leboncoin and the carriers. Readers in `api/_lib/mail/` (one
+Amazon's and Fnac's recent mails, the tracking mails of Vinted, Leboncoin and the carriers, and the parcel mails of shops you labelled a mail of lately. Readers in `api/_lib/mail/` (one
 per shop, plus the Shopify, PrestaShop and WooCommerce layouts many shops share) turn a shop's mail into its order, and
 a pick-up point's mail into a step of the parcel's order. Leboncoin's and Vinted's move their orders on: sold, handed to
 the carrier, delivered, finished. A mail from a site Colisée also reads (Amazon, Vinted,
@@ -84,7 +84,7 @@ money on its way to your bank), never the label's nor one you must act on (a lab
 reminder on the Mac (Apple Reminders' default list: the place, the code, due on the last day; macOS asks once to allow
 it), then goes, and so does the mail of a sale: "Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, due on
 the last day for it. Leboncoin's mail with the drop-off QR code makes "Send <item>" and stays until the parcel is sent;
-the Pi leaves them all to the Mac, or until the parcel is collected or sent. Amazon's and Fnac's mails of a parcel sent or delivered go too, not their order mails. `npm run schedule` sets
+the Pi leaves them all to the Mac, or until the parcel is collected or sent. Amazon's, Fnac's and the shops' mails of a parcel sent or delivered go too, not their order mails. `npm run schedule` sets
 it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour from 08:15 to 23:15, and each time the Mac comes online): it checks only when the Pi
 didn't, those reminders aside. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;

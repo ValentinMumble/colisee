@@ -62,14 +62,17 @@ const read = (mail: Mail, url: URL) => {
   const titles = byClass(html, 'subtotal-line__title');
   const values = byClass(html, 'subtotal-line__value');
   const total = values[titles.findIndex(title => /^(total|totale|gesamt|summe)$/i.test(title))];
+  const stage = mailStage(mail.subject);
+  // A parcel's mail names its items with no price: not enough for an order of its own, it only adds to one kept.
+  const isOnlyStep = 'paid' !== stage && undefined === moneyOf(total).price;
 
   return [
     shopOrder(mail, {
       domain: shopDomainOf(mail) ?? siteDomain(url.hostname),
       number,
       shop: byClass(html, 'shop-name__text')[0] || mail.name,
-      stage: mailStage(mail.subject),
-      ...named(items.map(({name, price, photo}) => ({name, price, photo}))),
+      stage,
+      ...(isOnlyStep ? {} : named(items.map(({name, price, photo}) => ({name, price, photo})))),
       ...moneyOf(total),
       ...trackingOf(mail),
     }),

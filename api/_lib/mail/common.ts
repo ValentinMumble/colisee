@@ -9,10 +9,10 @@ import {purchase} from '../shops/common.js';
 /** One mail, as scripts/mail-watch.py sends it (its body), at mail://<sender's domain>/<Gmail id> (its address). */
 export type Mail = {
   /**
-   * `label`: from your 🛒 label. `recent`: one of Amazon's, of the last 30 days. `tracking`: a mail from Vinted,
-   * Leboncoin or a carrier, of the last 30 days.
+   * `label`: from your 🛒 label. The others are of the last 30 days: `recent`, one of Amazon's or Fnac's; `tracking`, one
+   * from Vinted, Leboncoin or a carrier; `shop`, a parcel's mail from a shop you labelled a mail of lately.
    */
-  source: 'label' | 'recent' | 'tracking';
+  source: 'label' | 'recent' | 'tracking' | 'shop';
   /** The sender's address and name. */
   from: string;
   name: string;
@@ -90,6 +90,9 @@ export const picturesOf = (mail: Mail): string[] =>
 export const linksOf = (mail: Mail): string[] =>
   [...(mail.html ?? '').matchAll(/<a\b[^>]*\bhref="([^"]+)"/gi)].map(match => decodeEntities(match[1]));
 
+/** The addresses the mail's plain text gives: the real ones, where the links of its page go through the shop's counter. */
+const textLinksOf = (mail: Mail): string[] => (mail.text ?? '').match(/https?:\/\/[^\s<>"()[\]]+/g) ?? [];
+
 /** Carriers by the host of their tracking links, and the name Colisée gives them. */
 const CARRIERS: [RegExp, string][] = [
   [/(^|\.)(laposte\.fr|colissimo\.(fr|com))$/, 'Colissimo'],
@@ -123,7 +126,7 @@ export const trackingOf = (mail: Mail): Pick<Fact, 'carrier' | 'trackingNumber' 
     .match(
       /(?:tracking(?: number| code| id)?|num[ée]ro de (?:suivi|colis)|n° de suivi|sendungsnummer)[^\n\dA-Z]{0,40}\b([A-Z0-9]*\d[A-Z0-9]*)\b/i,
     )?.[1];
-  for (const link of linksOf(mail)) {
+  for (const link of [...linksOf(mail), ...textLinksOf(mail)]) {
     let url: URL;
     try {
       url = new URL(link);
@@ -151,7 +154,7 @@ export const mailStage = (subject: string): Stage => {
   if (/annul|cancel|storn|rembours|refund/i.test(subject)) return 'cancelled';
   if (/livr[ée]e?s?\b|delivered|zugestellt|entregado/i.test(subject)) return 'delivered';
   if (
-    /exp[ée]di|envoy[ée]|shipped|on (its|the) way|dispatched|en route|versandt|unterwegs|enviado|tracking|suivi/i.test(
+    /exp[ée]di|envoy[ée]|shipped|on (its|the) way|dispatched|en route|(?:en|in) transit|versandt|unterwegs|enviado|tracking|suivi/i.test(
       subject,
     )
   )

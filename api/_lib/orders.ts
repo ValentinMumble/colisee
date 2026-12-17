@@ -163,6 +163,8 @@ export type Order = {
   expected?: Expected;
   /** The number the parcel takes for its last stretch, once its first carrier hands it on (eBay's Orange Connex). */
   lastMile?: LastMile;
+  /** More parcels follow the one it has the number of: that one's delivery is not the order's. */
+  partSent?: boolean;
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;
@@ -246,7 +248,21 @@ export const CODE_READY = 'Shipping label ready';
 const KIND_OF_POST = /^(tracked|registered) post$/i;
 
 /** Fields that only tie facts together, or merge their own way. */
-const LINKS = ['key', 'id', 'orderId', 'shipmentId', 'timeline', 'stage', 'conversation', 'untitled', 'fill'];
+const LINKS = [
+  'key',
+  'id',
+  'orderId',
+  'shipmentId',
+  'timeline',
+  'stage',
+  'conversation',
+  'untitled',
+  'fill',
+  'partSent',
+];
+
+/** What an order says of its parcel: the next parcel of an order sent in parts takes their place. */
+const PARCEL = ['carrier', 'trackingNumber', 'trackingUrl'];
 
 /**
  * A time as UTC ("2026-12-09T22:13:00.000Z"), whatever form a page gave it in ("+01:00", "Z", a day alone; one with no
@@ -283,11 +299,16 @@ export function keyOf(fact: Fact, conversationOf: Map<string, string>): string |
  */
 export function applyFact(order: Order | undefined, key: string, fact: Fact): Order {
   const next: Order = order ? {...order, key} : {key, site: fact.site, title: '', timeline: []};
+  const isNextParcel = Boolean(
+    order?.partSent && fact.trackingNumber && order.trackingNumber && fact.trackingNumber !== order.trackingNumber,
+  );
+  if (isNextParcel) for (const field of [...PARCEL, 'trackPage', 'lastMile', 'partSent']) delete (next as Json)[field];
+  if (fact.partSent && (!next.trackingNumber || next.trackingNumber === fact.trackingNumber)) next.partSent = true;
   for (const [field, value] of Object.entries(fact)) {
     if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;
     // The number you gave goes with its carrier and Track link, until the site gives a number of its own.
     if (order?.numberByYou && !fact.trackingNumber && ('carrier' === field || 'trackingUrl' === field)) continue;
-    const had = (order as Json | undefined)?.[field];
+    const had = isNextParcel && PARCEL.includes(field) ? undefined : (order as Json | undefined)?.[field];
     const isVague = 'carrier' === field && KIND_OF_POST.test(String(value));
     if ((fact.fill || isVague) && undefined !== had && null !== had && '' !== had) continue;
     if ('expected' === field && fact.expected?.estimate && order?.expected && !order.expected.estimate) continue;

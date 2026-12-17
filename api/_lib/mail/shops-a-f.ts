@@ -306,11 +306,53 @@ const drMartens = (mail: Mail): Fact[] => {
   ];
 };
 
+/** An amount as BrickLink writes it ("EUR 1.56", "US $1,250.00"), in cents; a part's can have three decimals. */
+const brickLinkMoney = (text: string | undefined): {price?: number; currency?: string} => {
+  const amount = text?.match(/\d[\d,]*(?:\.\d+)?/)?.[0];
+
+  return amount ? {price: Math.round(Number(amount.replace(/,/g, '')) * 100), currency: moneyOf(text).currency} : {};
+};
+
+/**
+ * BrickLink: the order mail and the seller's invoice, in plain text, each with its parts ("[Used] Black Plate 2 x 4 (x4)
+ * ..... EUR 0.39 each = EUR 1.56") and its grand total; one without it (shipping still to be added), or at zero, is left out. Its
+ * "has been shipped" mail, in the seller's own words, only moves the order on.
+ */
+const brickLink = (mail: Mail): Fact[] => {
+  const number = mail.subject.match(/^(?:invoice for )?bricklink order #(\d+)/i)?.[1];
+  if (!number) return [];
+  const order = {
+    domain: 'bricklink.com',
+    number,
+    shop: 'BrickLink',
+    url: `https://www.bricklink.com/orderDetail.asp?ID=${number}`,
+  };
+  if (/\bshipped$/i.test(mail.subject.trim()))
+    return [shopOrder(mail, {...order, stage: 'shipped', ...trackingOf(mail)})];
+  if (!/^invoice for|\b(?:purchased|buys lego\S*) from\b/i.test(mail.subject)) return [];
+  const lines = linesOf(mail);
+  const total = brickLinkMoney(lines.find(line => /^grand total:/i.test(line)));
+  const items = lines.flatMap(line => {
+    const [, name, cost] = line.match(/^\[(?:new|used)\] (.+?) \(x\d+\) \.{3,}.* each = (.+)$/i) ?? [];
+
+    return name ? [{name, ...brickLinkMoney(cost)}] : [];
+  });
+  if (!total.price || 0 === items.length) return [];
+  // The buyer's details come first: the store is the seller's.
+  const person = lines
+    .filter(line => /^bricklink store name:/i.test(line))
+    .at(-1)
+    ?.replace(/^[^:]+:\s*/, '');
+
+  return [shopOrder(mail, {...order, stage: 'paid', ...named(items), ...total, ...(person ? {person} : {})})];
+};
+
 export const SHOPS_A_F: MailReader[] = [
   {name: 'adidas', from: /(^|\.)adidas\.com$/, test: notShopify, read: adidas},
   {name: 'Bandcamp', from: /(^|\.)bandcamp\.com$/, test: notShopify, read: bandcamp},
   {name: 'Bike-Mailorder', from: /(^|\.)bike-mailorder\.(de|com)$/, test: notShopify, read: bikeMailorder},
   {name: 'Bike24', from: /(^|\.)bike24\.(net|com|de|fr)$/, test: notShopify, read: bike24},
+  {name: 'BrickLink', from: /(^|\.)bricklink\.com$/, read: brickLink},
   {name: 'dbrand', from: /(^|\.)dbrand\.com$/, test: notShopify, read: dbrand},
   {name: 'Discogs', from: /(^|\.)discogs\.com$/, test: notShopify, read: discogs},
   {name: 'Dr. Martens', from: /(^|\.)drmartens\.com$/, test: notShopify, read: drMartens},

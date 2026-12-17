@@ -668,6 +668,42 @@ describe('how often the watchers check', () => {
   });
 });
 
+describe('an order sent in several parcels', () => {
+  it("stays on its way when the first one has come, and takes the next one's number", async () => {
+    const {saveFacts, saveScans} = await import('../_lib/store.js');
+    const key = 'fnac:PARTS';
+    const mail = (trackingNumber: string, at: string, more: Partial<Fact> = {}): Fact => ({
+      site: 'fnac',
+      id: 'PARTS',
+      stage: 'shipped',
+      carrier: 'Colissimo',
+      trackingNumber,
+      timeline: [{at, label: 'Shipped'}],
+      fill: true,
+      ...more,
+    });
+    const come = (trackingNumber: string, at: string) =>
+      saveScans([{trackingNumber, stage: 'delivered', steps: [{at, label: 'Delivered'}]}], 'extension');
+    const kept = () => hashes['colisee:orders'][key] as Order;
+
+    await saveFacts([{site: 'fnac', id: 'PARTS', title: 'Two things', stage: 'paid', price: 1000}]);
+    await saveFacts([mail('6A00000000001', '2026-03-01T10:00:00.000Z', {partSent: true})]);
+    await come('6A00000000001', '2026-03-03T10:00:00.000Z');
+    expect(kept()).toMatchObject({stage: 'shipped', partSent: true, trackingNumber: '6A00000000001'});
+
+    await saveFacts([mail('6A00000000002', '2026-03-04T10:00:00.000Z')]);
+    expect(kept()).toMatchObject({stage: 'shipped', trackingNumber: '6A00000000002'});
+    expect(kept().partSent).toBeUndefined();
+    // The first mail sent again changes nothing.
+    await saveFacts([mail('6A00000000001', '2026-03-01T10:00:00.000Z', {partSent: true})]);
+    expect(kept().trackingNumber).toBe('6A00000000002');
+    expect(kept().partSent).toBeUndefined();
+
+    await come('6A00000000002', '2026-03-06T10:00:00.000Z');
+    expect(kept().stage).toBe('delivered');
+  });
+});
+
 describe('a tracking number you give', () => {
   const key = 'shop:example.com/31';
   const number = 'UA000000001NL';

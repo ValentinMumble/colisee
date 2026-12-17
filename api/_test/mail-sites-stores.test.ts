@@ -257,6 +257,23 @@ describe('Fnac', () => {
     });
     expect(bySeller).toMatchObject({site: 'fnac', id: 'AB1CD2EF3GH4J', stage: 'shipped'});
     expect(bySeller.price).toBeUndefined();
+    const [part] = readMailOf('service-clientele@fnac.com', {
+      subject: "Votre colis est en route, d'autres le suivront",
+      html: `<p>Commande N° : AB1CD2EF3GH4J</p><p>Colis N° : 6A00000000001</p>
+        <a href="https://www.laposte.fr/outils/suivre-vos-envois?code=6A00000000001">Suivre mon colis</a>
+        <p>Contenu de votre colis</p><p>Example Album</p><p>Le reste arrivera bientôt</p><p>Example Bricks</p>`,
+      date: recent,
+    });
+    expect(part).toMatchObject({
+      id: 'AB1CD2EF3GH4J',
+      stage: 'shipped',
+      partSent: true,
+      carrier: 'Colissimo',
+      trackingNumber: '6A00000000001',
+      timeline: [{label: 'Shipped', detail: 'Part of the order, the rest comes later'}],
+    });
+    expect(part.title).toBeUndefined();
+    expect(shipped.partSent).toBeUndefined();
     const accepted = readMailOf('service-clientele@fnac.com', {
       subject: 'Acceptation de votre commande Fnac.com n°AB1CD2EF3GH4J',
       html: `<p>N° de commande : AB1CD2EF3GH4J</p>`,

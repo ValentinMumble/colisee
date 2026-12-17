@@ -152,6 +152,28 @@ describe('Big Cartel', () => {
 });
 
 describe('Shopify themes', () => {
+  it("reads a parcel's mail: its carrier from the plain text's link, and no item, as it gives no price", () => {
+    const [fact] = readMailOf('orders@example-vases.com', {
+      name: 'Example Vases',
+      subject: 'Une commande #1042 est en transit',
+      date: new Date().toISOString(),
+      html: `<a href="https://www.example-vases.com/_t/c/v3/abc">Voir votre commande</a>
+        <p>Chronopost numéro de suivi: <a href="https://www.example-vases.com/_t/c/v3/def">XA000000001TS</a></p>
+        <span class="order-list__item-title">Blue vase × 1</span>`,
+      text: `Voir votre commande : https://www.example-vases.com/1/orders/abc
+        Chronopost numéro de suivi: XA000000001TS
+        https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=XA000000001TS`,
+    });
+    expect(fact).toMatchObject({
+      id: 'example-vases.com/1042',
+      stage: 'shipped',
+      carrier: 'Chronopost',
+      trackingNumber: 'XA000000001TS',
+      trackingUrl: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=XA000000001TS',
+    });
+    expect(fact.title).toBeUndefined();
+  });
+
   it('read an item by its picture and quantity, and take the shop from its order page link', () => {
     const html = `
       <img src="https://cdn.example-mail.com/logo.png">
