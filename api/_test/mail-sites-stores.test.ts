@@ -250,6 +250,19 @@ describe('Fnac', () => {
     expect(shipped).toMatchObject({site: 'fnac', id: 'AB1CD2EF3GH4J', stage: 'shipped'});
     expect(shipped.title).toBeUndefined();
     expect(shipped.price).toBeUndefined();
+    const [bySeller] = readMailOf('service-clientele@fnac.com', {
+      subject: 'La commande Fnac.com n°AB1CD2EF3GH4J vient de vous être envoyée',
+      html: `<p>N° de</p><p>commande :</p><p>AB1CD2EF3GH4J</p><p>1</p><p>x Example Album</p><p>6€</p><p>64</p>`,
+      date: recent,
+    });
+    expect(bySeller).toMatchObject({site: 'fnac', id: 'AB1CD2EF3GH4J', stage: 'shipped'});
+    expect(bySeller.price).toBeUndefined();
+    const accepted = readMailOf('service-clientele@fnac.com', {
+      subject: 'Acceptation de votre commande Fnac.com n°AB1CD2EF3GH4J',
+      html: `<p>N° de commande : AB1CD2EF3GH4J</p>`,
+      date: recent,
+    });
+    expect(accepted).toEqual([]);
     const help = readMailOf('service-clientele@fnac.com', {
       subject: 'Message important - Votre commande N° AB1CD2EF3GH4J',
       html: `<p>N° de commande : AB1CD2EF3GH4J</p><p>Nous revenons vers vous au sujet de votre commande.</p>`,

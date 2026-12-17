@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's recent mails, and the tracking mails
+# Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's and Fnac's recent mails, and the tracking mails
 # of Vinted, Leboncoin and the carriers, one by one (POST /api/capture, site "mail"). Colisée's mail readers (api/_lib/mail.ts) turn a shop's
 # mail into its order, and a carrier's into steps of the order with that parcel number; the others are left alone.
 # It runs on the Pi every 30 minutes by day, then at 00:00, 02:00 and 06:00 (papyrus/pi/setup-colisee-mail.sh), and on the Mac
@@ -18,7 +18,7 @@
 #   mail-watch.py --again    every mail again (after a reader was added or changed)
 #   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
-#                            Amazon's: those of a parcel on its way or delivered, once used
+#                            Amazon's and Fnac's: those of a parcel on its way or delivered, once used
 #   mail-watch.py --backup   only if no machine checked the mails in the last 20 minutes
 #
 # On a Mac, a mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the
@@ -64,8 +64,8 @@ TRACKING_QUERY = (
     'from:(vinted OR leboncoin OR colissimo OR laposte OR chronopost OR pickup OR mondialrelay OR dpd OR ups OR dhl'
     ' OR gls OR colisprive OR relaiscolis OR inpost) newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 )
-# Amazon's recent mails, outside the label too.
-RECENT_QUERY = 'from:amazon newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
+# Amazon's and Fnac's recent mails, outside the label too (Fnac's from its customer service: the others are adverts).
+RECENT_QUERY = 'from:(amazon OR service-clientele@fnac.com) newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 # The mails to make a reminder of (a pick-up code, something you sold), whatever machine read the others.
 REMIND_QUERY = (
     'from:(vinted OR leboncoin OR chronopost OR pickup OR mondialrelay)'
@@ -397,7 +397,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 continue
             if answer.get('read'):
                 say('  read %s: %s' % (capture['body']['from'], capture['body']['subject'][:70]))
-                # Amazon's mail of an order stays, and so does the one with a locker's code; its other parcel mails go.
+                # Amazon's or Fnac's mail of an order stays, and so does the one with a locker's code; its other parcel mails go.
                 if trash and ('recent' != source or answer.get('stage') in ('shipped', 'delivered', 'done')):
                     to_trash.append(uid)
                     continue
