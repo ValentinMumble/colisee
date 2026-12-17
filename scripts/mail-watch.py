@@ -77,6 +77,10 @@ REMIND_QUERY = (
 MAC = 'darwin' == sys.platform
 # Empty: its date says when this machine last checked.
 CHECKED = os.path.join(HOME, 'checked')
+# Left by Usage's listener when you press "run now" there: a check of everything, whatever the times chosen. Older than
+# this many seconds, it was for a run that never came.
+ASKED = os.path.join(HOME, 'asked')
+ASKED_LASTS = 10 * 60
 # The app that reads the carriers' texts: the job that starts it, and the file it writes them in.
 TEXTS_JOB = 'dev.vumble.colisee-texts'
 TEXTS = os.path.expanduser('~/Library/Caches/colisee-mail/texts.json')
@@ -265,6 +269,13 @@ def note_checked():
     os.makedirs(HOME, exist_ok=True)
     with open(CHECKED, 'w'):
         pass
+    if os.path.exists(ASKED):
+        os.remove(ASKED)
+
+
+def is_asked():
+    """Whether you just pressed "run now" on Usage. It stays so until a check ends, so one cut off tries again in full."""
+    return os.path.exists(ASKED) and time.time() - os.path.getmtime(ASKED) < ASKED_LASTS
 
 
 def is_waiting(sent, of, version):
@@ -526,11 +537,14 @@ def main():
     minutes, version, pace = last_check(target, auth)
     now = time.strftime('%d %b %H:%M')
     # What you start yourself always checks: the Mac's own job is the one with --backup, the Pi has only its timer.
-    early = too_early(pace) if not options.again and not options.dev and (options.backup or not MAC) else None
+    asked = is_asked()
+    early = too_early(pace) if not asked and not options.again and not options.dev and (options.backup or not MAC) else None
     if early:
         say('%s: skipped, %s' % (now, early) if MAC else 'Skipped, %s' % early)
         return
-    if options.backup:
+    if asked:
+        say('%s: asked on Usage, reading the mails' % now)
+    elif options.backup:
         if minutes is not None and not MAC:
             say('%s: checked %d min ago, nothing to do' % (now, minutes))
             return
