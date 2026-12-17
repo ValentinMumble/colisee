@@ -73,11 +73,14 @@ export const PACKED = 'colisee:orders-packed';
 /** How often each watcher checks, in minutes (0: never), as chosen on Usage, which writes it. */
 export const WATCH_EVERY = 'colisee:watch-every';
 
-export type WatchEvery = {pi: number; mac: number; tracking: number};
+/** The mails' on the Pi and the Mac, 17TRACK's, then the extension's: Vinted, Leboncoin and the Track pages. */
+const USUAL_EVERY = {pi: 30, mac: 30, tracking: 60, vinted: 60, leboncoin: 30, pages: 180};
 
-/** The choices made, and the watchers' usual times for the others: the mails' on the Pi and the Mac, then 17TRACK. */
+export type WatchEvery = typeof USUAL_EVERY;
+
+/** The choices made, and the watchers' usual times for the others. */
 export async function readWatchEvery(): Promise<WatchEvery> {
-  return {pi: 30, mac: 30, tracking: 60, ...(await redis().hgetall<Partial<WatchEvery>>(WATCH_EVERY))};
+  return {...USUAL_EVERY, ...(await redis().hgetall<Partial<WatchEvery>>(WATCH_EVERY))};
 }
 
 /** A wallet just read: it replaces that site's. */
@@ -546,18 +549,22 @@ export async function openOrderIds(site: keyof typeof SITE_IDS, limit = 25): Pro
     .slice(0, limit);
 }
 
-/** A Track page read in the last hours (by any browser, or opened by you) is not opened again yet. */
-const TRACK_PAGE_FRESH = 2.5 * 3_600_000;
+/** A Track page is opened again up to this much before its time: the extension asks about every 3 hours. */
+const TRACK_PAGE_EARLY = 30 * 60_000;
 
 /**
  * The carriers' Track pages of the parcels on their way, for the extension to open in the background and read: those
- * Colisée has a reader for and that were not read lately, the longest unread first.
+ * Colisée has a reader for and that were not read lately (by any browser, or opened by you; how often is chosen on
+ * Usage), the longest unread first.
  */
 export async function trackPagesToRead(limit = 15): Promise<string[]> {
+  const {pages: minutes} = await readWatchEvery();
+  if (0 === minutes) return [];
+  const fresh = minutes * 60_000 - TRACK_PAGE_EARLY;
   const readAt = (order: Order) => Date.parse(order.scansRead?.extension ?? '') || 0;
   const pages = (await readOrders())
     .filter(order => ('shipped' === order.stage || 'pickup' === order.stage) && !order.ignored)
-    .filter(order => TRACK_PAGE_FRESH < Date.now() - readAt(order))
+    .filter(order => fresh < Date.now() - readAt(order))
     .sort((one, other) => readAt(one) - readAt(other))
     .flatMap(order => [
       readablePage(order.trackingUrl, order.trackingNumber),

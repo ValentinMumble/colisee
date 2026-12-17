@@ -622,6 +622,15 @@ it('gives the extension the Track pages of the parcels on their way, not read la
   const response = await asks(new Request('http://localhost/api/capture?open=carrier'));
 
   expect(((await response.json()) as {ids: string[]}).ids).toEqual([page(22), page(21)]);
+  // With a longer time chosen on Usage, the one read a day ago waits.
+  const given = async (minutes: number) => {
+    hashes['colisee:watch-every'] = {pages: minutes};
+    const later = await asks(new Request('http://localhost/api/capture?open=carrier'));
+
+    return ((await later.json()) as {ids: string[]}).ids;
+  };
+  expect(await given(2 * 24 * 60)).toEqual([page(22)]);
+  expect(await given(0)).toEqual([]);
 });
 
 describe('how often the watchers check', () => {
@@ -641,9 +650,9 @@ describe('how often the watchers check', () => {
   afterEach(() => vi.useRealTimers());
 
   it('is the usual unless chosen otherwise', async () => {
-    expect(await asked()).toEqual({pi: 30, mac: 30, tracking: 60});
+    expect(await asked()).toEqual({pi: 30, mac: 30, tracking: 60, vinted: 60, leboncoin: 30, pages: 180});
     hashes['colisee:watch-every'] = {pi: 120, mac: 0};
-    expect(await asked()).toEqual({pi: 120, mac: 0, tracking: 60});
+    expect(await asked()).toMatchObject({pi: 120, mac: 0, tracking: 60});
   });
 
   it("skips the Pi's 17TRACK hours in between, never a read you ask for", async () => {

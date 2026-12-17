@@ -278,17 +278,34 @@ const setSwept = async (site, at) => {
 const taking = new Set();
 
 /**
- * Takes a site's turn to read its open orders again, if the last read is older than `every`: a page's sweep and the
- * background read share it, a page waiting less.
+ * Whether it is too early to read a site again with no page of it open, for the time chosen on Usage (minutes, 0 for
+ * never), or `usual`. 5 minutes early is on time: a read lands a few seconds after its 30-minute alarm, so the one due an
+ * hour later would be just under an hour old, and skipped until the alarm after.
  */
-const takeTurn = async (site, every = SWEEP_EVERY) => {
+const isTooEarly = (site, open, sweptAt, usual) => {
+  const minutes = open.every?.[site] ?? usual;
+
+  return (
+    0 === minutes || Date.now() - Math.max(Date.parse(open.readAt ?? '') || 0, sweptAt ?? 0) < (minutes - 5) * 60_000
+  );
+};
+
+/** How often each site is read with no page of it open, in minutes, unless another time was chosen on Usage. */
+const USUAL = {vinted: 60, leboncoin: 30};
+
+/**
+ * Takes a site's turn to read its open orders again, if the last read is older than `every`: a page's sweep and the
+ * background read share it, a page waiting less. The background's (`timed`) also waits for the time chosen on Usage.
+ */
+const takeTurn = async (site, every = SWEEP_EVERY, timed = false) => {
   if (taking.has(site)) return null;
   taking.add(site);
   try {
     const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
     if (!recording || Date.now() - (sweptAt[site] ?? 0) < every) return null;
     await setSwept(site, Date.now());
-    const ids = await openOrders(site);
+    const open = await askOpen(site);
+    const ids = open && !(timed && isTooEarly(site, open, sweptAt[site], USUAL[site])) ? open.ids : null;
     if (!ids) await setSwept(site, sweptAt[site]);
 
     return ids;
@@ -410,7 +427,7 @@ const orderLists = site =>
  * says so in the popup's log, and the next visit to the site brings fresh headers.
  */
 const readInBackground = async site => {
-  const ids = await takeTurn(site);
+  const ids = await takeTurn(site, SWEEP_EVERY, true);
   if (!ids) return;
   const {siteHeaders = {}, vintedMember} = await chrome.storage.local.get(['siteHeaders', 'vintedMember']);
   const read = async url => {
@@ -467,7 +484,7 @@ const readInBackground = async site => {
     if (429 !== error?.status) await setSwept(site, undefined);
     console.warn('Colisée background read stopped', error);
     // Leboncoin refused: one of its pages reads them instead, in a tab of its own (below).
-    if ('leboncoin' === site && undefined !== error?.status && 429 !== error.status) await openLeboncoinTab();
+    if ('leboncoin' === site && undefined !== error?.status && 429 !== error.status) await openReadTab('leboncoin');
   }
 };
 
@@ -512,16 +529,16 @@ const openedFor = async tabId => {
 
 /**
  * Opens a site's page in a background tab to read it, unless one is open already, or it is not time: the last read of
- * its orders (in this browser or another: Colisée says when) is younger than `every`.
+ * its orders (in this browser or another: Colisée says when) is younger than the time chosen on Usage.
  */
-const openReadTab = async (site, every) => {
+const openReadTab = async site => {
   const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
   if (!recording || Date.now() - (sweptAt[site] ?? 0) < SWEEP_EVERY) return;
   if (undefined !== (await chrome.storage.session.get(openedKey(site)))[openedKey(site)]) return;
   const open = await askOpen(site);
   if (!open?.ids.length) return;
-  const readAt = Date.parse(open.readAt ?? '') || (sweptAt[site] ?? 0);
-  if (Date.now() - readAt < every) return;
+  // Not this browser's last turn: a Leboncoin read just refused gave it back.
+  if (isTooEarly(site, open, open.readAt ? 0 : sweptAt[site], USUAL[site])) return;
   try {
     const tab = await chrome.tabs.create({url: READ_PAGES[site], active: false});
     await chrome.storage.session.set({[openedKey(site)]: tab.id});
@@ -533,19 +550,9 @@ const openReadTab = async (site, every) => {
 };
 
 /**
- * Vinted: while it has open orders and none was read for an hour. Checked a little under the hour: the read lands a
- * few seconds after its alarm, so two alarms later (an hour) it is just under an hour old, and a full hour would skip
- * that turn and read only every hour and a half.
+ * The Track pages are asked for about every 3 hours: a little under, as their turn comes on the 30-minute alarm. With a
+ * longer time chosen on Usage, Colisée answers with none until then.
  */
-const openVintedTab = () => openReadTab('vinted', 55 * 60 * 1000);
-
-/**
- * Leboncoin, after it refused the background read: while it has open orders and none was read in the last 25 minutes
- * (a little under the alarm's 30, so another browser's read just now is enough).
- */
-const openLeboncoinTab = () => openReadTab('leboncoin', 25 * 60 * 1000);
-
-/** The Track pages are gone through about every 3 hours: a little under, as their turn comes on the 30-minute alarm. */
 const TRACK_EVERY = 175 * 60 * 1000;
 /** The ones still to open this time, in this browser's session. */
 const TRACK_QUEUE = 'track-pages';
@@ -626,7 +633,7 @@ const keepReading = async () => {
 };
 chrome.alarms?.onAlarm.addListener(async alarm => {
   if (READ_ALARM !== alarm.name) return;
-  await openVintedTab();
+  await openReadTab('vinted');
   await openTrackPages();
   await readInBackground('leboncoin');
 });

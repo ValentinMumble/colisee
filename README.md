@@ -138,6 +138,7 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   refuses them (that sign-in expired), it opens "Mes transactions" in a background tab instead, as for Vinted. Vinted refuses
   calls that do not come from its pages, so while it has open orders not read for an hour (by either browser), the
   extension opens its inbox in a background tab, lets the page read them, and closes it when done (3 minutes at most).
+  Usage's Watchers card can make these reads, and the Track pages' below, less frequent or turn them off.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, GLS, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
   number (`api/_lib/carriers.ts`; an order with no number takes one from you, typed or from a link, by "Add tracking number"; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, GLS, Orange Connex, and Amazon's own page). Every 3 hours it opens

@@ -70,9 +70,12 @@ export async function GET(request: Request) {
         throw new HttpError(400, 'Expected vinted, leboncoin, carrier or mail');
       }
 
-      const [ids, status] = await Promise.all(['mail' === site ? [] : openOrderIds(site), readStatus()]);
-
-      const [version, every] = 'mail' === site ? await Promise.all([listVersion(), readWatchEvery()]) : [];
+      const [ids, status, every, version] = await Promise.all([
+        'mail' === site ? [] : openOrderIds(site),
+        readStatus(),
+        readWatchEvery(),
+        'mail' === site ? listVersion() : undefined,
+      ]);
 
       return json({ids, readAt: status.readAt[site] ?? null, version, every});
     }),
