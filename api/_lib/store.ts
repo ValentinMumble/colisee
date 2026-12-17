@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
-import {sameNumber, trackPageOf, type Scans} from './carriers.js';
+import {readablePage, sameNumber, trackPageOf, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
 import {
   CODE_READY,
@@ -388,6 +388,28 @@ export async function openOrderIds(site: keyof typeof SITE_IDS, limit = 25): Pro
     .map(order => order.key.slice(site.length + 1))
     .filter(id => SITE_IDS[site].test(id))
     .slice(0, limit);
+}
+
+/** A Track page read in the last hours (by any browser, or opened by you) is not opened again yet. */
+const TRACK_PAGE_FRESH = 2.5 * 3_600_000;
+
+/**
+ * The carriers' Track pages of the parcels on their way, for the extension to open in the background and read: those
+ * Colisée has a reader for and that were not read lately, the longest unread first.
+ */
+export async function trackPagesToRead(limit = 15): Promise<string[]> {
+  const readAt = (order: Order) => Date.parse(order.scansRead?.extension ?? '') || 0;
+  const pages = (await readOrders())
+    .filter(order => ('shipped' === order.stage || 'pickup' === order.stage) && !order.ignored)
+    .filter(order => TRACK_PAGE_FRESH < Date.now() - readAt(order))
+    .sort((one, other) => readAt(one) - readAt(other))
+    .flatMap(order => [
+      readablePage(order.trackingUrl, order.trackingNumber),
+      readablePage(order.lastMile?.url, order.lastMile?.number),
+    ])
+    .filter(page => undefined !== page);
+
+  return [...new Set(pages)].slice(0, limit);
 }
 
 /**

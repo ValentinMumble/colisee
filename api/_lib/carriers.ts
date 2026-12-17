@@ -4,8 +4,8 @@ import {textOf} from './parse.js';
 
 /**
  * What a carrier's Track page says about one parcel: its scans, and how far it got. The extension copies the Track page
- * you open from an order (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD, Relais Colis,
- * Orange Connex);
+ * you open from an order, or opens itself (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop,
+ * GLS, DPD, Relais Colis, Orange Connex);
  * the scans join the timeline of the order with that tracking number (store.ts, saveScans).
  */
 export type Scans = {
@@ -35,7 +35,23 @@ export const trackPageOf = (host: string, number: string): string | undefined =>
 
 /** The carriers whose Track pages the extension copies, by address. */
 export const CARRIER_HOSTS =
-  /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn))$/;
+  /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn)|gls-france\.com)$/;
+
+/** Track pages Colisée has a reader for, worth opening to read: Amazon's own parcels too, for one signed in there. */
+const READ_PAGES =
+  /^https:\/\/((www\.)?mondialrelay\.(com|fr)|vintedgo\.com|www\.laposte\.fr|www\.chronopost\.fr|www\.orangeconnex\.com|moncolis\.gls-france\.com|www\.amazon\.fr\/progress-tracker)\//;
+
+/** The page to read a parcel's steps from, given its Track link: none when Colisée cannot read that carrier's. */
+export const readablePage = (link: string | undefined, number: string | undefined): string | undefined => {
+  if (!link) return undefined;
+  const page = link.replace(/^http:/, 'https:');
+  // Shop2Shop by Chronopost's own page has no reader: Chronopost's shows the same parcel.
+  if (/^https:\/\/www\.chronoshop2shop\.fr\//.test(page) && number) {
+    return trackPageOf('www.chronopost.fr', number.replace(/\s+/g, ''));
+  }
+
+  return READ_PAGES.test(page) ? page : undefined;
+};
 
 /** A tracking number as carriers write it in links and pages: no spaces, capitals. */
 export const sameNumber = (one: string | undefined, other: string | undefined): boolean =>
@@ -406,4 +422,59 @@ export const readLaPoste = (url: URL, body: unknown): Scans[] => {
 
     return 0 < steps.length ? [{trackingNumber, steps, ...(stage ? {stage} : {}), expected}] : [];
   });
+};
+
+/** GLS's scan names in English ("bientôt disponible sur notre réseau": the sender only made the label). */
+export const GLS_SCANS: [RegExp, string][] = [
+  [/bientôt disponible sur notre réseau|en préparation/i, 'Label created'],
+  [/en cours de livraison|en livraison/i, 'Out for delivery'],
+  [/en cours d'acheminement|en transit|en route/i, 'On its way'],
+  [/arrivé/i, 'Arrived at a depot'],
+  [/retour/i, 'Sent back'],
+  [/(n'a pas pu|non|pas) (être )?livré|absent/i, 'Could not be delivered'],
+  [/livré|retiré|remis au destinataire/i, 'Delivered'],
+  [/disponible|à retirer|déposé en relais/i, 'Ready to collect'],
+  [/expédié|pris en charge/i, 'Picked up by the carrier'],
+];
+
+/**
+ * GLS: the page its texts link to (`moncolis.gls-france.com/fr/<code>`), copied as drawn and read by its words, one per
+ * line: "Colis" over the number, "Livraison prévue le" over the day, then under "Historique" each scan's time over its
+ * name. Nothing on the page is pressed: it also holds the buttons that change the delivery.
+ */
+export const readGls = (_: URL, body: unknown): Scans[] => {
+  if ('string' !== typeof body) return [];
+  const lines = body
+    .replace(/<(script|style|head|svg)\b[\s\S]*?<\/\1>/gi, ' ')
+    .split(/<[^>]+>/)
+    .map(textOf)
+    .filter(Boolean);
+  const after = (label: RegExp) => lines[lines.findIndex(line => label.test(line)) + 1] ?? '';
+  const trackingNumber = after(/^colis$/i).match(/^[A-Z0-9]{8,14}$/)?.[0];
+  const history = lines.findIndex(line => /^historique$/i.test(line));
+  if (!trackingNumber || history < 0) return [];
+  const steps = lines.slice(history + 1).flatMap((line, index, past): Step[] => {
+    const when = line.match(/^(\d{2})\/(\d{2})\/(\d{4})\D+(\d{2}):(\d{2})$/);
+    const scan = past[index + 1];
+    if (!when || !scan || /^\d{2}\/\d{2}\/\d{4}/.test(scan)) return [];
+    const [day, month, year, hour, minute] = when.slice(1).map(Number);
+    const words = scan.replace(/’/g, "'");
+
+    return [
+      {
+        at: fromParis(year, month, day, hour, minute),
+        label: GLS_SCANS.find(([pattern]) => pattern.test(words))?.[1] ?? scan,
+      },
+    ];
+  });
+  steps.sort((one, other) => one.at.localeCompare(other.at));
+  const latest = steps.at(-1);
+  if (!latest) return [];
+  const planned = lines
+    .join(' ')
+    .match(/livraison prévue (?:le )?(\d{2})\/(\d{2})\/(\d{4})/i)
+    ?.slice(1);
+  const expected = planned ? {day: `${planned[2]}-${planned[1]}-${planned[0]}`} : null;
+
+  return [{trackingNumber, steps, stage: stageOfScan(latest.label), expected}];
 };

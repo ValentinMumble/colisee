@@ -44,7 +44,7 @@ const SITE_HOSTS = [
   ['tradeinn', /(^|\.)tradeinn\.com$/],
   [
     'carrier',
-    /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn))$/,
+    /(^|\.)(mondialrelay\.(com|fr)|vintedgo\.com|laposte\.fr|chronopost\.fr|chronoshop2shop\.fr|dpd\.de|relaiscolis\.com|orangeconnex\.(com|cn)|gls-france\.com)$/,
   ],
 ];
 
@@ -110,7 +110,7 @@ const remember = async entry => {
 const WANTED = [
   [
     'carrier',
-    /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com|www\.laposte\.fr)\/)/,
+    /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com|www\.laposte\.fr|moncolis\.gls-france\.com)\/)/,
   ],
   // An order page from another shop, saved from the popup: kept until a reader for its shop software exists.
   ['shop', /./],
@@ -480,6 +480,8 @@ const READ_PAGES = {
   vinted: 'https://www.vinted.fr/inbox#colisee-read',
   leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions#colisee-read',
 };
+/** The carriers' Track pages are opened the same way, one after the other (openTrackPages). */
+const TRACK = 'carrier';
 /** The tab opened for a site (its id, in this browser's session), and the alarm that closes it if its read never ends. */
 const openedKey = site => `opened-${site}-tab`;
 const closeAlarm = site => `close-${site}-tab`;
@@ -496,12 +498,13 @@ const closeOpenedTab = async site => {
   if (undefined === opened) return;
   await forgetOpenedTab(site);
   await chrome.tabs.remove(opened).catch(() => {});
+  if (TRACK === site) await openNextTrackPage();
 };
 
 /** The site a tab was opened to read, if it was one of those. */
 const openedFor = async tabId => {
   if (undefined === tabId) return undefined;
-  const sites = Object.keys(READ_PAGES);
+  const sites = [...Object.keys(READ_PAGES), TRACK];
   const opened = await chrome.storage.session.get(sites.map(openedKey));
 
   return sites.find(site => opened[openedKey(site)] === tabId);
@@ -542,16 +545,79 @@ const openVintedTab = () => openReadTab('vinted', 55 * 60 * 1000);
  */
 const openLeboncoinTab = () => openReadTab('leboncoin', 25 * 60 * 1000);
 
+/** The Track pages are gone through about every 3 hours: a little under, as their turn comes on the 30-minute alarm. */
+const TRACK_EVERY = 175 * 60 * 1000;
+/** The ones still to open this time, in this browser's session. */
+const TRACK_QUEUE = 'track-pages';
+
+/** A page of a carrier, or of an Amazon parcel: nothing else is opened, whatever Colisée answers. */
+const isTrackPage = url => {
+  try {
+    const {protocol, pathname} = new URL(url);
+
+    return (
+      'https:' === protocol &&
+      (TRACK === siteOf(url) || ('amazon' === siteOf(url) && pathname.startsWith('/progress-tracker/')))
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Opens the next Track page in a background tab. page-hook.js copies it as one you open yourself, then relay.js says it
+ * is read and the tab closes, which opens the one after. A carrier that asks to prove you are no robot gets no answer:
+ * its tab closes like the others, and that parcel waits until you open its page.
+ */
+const openNextTrackPage = async () => {
+  const {[TRACK_QUEUE]: pages = []} = await chrome.storage.session.get(TRACK_QUEUE);
+  const [next, ...left] = pages;
+  if (undefined === next) return;
+  await chrome.storage.session.set({[TRACK_QUEUE]: left});
+  try {
+    const tab = await chrome.tabs.create({url: next, active: false});
+    await chrome.storage.session.set({[openedKey(TRACK)]: tab.id});
+    await chrome.alarms.create(closeAlarm(TRACK), {delayInMinutes: 2});
+  } catch (error) {
+    // No browser window open: the next alarm asks again.
+    await chrome.storage.session.remove(TRACK_QUEUE);
+    await setSwept(TRACK, undefined);
+    console.warn('Colisée could not open a Track page', error);
+  }
+};
+
+/** The parcels on their way: each one's Track page, opened and read in turn, unless it was read lately (Colisée knows). */
+const openTrackPages = async () => {
+  const {sweptAt = {}, recording = true} = await chrome.storage.local.get(['sweptAt', 'recording']);
+  if (!recording || Date.now() - (sweptAt[TRACK] ?? 0) < TRACK_EVERY) return;
+  if (undefined !== (await chrome.storage.session.get(openedKey(TRACK)))[openedKey(TRACK)]) return;
+  const pages = await openOrders(TRACK);
+  if (!pages) return;
+  await setSwept(TRACK, Date.now());
+  await chrome.storage.session.set({[TRACK_QUEUE]: pages.filter(isTrackPage)});
+  await openNextTrackPage();
+};
+
+/** A Track page asks whether it was opened to be read: it then says when it is (relay.js). */
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if ('is-opened' !== message?.type) return false;
+  void (async () => reply({opened: TRACK === (await openedFor(sender.tab?.id))}))();
+
+  return true;
+});
+
 chrome.alarms?.onAlarm.addListener(alarm => {
-  const site = Object.keys(READ_PAGES).find(each => closeAlarm(each) === alarm.name);
+  const site = [...Object.keys(READ_PAGES), TRACK].find(each => closeAlarm(each) === alarm.name);
   if (site) void closeOpenedTab(site);
 });
 chrome.tabs.onRemoved.addListener(async tabId => {
   const site = await openedFor(tabId);
-  if (site) await forgetOpenedTab(site);
+  if (!site) return;
+  await forgetOpenedTab(site);
+  if (TRACK === site) await openNextTrackPage();
 });
 
-/** Every 30 minutes while the browser runs: Vinted (in a tab of its own, see above), then Leboncoin. */
+/** Every 30 minutes while the browser runs: Vinted (in a tab of its own, see above), the Track pages, then Leboncoin. */
 const READ_ALARM = 'read-open-orders';
 const keepReading = async () => {
   if (!chrome.alarms) return;
@@ -561,6 +627,7 @@ const keepReading = async () => {
 chrome.alarms?.onAlarm.addListener(async alarm => {
   if (READ_ALARM !== alarm.name) return;
   await openVintedTab();
+  await openTrackPages();
   await readInBackground('leboncoin');
 });
 void keepReading();
@@ -617,6 +684,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   void (async () => {
     const opened = await openedFor(sender.tab?.id);
     if (opened) await forgetOpenedTab(opened);
+    if (TRACK === opened) await openNextTrackPage();
   })();
 
   return false;

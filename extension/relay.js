@@ -36,8 +36,7 @@
    */
   const READ_MARK = '#colisee-read';
   let closes = TOP && READ_MARK === location.hash;
-  if (closes) {
-    history.replaceState(history.state, '', location.pathname + location.search);
+  const keepIfUsed = () => {
     const used = new AbortController();
     for (const type of ['pointerdown', 'keydown', 'wheel']) {
       window.addEventListener(
@@ -51,6 +50,10 @@
         {capture: true, passive: true, signal: used.signal},
       );
     }
+  };
+  if (closes) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    keepIfUsed();
   }
   /** Before it closes: time to read its notice, and for the calls still under way (your ads) to end. */
   const CLOSES_AFTER_MS = 3000;
@@ -60,6 +63,35 @@
     await new Promise(resolve => setTimeout(resolve, CLOSES_AFTER_MS));
     await tell({type: 'sweep-done', close: closes && (finished || document.hidden)});
   };
+
+  /** A Track page is read once nothing more was copied for this long, or given up on after a while (nothing to copy). */
+  const TRACK_QUIET_MS = 8000;
+  const TRACK_GIVE_UP_MS = 45000;
+  let copiedAt = 0;
+
+  /**
+   * A carrier's Track page, or Amazon's: when background.js opened it to be read, says when that is done, so its tab
+   * closes. Asked a moment after it opens, once background.js has noted which tab it is.
+   */
+  const endTrackPage = async () => {
+    const start = Date.now();
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (!connected()) return;
+    try {
+      if (!(await chrome.runtime.sendMessage({type: 'is-opened'}))?.opened) return;
+    } catch {
+      return;
+    }
+    closes = true;
+    keepIfUsed();
+    const timer = setInterval(() => {
+      const isRead = 0 < copiedAt && TRACK_QUIET_MS < Date.now() - copiedAt;
+      if (!isRead && Date.now() - start < TRACK_GIVE_UP_MS) return;
+      clearInterval(timer);
+      if (closes) void tell({type: 'sweep-done', close: false});
+    }, 1000);
+  };
+  if (TOP && !/(^|\.)(vinted|leboncoin)\.fr$/.test(location.hostname)) void endTrackPage();
 
   /** page-hook.js asks for this site's open orders to read again: background.js says which, when it is time. */
   const askSweep = async () => {
@@ -246,6 +278,7 @@
     }
     if (!['api', 'page'].includes(kind) || 'string' !== typeof body) return;
     if (TOP) notice.handled(url);
+    copiedAt = Date.now();
     const asked = 'string' === typeof request && request.length < 20000 ? {request} : {};
     void tell({type: 'capture', kind, url, status: Number(status) || 0, body, ...asked});
   });

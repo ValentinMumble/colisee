@@ -18,6 +18,7 @@ import {
   saveScans,
   saveWallet,
   tieToStored,
+  trackPagesToRead,
 } from './_lib/store.js';
 import {isTooLate, readText, type Text} from './_lib/texts.js';
 
@@ -50,7 +51,8 @@ export function OPTIONS(request: Request) {
 /** GET /api/capture: the extension's popup asks whether Colisée answers. */
 /**
  * Answers the extension: that Colisée runs, or (`?open=vinted`, `?open=leboncoin`, owner only) which of that site's
- * orders are still under way, for it to read again, and when its orders were last read (by any browser). `?open=mail`
+ * orders are still under way, for it to read again, and when its orders were last read (by any browser); or
+ * (`?open=carrier`) the Track pages of the parcels on their way, to open and read. `?open=mail`
  * tells the mail watcher when the mails were last checked (by any machine), and the version of the orders: while it is
  * the same, a mail or text whose order was missing has nothing new to find.
  */
@@ -62,8 +64,9 @@ export async function GET(request: Request) {
     request,
     await handle(async () => {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
+      if ('carrier' === site) return json({ids: await trackPagesToRead()});
       if ('vinted' !== site && 'leboncoin' !== site && 'mail' !== site) {
-        throw new HttpError(400, 'Expected vinted, leboncoin or mail');
+        throw new HttpError(400, 'Expected vinted, leboncoin, carrier or mail');
       }
 
       const [ids, status] = await Promise.all(['mail' === site ? [] : openOrderIds(site), readStatus()]);

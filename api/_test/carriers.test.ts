@@ -2,6 +2,7 @@
 // numbers, places or pick-up points): each scan in English, its Paris time in UTC, in time order, and where the parcel
 // stands. La Poste's reader is in readers.test.ts.
 import {describe, expect, it} from 'vitest';
+import {readablePage} from '../_lib/carriers.js';
 import {readPage} from '../_lib/readers.js';
 import {readTrackInfo} from '../_lib/track17.js';
 
@@ -335,6 +336,65 @@ describe('Orange Connex', () => {
       label: 'Handed to Bpost',
       detail: 'LB000000001BE',
     });
+  });
+});
+
+describe('GLS', () => {
+  const url = 'https://moncolis.gls-france.com/fr/madeUpCode1';
+  const line = (text: string) => `<div><span>${text}</span></div>`;
+  const page = (...lines: string[]) =>
+    `<html><head><title>Parcel Tracking</title></head><body><main>${lines.map(line).join('')}</main></body></html>`;
+
+  it('reads each scan by time, its Paris time in UTC, and the planned day', () => {
+    const [scans] = readCarrier(
+      url,
+      page(
+        'Votre colis est en route',
+        'Livraison prévue le',
+        '16/01/2025',
+        'Colis',
+        '00AB1C23',
+        'Expéditeur',
+        'EXAMPLE SHOP',
+        'Mes options de livraison',
+        'Retirer en Relais GLS',
+        'Historique',
+        '15/01/2025 01:19',
+        "Colis en cours d'acheminement",
+        '14/01/2025 17:18',
+        'Colis expédié',
+        '14/01/2025 11:14',
+        'Colis bientôt disponible sur notre réseau',
+      ),
+    );
+    expect(scans).toEqual({
+      trackingNumber: '00AB1C23',
+      steps: [
+        {at: '2025-01-14T10:14:00.000Z', label: 'Label created'},
+        {at: '2025-01-14T16:18:00.000Z', label: 'Picked up by the carrier'},
+        {at: '2025-01-15T00:19:00.000Z', label: 'On its way'},
+      ],
+      stage: 'shipped',
+      expected: {day: '2025-01-16'},
+    });
+  });
+
+  it('reads a delivered parcel, and gives nothing for a page still loading', () => {
+    const [scans] = readCarrier(url, page('Colis', '00AB1C23', 'Historique', '16/01/2025 10:02', 'Colis livré'));
+    expect(scans).toMatchObject({stage: 'delivered', expected: null});
+    expect(readCarrier(url, '<html><body><div id="app"></div></body></html>')).toEqual([]);
+  });
+});
+
+describe('The Track pages worth opening', () => {
+  it("keeps the carriers Colisée reads and Amazon's parcels, and opens Shop2Shop's on Chronopost's page", () => {
+    const vinted = 'https://vintedgo.com/fr/tracking/1234';
+    expect(readablePage(vinted, '1234')).toBe(vinted);
+    expect(readablePage('https://www.amazon.fr/progress-tracker/package?itemId=1', undefined)).toBeTruthy();
+    expect(readablePage('https://www.chronoshop2shop.fr/tracking?n=1', 'XX 1')).toContain('listeNumerosLT=XX1');
+    expect(readablePage('https://www.amazon.fr/your-orders/orders', undefined)).toBeUndefined();
+    expect(readablePage('https://example.com/vintedgo.com/', '1')).toBeUndefined();
+    expect(readablePage(undefined, '1')).toBeUndefined();
   });
 });
 

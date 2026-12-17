@@ -9,6 +9,7 @@ import {
 } from './ads.js';
 import {
   readChronopost,
+  readGls,
   readLaPoste,
   readMondialRelay,
   readOrangeConnex,
@@ -208,6 +209,7 @@ export const READERS: Reader[] = [
   {site: 'carrier', page: /^([^/]+\.)?vintedgo\.com\//, scans: readVintedGo},
   {site: 'carrier', page: /^([^/]+\.)?orangeconnex\.com\//, scans: readOrangeConnex},
   {site: 'carrier', page: /^([^/]+\.)?laposte\.fr\//, scans: readLaPoste},
+  {site: 'carrier', page: /^moncolis\.gls-france\.com\//, scans: readGls},
 ];
 
 const KINDS = ['facts', 'ads', 'scans', 'wallet'] as const;

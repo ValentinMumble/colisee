@@ -128,7 +128,7 @@
     },
   ];
   /**
-   * The carriers' Track pages, opened from an order's "Track" link: copied the same way, so their scans join the order's
+   * The carriers' Track pages, opened from an order's "Track" link or by background.js (its openTrackPages): copied the same way, so their scans join the order's
    * timeline in Colisée.
    */
   const CARRIERS = [
@@ -144,6 +144,8 @@
     {host: /^tracking\.dpd\.de$/, pages: /^\/status\//, data: /(^|\.)dpd\.de$/},
     {host: /^service\.relaiscolis\.com$/, pages: /^\/wssuivicoliscritere\//i, data: /(^|\.)relaiscolis\.com$/},
     {host: /^www\.orangeconnex\.com$/, pages: /^\/tracking/, data: /(^|\.)orangeconnex\.(com|cn)$/},
+    // GLS: only the page as drawn, which its texts' short links lead to.
+    {host: /^moncolis\.gls-france\.com$/, pages: /^\/[a-z]{2}\/\w/, data: /(^|\.)gls-france\.com$/, calls: /(?!)/},
   ];
   const SHOP = [...SHOPS, ...CARRIERS].find(shop => shop.host.test(location.hostname));
   const onShopPage = () => Boolean(SHOP?.pages.test(location.pathname + location.search));

@@ -448,3 +448,31 @@ it('tells the mail watcher the version of the orders, which changes with them', 
   expect(await version()).not.toBe(first);
   expect(wholeReads).toBeLessThanOrEqual(1);
 });
+
+it('gives the extension the Track pages of the parcels on their way, not read lately', async () => {
+  const on = (key: string, more: Partial<Order>): Order => ({
+    key,
+    site: 'ebay',
+    side: 'purchase',
+    title: 'Desk lamp',
+    price: 2000,
+    createdAt: daysAgo(3),
+    stage: 'shipped',
+    timeline: [],
+    ...more,
+  });
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const page = (number: number) => `https://vintedgo.com/fr/tracking/${number}`;
+  await writeOrders([
+    on('ebay:21', {trackingUrl: page(21), scansRead: {extension: daysAgo(1)}}),
+    on('ebay:22', {trackingUrl: page(22)}),
+    on('ebay:23', {trackingUrl: page(23), scansRead: {extension: new Date().toISOString()}}),
+    on('ebay:24', {trackingUrl: page(24), stage: 'done'}),
+    on('ebay:25', {trackingUrl: 'https://example.com/25'}),
+    on('ebay:26', {trackingUrl: page(26)}),
+  ]);
+  await markDone('ebay:26', true);
+  const response = await asks(new Request('http://localhost/api/capture?open=carrier'));
+
+  expect(((await response.json()) as {ids: string[]}).ids).toEqual([page(22), page(21)]);
+});
