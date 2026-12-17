@@ -191,7 +191,8 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   tap on the tab you are on or on the title goes back there. The refresh button is left out there, as a pull does it. An open page loads
   its lists again by itself when the extension saves something or a 17TRACK read finds new scans (it asks every 15
   seconds: Redis `colisee:changed-at`). The lists only travel when they changed: the page sends the version it holds
-  (Redis `colisee:versions`), and the server keeps the orders in memory between calls.
+  (Redis `colisee:versions`), and the server keeps the orders in memory between calls and reads only those changed since
+  (`colisee:orders-changes`).
 
 A tap on the totals in the title bar opens **Stats** (`/stats`), a dashboard (on a wide screen, the headline figures across the top, then
 two columns): the balance (sold, bought, the difference, what resales made), each

@@ -60,9 +60,12 @@ export const WALLETS = 'colisee:wallets';
 /**
  * How many times the orders (`orders`) and everything else the lists are made of (`others`: ads, conversations, your
  * answers) were changed. A page or a server holding a list asks for these two numbers rather than for the list: the
- * orders alone are 0.7 MB, and the shared Redis has 10 GB of reads a month for every app.
+ * orders alone are 0.7 MB, and the shared Redis has 10 GB of reads a month for every app. `logged`: how many of the
+ * changes to the orders CHANGES names.
  */
 export const VERSIONS = 'colisee:versions';
+/** The keys each change to the orders wrote or removed, the latest last: a server reads those, not all the orders. */
+export const CHANGES = 'colisee:orders-changes';
 
 /** A wallet just read: it replaces that site's. */
 export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
@@ -125,7 +128,7 @@ export function redis() {
   return client;
 }
 
-type Versions = {orders?: number; others?: number};
+type Versions = {orders?: number; others?: number; logged?: number};
 
 const readVersions = async (): Promise<Versions | null> => await redis().hgetall<Versions>(VERSIONS);
 
@@ -149,37 +152,112 @@ export async function listVersion(): Promise<string | null> {
   return [BUILD, new Date().toISOString().slice(0, 10), versions.orders ?? 0, versions.others ?? 0].join('.');
 }
 
-/** How long a server trusts the orders it holds, whatever the count says. */
-const HELD_FOR = 5 * 60 * 1000;
-/** The orders as this server last read or wrote them, kept between calls. */
-let held: {version: number; readAt: number; orders: Record<string, Order>} | null = null;
+type Held = {version: number; logged: number; readAt: number; orders: Record<string, Order>};
 
-/** Every order by key: those this server holds when nothing changed since, else read again. Not to be changed in place. */
+/** How long a server adds changes to the orders it holds before it reads them all again, whatever the count says. */
+const HELD_FOR = 60 * 60 * 1000;
+/** How many changes CHANGES keeps. A server further behind reads all the orders. */
+const CHANGES_KEPT = 200;
+/** A change to more orders than this names none: reading them all costs about the same. */
+const MANY = 200;
+/** The orders as this server last read or wrote them, kept between calls. */
+let held: Held | null = null;
+
+/**
+ * The orders a server holds with the changes made since, reading only the orders those name. Null when it cannot tell:
+ * too many changes, or one that CHANGES does not name (a server of an earlier deployment wrote it).
+ */
+async function withChanges(before: Held, version: number): Promise<Held | null> {
+  // A few more than needed, for changes made since the count was read.
+  const asked = version - before.version + 5;
+  const [versions, log] = await redis()
+    .multi()
+    .hgetall<Versions>(VERSIONS)
+    .lrange<string[] | 'many'>(CHANGES, -asked, -1)
+    .exec();
+  const latest = versions?.orders ?? 0;
+  const logged = versions?.logged ?? 0;
+  const missed = latest - before.version;
+  if (missed < 0 || missed !== logged - before.logged || log.length < missed) return null;
+  const changes = 0 === missed ? [] : log.slice(-missed);
+  const keys = [...new Set(changes.flatMap(change => ('many' === change ? [] : change)))];
+  if (changes.includes('many') || MANY < keys.length) return null;
+  const read = 0 === keys.length ? {} : await redis().hmget<Record<string, Order | null>>(ORDERS, ...keys);
+  const orders = {...before.orders};
+  for (const key of keys) {
+    const order = read?.[key];
+    if (order) orders[key] = order;
+    else delete orders[key];
+  }
+
+  return {version: latest, logged, readAt: before.readAt, orders};
+}
+
+/**
+ * Every order by key: those this server holds, with the ones changed since read again, else all of them read. Not to be
+ * changed in place.
+ */
 export async function allOrders(): Promise<Record<string, Order>> {
-  const version = (await readVersions())?.orders;
-  if (undefined !== version && held?.version === version && Date.now() - held.readAt < HELD_FOR) return held.orders;
+  const {orders: version, logged = 0} = (await readVersions()) ?? {};
+  if (undefined !== version && held && Date.now() - held.readAt < HELD_FOR) {
+    if (held.version === version) return held.orders;
+    const caughtUp = await withChanges(held, version);
+    if (caughtUp) return (held = caughtUp).orders;
+  }
   const orders = (await redis().hgetall<Record<string, Order>>(ORDERS)) ?? {};
-  held = undefined === version ? null : {version, readAt: Date.now(), orders};
+  held = undefined === version ? null : {version, logged, readAt: Date.now(), orders};
 
   return orders;
 }
 
-/** Saves and removes orders, and counts the change. The orders this server holds follow, unless another wrote too. */
+/** Saves and removes orders, counts the change and names its orders. The orders this server holds follow. */
 export async function writeOrders(changed: Order[], removed: string[] = []): Promise<void> {
   if (0 === changed.length && 0 === removed.length) return;
   const written = Object.fromEntries(changed.map(order => [order.key, order]));
   const transaction = redis().multi();
   if (0 < changed.length) transaction.hset(ORDERS, written);
   if (0 < removed.length) transaction.hdel(ORDERS, ...removed);
+  const keys = [...Object.keys(written), ...removed];
+  transaction.rpush(CHANGES, MANY < keys.length ? 'many' : keys);
+  transaction.ltrim(CHANGES, -CHANGES_KEPT, -1);
+  transaction.hincrby(VERSIONS, 'logged', 1);
   transaction.hincrby(VERSIONS, 'orders', 1);
-  const version = Number((await transaction.exec<unknown[]>()).at(-1));
-  if (held?.version !== version - 1) {
-    held = null;
-    return;
-  }
+  const [logged, version] = (await transaction.exec<unknown[]>()).slice(-2).map(Number);
+  // Another server wrote too: the next read brings its changes and this one.
+  if (held?.version !== version - 1 || held.logged !== logged - 1) return;
   const orders = {...held.orders, ...written};
   for (const key of removed) delete orders[key];
-  held = {...held, version, orders};
+  held = {...held, version, logged, orders};
+}
+
+/** What the lists are made of besides the orders: what `countChange` counts. */
+type Others = {
+  conversations: Record<string, string>;
+  ads: Record<string, Ad>;
+  soldInPerson: Record<string, string>;
+  ignored: Record<string, string>;
+  markedDone: Record<string, string>;
+  pairs: Record<string, string>;
+};
+let heldOthers: {version: number; others: Others} | null = null;
+
+/** Those, from this server's memory while nothing counted a change to them. Not to be changed in place. */
+async function allOthers(): Promise<Others> {
+  const version = (await readVersions())?.others;
+  if (undefined !== version && heldOthers?.version === version) return heldOthers.others;
+  const read = async <Value>(key: string) => (await redis().hgetall<Record<string, Value>>(key)) ?? {};
+  const [conversations, ads, soldInPerson, ignored, markedDone, pairs] = await Promise.all([
+    read<string>(LEBONCOIN_CONVERSATIONS),
+    read<Ad>(ADS),
+    read<string>(SOLD_IN_PERSON),
+    read<string>(IGNORED),
+    read<string>(MARKED_DONE),
+    read<string>(PAIRS),
+  ]);
+  const others = {conversations, ads, soldInPerson, ignored, markedDone, pairs};
+  heldOthers = undefined === version ? null : {version, others};
+
+  return others;
 }
 
 /** Whether two values are stored the same (a field left undefined is not stored). */
@@ -265,24 +343,20 @@ const withOrderPage = (order: Order): Order => {
 };
 
 export async function readOrders(): Promise<Order[]> {
-  const [stored, conversations, ads, marks, followed, ignored, markedDone, answered] = await Promise.all([
+  const [stored, others, followed] = await Promise.all([
     allOrders(),
-    redis().hgetall<Record<string, string>>(LEBONCOIN_CONVERSATIONS),
-    redis().hgetall<Record<string, Ad>>(ADS),
-    redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
+    allOthers(),
     redis().hgetall<Record<string, string>>(FOLLOWED),
-    redis().hgetall<Record<string, string>>(IGNORED),
-    redis().hgetall<Record<string, string>>(MARKED_DONE),
-    redis().hgetall<Record<string, string>>(PAIRS),
   ]);
+  const {conversations, ads, soldInPerson, ignored, markedDone, pairs: answered} = others;
   const pairs = new Map<string, Record<string, boolean>>();
-  for (const [field, answer] of Object.entries(answered ?? {})) {
+  for (const [field, answer] of Object.entries(answered)) {
     const [sale, purchase] = field.split(' ');
     if (sale && purchase) pairs.set(sale, {...pairs.get(sale), [purchase]: 'same' === answer});
   }
   // What you said of an order: ignored, or which purchases a sale resells. Also on the sales you marked sold in person.
   const answeredOn = (order: Order): Order => {
-    const marked = ignored?.[order.key] ? {...order, ignored: true} : order;
+    const marked = ignored[order.key] ? {...order, ignored: true} : order;
 
     return pairs.has(order.key) ? {...marked, pairs: pairs.get(order.key)} : marked;
   };
@@ -294,7 +368,7 @@ export async function readOrders(): Promise<Order[]> {
     );
     if ('leboncoin' !== order.site) return order;
     const conversation = conversationKeys(order)
-      .map(key => conversations?.[key])
+      .map(key => conversations[key])
       .find(Boolean);
 
     return conversation ? {...order, conversationUrl: `https://www.leboncoin.fr/messages/id/${conversation}`} : order;
@@ -302,13 +376,13 @@ export async function readOrders(): Promise<Order[]> {
 
   // Done by your mark until the order is over by itself (a cancelled one shows as cancelled, marked or not).
   const closedByYou = (order: Order): Order =>
-    markedDone?.[order.key] && order.stage && 'done' !== order.stage && 'cancelled' !== order.stage
+    markedDone[order.key] && order.stage && 'done' !== order.stage && 'cancelled' !== order.stage
       ? {...order, stage: 'done', markedDone: order.stage}
       : order;
 
   return listOrders([
     ...orders.map(settledToday).map(closedByYou),
-    ...salesInPerson(ads ?? {}, marks ?? {}, orders).map(answeredOn),
+    ...salesInPerson(ads, soldInPerson, orders).map(answeredOn),
   ]);
 }
 
@@ -450,11 +524,7 @@ export async function trackPagesToRead(limit = 15): Promise<string[]> {
  * its order names the ad (`itemId`).
  */
 export async function readAdList(): Promise<Ad[]> {
-  const [stored, orders, inPerson] = await Promise.all([
-    redis().hgetall<Record<string, Ad>>(ADS),
-    allOrders(),
-    redis().hgetall<Record<string, string>>(SOLD_IN_PERSON),
-  ]);
+  const [{ads: stored, soldInPerson}, orders] = await Promise.all([allOthers(), allOrders()]);
   const sales = new Map<string, Order>(
     Object.values(orders).flatMap(order =>
       'sale' === order.side && 'cancelled' !== order.stage && order.itemId
@@ -463,11 +533,11 @@ export async function readAdList(): Promise<Ad[]> {
     ),
   );
   // A sold ad known only from your conversations has no price: its sale has one.
-  const ads = Object.values(stored ?? {}).map(ad => {
+  const ads = Object.values(stored).map(ad => {
     const sale = sales.get(ad.key);
     if (sale) return {...ad, open: false, sold: true, price: ad.price ?? sale.price};
 
-    return inPerson?.[ad.key] ? {...ad, open: false, sold: true, soldInPerson: true} : ad;
+    return soldInPerson[ad.key] ? {...ad, open: false, sold: true, soldInPerson: true} : ad;
   });
   const numberOf = (ad: Ad) => Number(ad.key.slice(ad.key.indexOf(':') + 1)) || 0;
   // Vinted gives no listing day, but its item numbers grow with time: an item is no older than the first sale or

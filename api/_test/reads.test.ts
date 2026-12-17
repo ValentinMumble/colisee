@@ -4,20 +4,28 @@ import type {Fact, Order} from '../_lib/orders.js';
 /** A stand-in for the shared Redis that counts the reads of all the orders, the one read that is heavy. */
 const hashes: Record<string, Record<string, unknown>> = {};
 const values: Record<string, unknown> = {};
+const lists: Record<string, unknown[]> = {};
 let wholeReads = 0;
+/** The keys read whole, and the orders read by their keys. */
+let keysRead: string[] = [];
+let ordersRead: string[] = [];
 const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value));
 
 vi.mock('@upstash/redis', () => {
   class Redis {
     hgetall = async (key: string) => {
       if ('colisee:orders' === key) wholeReads++;
+      keysRead.push(key);
 
       return hashes[key] ? copy(hashes[key]) : null;
     };
     hget = async (key: string, field: string) => hashes[key]?.[field] ?? null;
     hexists = async (key: string, field: string) => (hashes[key]?.[field] ? 1 : 0);
-    hmget = async (key: string, ...fields: string[]) =>
-      copy(Object.fromEntries(fields.map(field => [field, hashes[key]?.[field] ?? null])));
+    hmget = async (key: string, ...fields: string[]) => {
+      if ('colisee:orders' === key) ordersRead.push(...fields);
+
+      return copy(Object.fromEntries(fields.map(field => [field, hashes[key]?.[field] ?? null])));
+    };
     hset = async (key: string, entries: Record<string, unknown>) => {
       const added = Object.keys(entries).filter(field => !(field in (hashes[key] ?? {}))).length;
       hashes[key] = {...hashes[key], ...copy(entries)};
@@ -33,6 +41,11 @@ vi.mock('@upstash/redis', () => {
 
       return next;
     };
+    rpush = async (key: string, value: unknown) => (lists[key] = [...(lists[key] ?? []), copy(value)]).length;
+    ltrim = async (key: string, start: number) => {
+      lists[key] = (lists[key] ?? []).slice(start);
+    };
+    lrange = async (key: string, start: number) => copy((lists[key] ?? []).slice(start));
     get = async (key: string) => values[key] ?? null;
     set = async (key: string, value: unknown) => {
       values[key] = value;
@@ -44,10 +57,19 @@ vi.mock('@upstash/redis', () => {
     };
     multi = () => {
       const steps: (() => Promise<unknown>)[] = [];
+      const queue = (step: () => Promise<unknown>) => {
+        steps.push(step);
+
+        return transaction;
+      };
       const transaction = {
-        hset: (key: string, entries: Record<string, unknown>) => steps.push(() => this.hset(key, entries)),
-        hdel: (key: string, ...fields: string[]) => steps.push(() => this.hdel(key, ...fields)),
-        hincrby: (key: string, field: string, by: number) => steps.push(() => this.hincrby(key, field, by)),
+        hgetall: (key: string) => queue(() => this.hgetall(key)),
+        hset: (key: string, entries: Record<string, unknown>) => queue(() => this.hset(key, entries)),
+        hdel: (key: string, ...fields: string[]) => queue(() => this.hdel(key, ...fields)),
+        hincrby: (key: string, field: string, by: number) => queue(() => this.hincrby(key, field, by)),
+        rpush: (key: string, value: unknown) => queue(() => this.rpush(key, value)),
+        ltrim: (key: string, start: number) => queue(() => this.ltrim(key, start)),
+        lrange: (key: string, start: number) => queue(() => this.lrange(key, start)),
         exec: async () => {
           const answers: unknown[] = [];
           for (const step of steps) answers.push(await step());
@@ -67,8 +89,20 @@ process.env.KV_REST_API_URL = 'https://example.com';
 process.env.KV_REST_API_TOKEN = 'made-up';
 process.env.COLISEE_LOCAL = '1';
 
-const {allOrders, ignoreOrder, listVersion, markDone, ORDERS, saveFacts, saveScans, VERSIONS, writeOrders} =
-  await import('../_lib/store.js');
+const {
+  allOrders,
+  CHANGES,
+  ignoreOrder,
+  listVersion,
+  markDone,
+  ORDERS,
+  readAdList,
+  readOrders,
+  saveFacts,
+  saveScans,
+  VERSIONS,
+  writeOrders,
+} = await import('../_lib/store.js');
 const {GET: getOrders, POST: postOrders} = await import('../orders.js');
 const {GET: getAds} = await import('../ads.js');
 const {GET: asks, POST: capture} = await import('../capture.js');
@@ -99,11 +133,15 @@ const ask = async (since?: string) => {
 beforeEach(async () => {
   for (const key of Object.keys(hashes)) delete hashes[key];
   for (const key of Object.keys(values)) delete values[key];
+  for (const key of Object.keys(lists)) delete lists[key];
   // With nothing counted yet a server holds no orders: each test starts from there.
   await allOrders();
+  await readAdList();
   hashes[ORDERS] = {[lamp.key]: lamp, [bell.key]: bell};
-  hashes[VERSIONS] = {orders: 1};
+  hashes[VERSIONS] = {orders: 1, others: 1};
   wholeReads = 0;
+  keysRead = [];
+  ordersRead = [];
 });
 
 describe('Reading all the orders', () => {
@@ -121,7 +159,62 @@ describe('Reading all the orders', () => {
     expect(wholeReads).toBe(1);
   });
 
-  it('happens again when another server wrote, even just before this one', async () => {
+  /** Another server's change to the orders, as `writeOrders` saves it. */
+  const elsewhere = async (changed: Order[], removed: string[] = []) => {
+    hashes[ORDERS] = {...hashes[ORDERS], ...Object.fromEntries(changed.map(order => [order.key, copy(order)]))};
+    for (const key of removed) delete hashes[ORDERS][key];
+    const {orders, logged} = hashes[VERSIONS];
+    hashes[VERSIONS] = {...hashes[VERSIONS], orders: Number(orders) + 1, logged: Number(logged ?? 0) + 1};
+    lists[CHANGES] = [...(lists[CHANGES] ?? []), [...changed.map(({key}) => key), ...removed]].slice(-200);
+  };
+
+  it('brings only the orders another server changed, added or removed', async () => {
+    await allOrders();
+    await elsewhere([{...bell, title: 'Sold elsewhere'}]);
+    await elsewhere([{...bell, key: 'leboncoin:3'}], [lamp.key]);
+
+    expect(await allOrders()).toEqual(hashes[ORDERS]);
+    expect(ordersRead.sort()).toEqual(['leboncoin:2', 'leboncoin:3', 'vinted:1001']);
+    expect(wholeReads).toBe(1);
+  });
+
+  it('brings the change another server made just before this one wrote', async () => {
+    await allOrders();
+    await elsewhere([{...bell, title: 'Sold elsewhere'}]);
+    await saveFacts([page]);
+
+    expect(await allOrders()).toEqual(hashes[ORDERS]);
+    expect((await allOrders())[bell.key]?.title).toBe('Sold elsewhere');
+    expect((await allOrders())[lamp.key]?.stage).toBe('delivered');
+    expect(wholeReads).toBe(1);
+  });
+
+  it('happens again when the changes are too many, or one to many orders', async () => {
+    await allOrders();
+    for (let count = 0; count < 201; count++) await elsewhere([{...bell, price: count}]);
+    expect((await allOrders())[bell.key]?.price).toBe(200);
+    expect(wholeReads).toBe(2);
+
+    await writeOrders(Array.from({length: 201}, (_, count) => ({...bell, key: `leboncoin:${count + 10}`})));
+    expect(lists[CHANGES].at(-1)).toBe('many');
+    expect(await allOrders()).toEqual(hashes[ORDERS]);
+    expect(wholeReads).toBe(2);
+  });
+
+  it('reads the ads and your answers once, and again when one of them changed', async () => {
+    const others = () => keysRead.filter(key => 'colisee:ads' === key || 'colisee:ignored' === key);
+    await readOrders();
+    await readAdList();
+    await saveFacts([page]);
+    await readOrders();
+    expect(others()).toEqual(['colisee:ads', 'colisee:ignored']);
+
+    await ignoreOrder(lamp.key, true);
+    expect((await readOrders()).find(order => lamp.key === order.key)?.ignored).toBe(true);
+    expect(others()).toHaveLength(4);
+  });
+
+  it('happens again when a server that names no change wrote, even just before this one', async () => {
     await allOrders();
     hashes[ORDERS] = {...hashes[ORDERS], [bell.key]: {...bell, title: 'Sold elsewhere'}};
     hashes[VERSIONS] = {orders: 2};
