@@ -69,6 +69,15 @@ const useCardsPerRow = () => {
 const onPanel = (event: MouseEvent<HTMLElement>): boolean =>
   !(event.target as Element).closest('a, button') && !window.getSelection()?.toString();
 
+/** A lane's orders, sales apart from purchases when it shows both; a side with none is left out. */
+const groupsOf = (orders: Order[], side: Filter): {title?: string; orders: Order[]}[] =>
+  'all' === side
+    ? [
+        {title: 'Sales', orders: orders.filter(order => 'sale' === order.side)},
+        {title: 'Purchases', orders: orders.filter(order => 'sale' !== order.side)},
+      ].filter(group => 0 < group.orders.length)
+    : [{orders}];
+
 type LaneProps = {
   column: Column & {orders: Order[]};
   side: Filter;
@@ -78,15 +87,42 @@ type LaneProps = {
 };
 
 /**
- * A lane: its orders as cards side by side, in the list's order. An open card stays in its place, marked, and its
+ * A lane: its orders as cards side by side, in the list's order, the sales then the purchases. An open card stays in its place, marked, and its
  * steps, carrier and links come in a panel across the lane under its row, the two joined into one shape, like a tab. A
  * click on either closes it.
  */
 const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
   const [grid, perRow] = useCardsPerRow();
-  const at = column.orders.findIndex(order => order.key === selected);
-  const open = 0 <= at ? column.orders[at] : undefined;
-  const rowEnd = Math.min(column.orders.length - 1, (Math.floor(at / perRow) + 1) * perRow - 1);
+  const cardsOf = (orders: Order[]) => {
+    const at = orders.findIndex(order => order.key === selected);
+    const open = 0 <= at ? orders[at] : undefined;
+    const rowEnd = Math.min(orders.length - 1, (Math.floor(at / perRow) + 1) * perRow - 1);
+
+    return orders.map((order, index) => (
+      <Fragment key={order.key}>
+        <Row
+          order={order}
+          open={order.key === selected}
+          flip={flips?.get(order.key)}
+          actions={actions}
+          peek={PEEK[column.stage]}
+          apart
+        />
+        {open && index === rowEnd && (
+          <div
+            className="order order-panel"
+            data-stage={open.stage ?? 'none'}
+            style={{['--at' as string]: at % perRow}}
+            onClick={event => {
+              if (onPanel(event)) actions.onSelect(null);
+            }}
+          >
+            <Details order={open} flip={flips?.get(open.key)} actions={actions} note={noteOf(open)} />
+          </div>
+        )}
+      </Fragment>
+    ));
+  };
 
   return (
     <section
@@ -99,28 +135,14 @@ const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
       </h3>
       {column.hint && 0 < column.orders.length && <p className="hint">{column.hint}</p>}
       <div className="orders" ref={grid} style={{['--per-row' as string]: perRow}}>
-        {column.orders.map((order, index) => (
-          <Fragment key={order.key}>
-            <Row
-              order={order}
-              open={order.key === selected}
-              flip={flips?.get(order.key)}
-              actions={actions}
-              peek={PEEK[column.stage]}
-              apart
-            />
-            {open && index === rowEnd && (
-              <div
-                className="order order-panel"
-                data-stage={open.stage ?? 'none'}
-                style={{['--at' as string]: at % perRow}}
-                onClick={event => {
-                  if (onPanel(event)) actions.onSelect(null);
-                }}
-              >
-                <Details order={open} flip={flips?.get(open.key)} actions={actions} note={noteOf(open)} />
-              </div>
+        {groupsOf(column.orders, side).map(group => (
+          <Fragment key={group.title ?? side}>
+            {group.title && (
+              <h4>
+                {group.title} <span className="count">{group.orders.length}</span>
+              </h4>
             )}
+            {cardsOf(group.orders)}
           </Fragment>
         ))}
       </div>

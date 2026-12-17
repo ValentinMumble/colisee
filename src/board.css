@@ -61,6 +61,31 @@
   border-bottom: 0;
 }
 
+/* A lane's sales, then its purchases: each side's name and count, with a thin line to the lane's end. */
+.board .column h4 {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.board .column h4::after {
+  flex: 1;
+  height: 1px;
+  margin-left: 6px;
+  background: var(--line);
+  content: '';
+}
+
+.board .column .order ~ h4 {
+  margin-top: 18px;
+}
+
 .board .order {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
