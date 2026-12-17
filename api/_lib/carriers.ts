@@ -1,4 +1,5 @@
 import {jsonAt, nextStream} from './ads.js';
+import {pageOfNumber} from './numbers.js';
 import type {Expected, LastMile, PickupPoint, Stage, Step} from './orders.js';
 import {textOf} from './parse.js';
 
@@ -24,11 +25,9 @@ export type Scans = {
 
 /** The Track page a person opens, for the carriers whose address is known from the number alone. */
 export const trackPageOf = (host: string, number: string): string | undefined => {
-  const code = encodeURIComponent(number);
-  if (/(^|\.)chronopost\.fr$/.test(host))
-    return `https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=${code}`;
-  if (/(^|\.)vintedgo\.com$/.test(host)) return `https://vintedgo.com/fr/tracking/${code}`;
-  if (/(^|\.)laposte\.fr$/.test(host)) return `https://www.laposte.fr/outils/suivre-vos-envois?code=${code}`;
+  if (/(^|\.)chronopost\.fr$/.test(host)) return pageOfNumber('Chronopost', number);
+  if (/(^|\.)vintedgo\.com$/.test(host)) return pageOfNumber('Vinted Go', number);
+  if (/(^|\.)laposte\.fr$/.test(host)) return pageOfNumber('La Poste', number);
 
   return undefined;
 };

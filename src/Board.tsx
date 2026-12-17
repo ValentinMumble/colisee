@@ -65,9 +65,9 @@ const useCardsPerRow = () => {
   return [grid, perRow] as const;
 };
 
-/** Whether a click in the panel is for the panel itself: not on a link or a button, nor the end of selecting its text. */
+/** Whether a click in the panel is for the panel itself: not on a link, a button or a field, nor the end of selecting its text. */
 const onPanel = (event: MouseEvent<HTMLElement>): boolean =>
-  !(event.target as Element).closest('a, button') && !window.getSelection()?.toString();
+  !(event.target as Element).closest('a, button, form') && !window.getSelection()?.toString();
 
 /** A lane's orders, sales apart from purchases when it shows both; a side with none is left out. */
 const groupsOf = (orders: Order[], side: Filter): {title?: string; orders: Order[]}[] =>

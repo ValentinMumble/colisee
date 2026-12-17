@@ -300,7 +300,8 @@ const open = async (viewport, path = '/', ready = '.order') => {
     '/api/capture': {running: true},
   };
   await context.route(
-    url => url.pathname.startsWith('/api/'),
+    // Not the code the app shares with the server, which Vite serves from there.
+    url => url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/_lib/'),
     route => {
       const answer = answers[new URL(route.request().url()).pathname];
 

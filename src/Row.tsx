@@ -4,7 +4,9 @@ import {carrierMark} from './carriers.ts';
 import {clock, day, moment, moneyText, rounded, unshouted} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away, CarrierBadge} from './marks.tsx';
+import {NumberForm, type GivenNumber} from './NumberForm.tsx';
 import {
+  canGiveNumber,
   canMarkDone,
   eurosOf,
   isFollowable,
@@ -163,6 +165,8 @@ export type Actions = {
   onIgnore?: (key: string, ignore: boolean) => void;
   /** Marks an order done, or leaves it to its site again. */
   onDone?: (key: string, done: boolean) => void;
+  /** Gives an order a tracking number, or takes away the one you gave. */
+  onNumber?: (key: string, given: GivenNumber | null) => void;
 };
 
 type RowProps = {
@@ -245,7 +249,8 @@ const Carrier = ({carrier, url}: {carrier?: string; url?: string}) => {
  * point, the parcel, the links and what you can do (side by side in the board's panel). Drawn only while open.
  */
 export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek' | 'apart'> & {note: string}) => {
-  const {onFollow, onUnmark, onIgnore, onDone} = actions;
+  const {onFollow, onUnmark, onIgnore, onDone, onNumber} = actions;
+  const [typing, setTyping] = useState(false);
   const label = labelOf(order);
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = shownSteps(order, note);
@@ -278,6 +283,9 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
             <CopyNumber number={lastMile.number} />
           </p>
         )}
+        {typing && onNumber && (
+          <NumberForm order={order} onSave={given => onNumber(order.key, given)} onClose={() => setTyping(false)} />
+        )}
         {/* The links first (the label, the site's page), then what you can do here, in grey. */}
         <p className="links">
           {label && (
@@ -291,6 +299,11 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
               Open on {siteName(order)}
               <Away />
             </a>
+          )}
+          {onNumber && !typing && canGiveNumber(order) && (
+            <button type="button" onClick={() => setTyping(true)}>
+              {order.numberByYou ? 'Change number' : 'Add tracking number'}
+            </button>
           )}
           {onFollow && isFollowable(order) && (
             <button type="button" onClick={() => onFollow(order.key, !order.followed)}>

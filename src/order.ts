@@ -126,6 +126,12 @@ export const isFollowable = (order: Order) =>
   Boolean(order.stage) &&
   !['delivered', 'done', 'cancelled'].includes(order.stage ?? '');
 
+/** An open order you can give a tracking number: one its site gives none for, or one you gave. */
+export const canGiveNumber = (order: Order) =>
+  !order.adKeys &&
+  ['ongoing', 'paid', 'shipped', 'pickup'].includes(order.stage ?? '') &&
+  (Boolean(order.numberByYou) || !order.trackingNumber);
+
 /** An order you can mark done yourself: sent, and not over yet for its site. */
 export const canMarkDone = (order: Order) => ['shipped', 'pickup', 'delivered'].includes(order.stage ?? '');
 

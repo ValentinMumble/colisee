@@ -476,3 +476,58 @@ it('gives the extension the Track pages of the parcels on their way, not read la
 
   expect(((await response.json()) as {ids: string[]}).ids).toEqual([page(22), page(21)]);
 });
+
+describe('a tracking number you give', () => {
+  const key = 'shop:example.com/31';
+  const number = 'UA000000001NL';
+  const bought: Order = {
+    key,
+    site: 'shop',
+    side: 'purchase',
+    title: 'A record',
+    createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+    stage: 'paid',
+    timeline: [],
+  };
+  const says = (said: object) =>
+    postOrders(
+      new Request('http://localhost/api/orders', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({key, ...said}),
+      }),
+    );
+  const stored = () => hashes[ORDERS][key] as Order;
+
+  beforeEach(async () => {
+    await writeOrders([bought]);
+  });
+
+  it('puts a purchase on its way, its scans then join it, and all of it goes when you take it away', async () => {
+    expect((await says({number: `https://mailing.example.com/?tn=${number}`, carrier: 'La Poste'})).status).toBe(200);
+    expect(stored()).toMatchObject({stage: 'shipped', carrier: 'La Poste', trackingNumber: number});
+    const step = {at: '2026-12-16T10:00:00.000Z', label: 'On its way'};
+    expect((await saveScans([{trackingNumber: number, steps: [step]}], 'extension')).orders).toBe(1);
+    // The same number again keeps its scans.
+    await says({number, carrier: 'La Poste'});
+    expect(stored().scans).toHaveLength(1);
+    await says({number: null});
+    expect(stored()).toEqual({...bought, updatedAt: step.at});
+  });
+
+  it("is kept through a site's reads, until the site gives its own", async () => {
+    await says({number, carrier: 'La Poste'});
+    const read: Fact = {site: 'shop', id: 'example.com/31', side: 'purchase', timeline: []};
+    await saveFacts([{...read, carrier: 'Standard delivery', stage: 'shipped'}]);
+    expect(stored()).toMatchObject({carrier: 'La Poste', trackingNumber: number});
+    await saveFacts([{...read, carrier: 'Colissimo', trackingNumber: '6A00000000001'}]);
+    expect(stored()).toMatchObject({carrier: 'Colissimo', trackingNumber: '6A00000000001'});
+    expect(stored().trackingUrl).toBeUndefined();
+    expect(stored().numberByYou).toBeUndefined();
+  });
+
+  it('refuses a text with no number, and an order it does not know', async () => {
+    expect((await says({number: 'soon'})).status).toBe(422);
+    expect((await says({key: 'shop:nowhere/1', number})).status).toBe(404);
+  });
+});

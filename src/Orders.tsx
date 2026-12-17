@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {Ad} from '../api/_lib/ads.ts';
+import {trackingOf} from '../api/_lib/numbers.ts';
 import type {Order, Site} from '../api/_lib/orders.ts';
 import {answerOf, KEPT, KEPT_ADS, postJson, type Answer} from './api.ts';
 import {Board, StageList, useWide} from './Board.tsx';
@@ -7,6 +8,7 @@ import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
 import {matches} from './items.ts';
 import {ProblemNotice, SiteNotices, StillOnSale} from './Notices.tsx';
+import type {GivenNumber} from './NumberForm.tsx';
 import {OPEN, ORDER_SORTS, rowId, sorted, type Filter} from './order.ts';
 import {refreshNow} from './refresh.ts';
 import type {Actions} from './Row.tsx';
@@ -61,7 +63,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
   };
 
   // What you say of an order shows at once, then is saved; put back if the server could not save it.
-  const say = async (key: string, shown: (order: Order) => Order, said: {ignore: boolean} | {done: boolean}) => {
+  const say = async (key: string, shown: (order: Order) => Order, said: object) => {
     const before = orders ?? [];
     setOrders(before.map(order => (order.key === key ? shown(order) : order)));
     const saved = await postJson<Order[] | Answer>('/api/orders', {key, ...said});
@@ -91,11 +93,29 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
     );
   };
 
+  // A purchase given a number is on its way.
+  const giveNumber = (key: string, given: GivenNumber | null) =>
+    say(
+      key,
+      order =>
+        given
+          ? {
+              ...order,
+              carrier: undefined,
+              trackingUrl: undefined,
+              ...trackingOf(given.typed, given.carrier, given.postcode),
+              numberByYou: order.numberByYou ?? {},
+              stage: 'purchase' === order.side && 'paid' === order.stage ? 'shipped' : order.stage,
+            }
+          : {...order, trackingNumber: undefined, carrier: undefined, trackingUrl: undefined, numberByYou: undefined},
+      given ? {number: given.text, carrier: given.carrier, postcode: given.postcode} : {number: null},
+    );
+
   // The rows' actions: one object for every draw (so opening a row redraws only that row and the one it closes), which
   // calls what this draw made.
-  const latest = useRef({onSelect, unmark, ignore, markDone});
+  const latest = useRef({onSelect, unmark, ignore, markDone, giveNumber});
   useLayoutEffect(() => {
-    latest.current = {onSelect, unmark, ignore, markDone};
+    latest.current = {onSelect, unmark, ignore, markDone, giveNumber};
   });
   const actions = useMemo<Actions>(
     () => ({
@@ -104,6 +124,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       onFollow: (key, follow) => void refreshTracking({key, follow}),
       onIgnore: (key, ignored) => void latest.current.ignore(key, ignored),
       onDone: (key, done) => void latest.current.markDone(key, done),
+      onNumber: (key, given) => void latest.current.giveNumber(key, given),
     }),
     [],
   );

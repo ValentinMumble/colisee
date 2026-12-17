@@ -20,6 +20,7 @@ import {
   tiesOf,
   withShipmentOrders,
 } from './orders.js';
+import type {trackingOf} from './numbers.js';
 import {withShopPhoto} from './photos.js';
 import {settledToday} from './shops.js';
 import {countTraffic} from './traffic.js';
@@ -363,6 +364,37 @@ export async function markDone(key: string, done: boolean): Promise<void> {
   if (done) await redis().hset(MARKED_DONE, {[key]: new Date().toISOString()});
   else await redis().hdel(MARKED_DONE, key);
   await countChange();
+}
+
+/**
+ * Gives an order the tracking number you typed, with its carrier and Track link, or takes it away (null). A purchase
+ * with a number is on its way. What was read of another number's parcel goes. Says whether the order is there.
+ */
+export function setNumber(key: string, given: ReturnType<typeof trackingOf> | null): Promise<boolean> {
+  return alone(async () => {
+    const [order] = await ordersAt([key]);
+    if (!order) return false;
+    const {trackingNumber, carrier, trackingUrl, numberByYou, stage, ...rest} = order;
+    const before = numberByYou ?? {stage, carrier, trackingUrl};
+    let next: Order = {...rest, stage, trackingNumber, carrier, trackingUrl};
+    if (!given || !sameNumber(trackingNumber, given.trackingNumber)) {
+      const {scans, scansFrom, scansReadAt, scansRead, trackPage, lastMile, expected, ...plain} = next;
+      next = {...plain, ...(expected?.estimate ? {expected} : {})};
+      const old = trackingNumber?.replace(/\s+/g, '').toUpperCase();
+      if (old) await Promise.all([redis().hdel(FOLLOWED, old), redis().hdel(FOLLOWED_ORDERS, old)]);
+    }
+    if (given) {
+      const sent = 'purchase' === order.side && ['ongoing', 'paid'].includes(stage ?? 'ongoing');
+      next = {...next, carrier: undefined, trackingUrl: undefined, ...given, numberByYou: before};
+      if (sent) next.stage = 'shipped';
+    } else {
+      next = {...next, trackingNumber: undefined, carrier: before.carrier, trackingUrl: before.trackingUrl};
+      if ('shipped' === stage) next.stage = before.stage;
+    }
+    await writeOrders([next]);
+
+    return true;
+  });
 }
 
 /** Says whether a sale resells a purchase, for a pair Colisée was unsure of (or any other). */

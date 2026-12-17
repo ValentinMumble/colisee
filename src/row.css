@@ -652,6 +652,95 @@
   stroke-width: 1.4;
 }
 
+/* The tracking number you give: a field, its carrier, then Save; the number found in a link under them. */
+.number-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px var(--row-x) 4px var(--detail-x);
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  cursor: default;
+}
+
+.number-form input,
+.number-form select {
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background-color: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  appearance: none;
+}
+
+.number-form :is(input, select):is(:hover, :focus) {
+  border-color: var(--muted);
+  outline: none;
+}
+
+.number-form input::placeholder {
+  color: var(--muted);
+}
+
+.number-form .typed {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.number-form .postcode {
+  width: 100px;
+}
+
+.number-form select {
+  padding-right: 30px;
+  font-weight: 700;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238c8c88' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 10px 6px;
+  cursor: pointer;
+}
+
+.number-form button {
+  height: 36px;
+  padding: 0 6px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.number-form .save {
+  padding: 0 16px;
+  color: var(--page);
+  background: var(--ink);
+}
+
+.number-form .save:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.number-form p {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+}
+
+/* On a phone, 16px: Safari zooms into a smaller field. */
+@media (max-width: 560px) {
+  .number-form :is(input, select) {
+    font-size: 16px;
+  }
+}
+
 /* Then plain words in a row: the label and the site's page, then following on 17TRACK or "Not sold" in grey. */
 .order .links {
   display: flex;

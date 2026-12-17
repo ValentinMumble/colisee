@@ -146,6 +146,8 @@ export type Order = {
   trackingNumber?: string;
   /** The carrier's own tracking page for this parcel. */
   trackingUrl?: string;
+  /** The number is one you gave (store.ts, setNumber): what the order said before, to put back if you take it away. */
+  numberByYou?: {stage?: Stage; carrier?: string; trackingUrl?: string};
   timeline: Step[];
   /** The carrier's own scans, from its Track page (carriers.ts): shown in the timeline (src/Orders.tsx, stepsOf). */
   scans?: Step[];
@@ -283,11 +285,17 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   const next: Order = order ? {...order, key} : {key, site: fact.site, title: '', timeline: []};
   for (const [field, value] of Object.entries(fact)) {
     if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;
+    // The number you gave goes with its carrier and Track link, until the site gives a number of its own.
+    if (order?.numberByYou && !fact.trackingNumber && ('carrier' === field || 'trackingUrl' === field)) continue;
     const had = (order as Json | undefined)?.[field];
     const isVague = 'carrier' === field && KIND_OF_POST.test(String(value));
     if ((fact.fill || isVague) && undefined !== had && null !== had && '' !== had) continue;
     if ('expected' === field && fact.expected?.estimate && order?.expected && !order.expected.estimate) continue;
     (next as Json)[field] = value;
+  }
+  if (next.numberByYou && fact.trackingNumber && !fact.fill) {
+    delete next.numberByYou;
+    if (!fact.trackingUrl && fact.trackingNumber !== order?.trackingNumber) delete next.trackingUrl;
   }
   if (fact.untitled && !next.title) next.title = fact.untitled;
   // A page that names the items with no prices (a list) keeps the name a page with their prices chose.
