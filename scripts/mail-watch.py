@@ -278,7 +278,18 @@ def tick(reminder):
         done = 0 == subprocess.run(command, capture_output=True, text=True, timeout=120).returncode
     except subprocess.TimeoutExpired:
         done = False
-    say('  reminder %s: %s' % ('ticked' if done else 'not ticked, gone or no answer', reminder))
+    say('  reminder %s' % ('ticked' if done else 'not ticked, gone or no answer'))
+
+
+def shown(name):
+    """A reminder's name for the log, without the code it may end with: codes are only in Reminders."""
+    return name if name.startswith(('Send ', 'Confirm ')) else name.split(': ')[0]
+
+
+def told_of(answer):
+    """What Colisée made of a mail or a text, for the log: " [new order]", " [shipped]", or nothing."""
+    told = 'new order' if answer.get('added') else answer.get('stage')
+    return ' [%s]' % told if told else ''
 
 
 def reminder_of(answer):
@@ -340,7 +351,7 @@ def remind(answer):
     with open(path + '.new', 'w') as file:
         json.dump(made, file)
     os.replace(path + '.new', path)
-    say('  reminder made: %s' % of)
+    say('  reminder made: %s' % shown(name))
     return True
 
 
@@ -378,6 +389,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 continue
             # A parcel to collect, a sale to confirm or send: once its reminder is made, its mail has nothing more to
             # say, unless it holds the code to send it with: that one stays, and is sent again until the parcel is.
+            mail = '%s: %s' % (capture['body']['from'], capture['body']['subject'][:70])
             if MAC and remind(answer):
                 if (answer.get('send') or {}).get('keep'):
                     wait(sent, ids[uid], version)
@@ -394,13 +406,16 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             if 'label' != source and answer.get('waiting'):
                 if not (MAC and reminder_of(answer)):
                     wait(sent, ids[uid], version)
+                    say('  %s %s' % ('left for the Mac' if reminder_of(answer) else 'no order yet for', mail))
                 continue
             if answer.get('read'):
-                say('  read %s: %s' % (capture['body']['from'], capture['body']['subject'][:70]))
+                say('  read %s%s' % (mail, told_of(answer)))
                 # Amazon's or Fnac's mail of an order stays, and so does the one with a locker's code; its other parcel mails go.
                 if trash and ('recent' != source or answer.get('stage') in ('shipped', 'delivered', 'done')):
                     to_trash.append(uid)
                     continue
+            else:
+                say('  nothing in %s' % mail)
             sent[ids[uid]] = answer.get('read', 0)
     if to_trash:
         trash_folder = next(raw for flags, raw, _ in folders(imap) if '\\Trash' in flags)
@@ -460,6 +475,7 @@ def watch_texts(sent, again, target, auth, version):
         # two weeks old.
         if answer.get('waiting'):
             wait(sent, ids[text['id']], version)
+            say('  no order yet for a text from %s' % text['from'])
             continue
         if answer.get('read'):
             say('  read a text from %s' % text['from'])
