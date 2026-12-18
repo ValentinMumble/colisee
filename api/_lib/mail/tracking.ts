@@ -122,6 +122,18 @@ const readMondialRelayMail = (mail: Mail): Scans[] => {
 };
 
 /**
+ * Chronopost's "Votre colis XR000000000FR est en chemin": the parcel is on its way (to a Pickup point, in 2 to 3 days).
+ * It holds no code: the one to collect it comes in the mail of its arrival.
+ */
+const readChronopostOnItsWay = (mail: Mail): Scans[] => {
+  const number = mail.subject.match(/^votre colis\s+est en chemin\s+([A-Z0-9]{10,16})$/i)?.[1];
+  const sent = sentAt(mail);
+  if (!number || !sent) return [];
+
+  return [{trackingNumber: number, stage: 'shipped', steps: [{at: sent, label: 'On its way'}]}];
+};
+
+/**
  * Leboncoin's "Récapitulatif de votre commande" (2020, before its pages Colisée reads): the item, its picture and the
  * total paid. It names no order number, so the mail's own Gmail id stands for one.
  */
@@ -496,6 +508,13 @@ export const TRACKING: MailReader[] = [
     read: () => [],
     scans: readPickupArrival,
     pickup: pickupAtPickup,
+  },
+  {
+    name: 'Chronopost',
+    from: /(^|\.)chronopost\.fr$/,
+    test: mail => /^votre colis\s+est en chemin\b/i.test(mail.subject),
+    read: () => [],
+    scans: readChronopostOnItsWay,
   },
   {
     name: 'Mondial Relay',

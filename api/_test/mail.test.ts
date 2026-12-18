@@ -101,6 +101,25 @@ describe('Tracking mails', () => {
     });
   });
 
+  it("reads Chronopost's mail that a parcel is on its way", () => {
+    const html = '<p>Votre colis XR000000000FR est en chemin.</p>';
+
+    expect(
+      readMailPage('avisage-ne-pas-repondre@chronopost.fr', {
+        subject: 'Votre colis  est en chemin XR000000000FR',
+        html,
+        date: '2026-12-28T10:00:00+01:00',
+      }).scans,
+    ).toEqual([
+      {
+        trackingNumber: 'XR000000000FR',
+        page: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=XR000000000FR',
+        stage: 'shipped',
+        steps: [{at: '2026-12-28T09:00:00.000Z', label: 'On its way'}],
+      },
+    ]);
+  });
+
   describe("from Mondial Relay read as the parcel's step", () => {
     const read = (subject: string, html: string) =>
       readMailPage('noreply@mondialrelay.fr', {subject, html, date: '2026-12-28T10:00:00+01:00'}).scans;
