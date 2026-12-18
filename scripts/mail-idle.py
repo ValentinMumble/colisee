@@ -10,8 +10,10 @@ it leaves the file `came` beside sent.json (a check now, whatever the time chose
   looks only for what to make a reminder of; with no check lately (the Pi down), it reads all the mails.
 A watcher still running is waited for, so the mail is not missed by a check that started before it.
 
-Gmail ends an IDLE after about 29 minutes, so it starts a new one every RENEW seconds. A lost connection (the Mac asleep,
-no network) is made again, sooner at first. The watchers' own times stay, for what comes while this one is down.
+Gmail ends an IDLE after about 29 minutes, so it starts a new one every RENEW seconds. A lost connection (no network)
+is made again, sooner at first, and at once after the Mac slept (its connection is dead by then, though nothing says
+so); mails that came meanwhile then start the watcher. The watchers' own times stay, for what comes while this one is
+down.
 Python 3.7+, standard library only.
 """
 import importlib.util
@@ -35,6 +37,9 @@ QUIET_AT_MOST = 3 * 60
 # On the Mac, the Pi's check (started QUIET seconds after the mail, about 15 seconds long) is done by then.
 MAC_LATER = 60
 RENEW = 25 * 60
+# How often it looks at the clock while it waits: a jump longer than SLEPT means the computer slept.
+LOOK_EVERY = 60
+SLEPT = 2 * 60
 # Seconds before connecting again, then twice as long each time, up to the last.
 AGAIN = 15
 AGAIN_AT_MOST = 5 * 60
@@ -42,6 +47,8 @@ AGAIN_AT_MOST = 5 * 60
 RUNNING_AT_MOST = 15 * 60
 CAME = os.path.join(watch.HOME, 'came')
 JOB = 'gui/%d/dev.vumble.colisee-mail' % os.getuid()
+# The id the next mail was to get when the connection was lost: the mails from there on came meanwhile.
+last = {'since': None}
 
 
 def say(*words):
@@ -58,7 +65,11 @@ def idle(imap, seconds):
     sock.sendall(tag + b' IDLE\r\n')
     received, came, done = b'', False, False
     deadline = time.time() + seconds
+    looked = time.time()
     while True:
+        if time.time() - looked > SLEPT:
+            raise watch.imaplib.IMAP4.abort('the computer slept')
+        looked = time.time()
         while b'\r\n' in received:
             line, received = received.split(b'\r\n', 1)
             if re.match(rb'\* \d+ EXISTS', line):
@@ -71,7 +82,8 @@ def idle(imap, seconds):
             sock.sendall(b'DONE\r\n')
             done = True
         if not sock.pending():
-            ready, _, _ = select.select([sock], [], [], watch.PATIENCE if done else max(0, deadline - time.time()))
+            wait = watch.PATIENCE if done else min(LOOK_EVERY, max(0, deadline - time.time()))
+            ready, _, _ = select.select([sock], [], [], wait)
             if not ready:
                 if done:
                     raise watch.imaplib.IMAP4.abort('no answer from Gmail')
@@ -138,12 +150,16 @@ def listen():
     try:
         imap.watched = next(raw for flags, raw, _ in watch.folders(imap) if '\\All' in flags)
         imap.select(watch.quoted(imap.watched), readonly=True)
-        since = next_uid(imap)
+        since, count = next_uid(imap), 0
+        if last['since'] is not None:
+            count, _ = new_mails(imap, last['since'])
         say('Listening for new mails')
         while True:
-            if not idle(imap, RENEW):
-                continue
-            count, since = new_mails(imap, since)
+            last['since'] = since
+            if not count:
+                if not idle(imap, RENEW):
+                    continue
+                count, since = new_mails(imap, since)
             if not count:
                 continue
             first = time.time()
@@ -151,7 +167,9 @@ def listen():
                 more, since = new_mails(imap, since)
                 count += more
             say('%d new mail%s: starting the watcher' % (count, '' if 1 == count else 's'))
+            last['since'] = since
             start_watcher()
+            count = 0
     finally:
         try:
             imap.logout()
