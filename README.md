@@ -80,7 +80,7 @@ over IMAP with an app password (the mails stay unread) and posts each new mail t
 the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
 the tracking mails Colisée used to Gmail's Trash, and Vinted's and Leboncoin's notices (ad online, changed or removed,
-money on its way to your bank), never the label's nor one you must act on (a label to print). Vinted's "Confirmation requise" marks the purchase delivered, then goes. A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
+money on its way to your bank), never the label's nor one you must act on (a label to print), and labels each mail Colisée took something from `colisee/pi` or `colisee/mac`, by the machine that sent it. Vinted's "Confirmation requise" marks the purchase delivered, then goes. A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
 reminder on the Mac (Apple Reminders' default list: the place, the code, due on the last day; macOS asks once to allow
 it), then goes, and so does the mail of a sale: "Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, due on
 the last day for it. Leboncoin's mail with the drop-off QR code makes "Send <item>" and stays until the parcel is sent;

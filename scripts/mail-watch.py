@@ -85,6 +85,8 @@ REMIND_QUERY = (
     ' newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
 )
 MAC = 'darwin' == sys.platform
+# The Gmail label put on the mails this machine handed to Colisée and it took something from (or made a reminder of).
+HANDLED = 'colisee/mac' if MAC else 'colisee/pi'
 # Empty: its date says when this machine last checked.
 CHECKED = os.path.join(HOME, 'checked')
 # Left by Usage's listener when you press "run now" there: a check of everything, whatever the times chosen. Older than
@@ -464,7 +466,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
         and (again or not is_settled(sent, ids[uid], source, version))
     ]
     say('%s: %d mails, %d to send' % (source, len(uids), len(todo)))
-    to_trash = []
+    to_trash, handled = [], []
     for start in range(0, len(todo), BATCH):
         _, lines = imap.uid('FETCH', b','.join(todo[start : start + BATCH]), '(UID BODY.PEEK[])')
         for line in lines:
@@ -482,7 +484,11 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             # A parcel to collect, a sale to confirm or send: once its reminder is made, its mail has nothing more to
             # say, unless it holds the code to send it with: that one stays, and is sent again until the parcel is.
             mail = '%s: %s' % (capture['body']['from'], capture['body']['subject'][:70])
+            if answer.get('read'):
+                handled.append(uid)
             if MAC and remind(answer):
+                if not answer.get('read'):
+                    handled.append(uid)
                 if (answer.get('send') or {}).get('keep'):
                     wait(sent, ids[uid], version)
                     continue
@@ -514,6 +520,10 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 if 'label' != source and version is not None:
                     sent['unread:' + ids[uid]] = deployment(version)
             sent[ids[uid]] = answer.get('read', 0)
+    # Only with --trash, which opens the folder to change it: labelled before the move, after which these ids are gone.
+    if trash and handled:
+        imap.create(quoted(HANDLED))
+        imap.uid('STORE', b','.join(handled), '+X-GM-LABELS', '(%s)' % quoted(HANDLED))
     if to_trash:
         trash_folder = next(raw for flags, raw, _ in folders(imap) if '\\Trash' in flags)
         imaplib.Commands.setdefault('MOVE', ('SELECTED',))
