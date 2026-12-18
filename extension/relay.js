@@ -58,6 +58,24 @@
   /** Before it closes: time to read its notice, and for the calls still under way (your ads) to end. */
   const CLOSES_AFTER_MS = 3000;
 
+  /**
+   * A tab opened behind the one you look at, to be read, closes by itself after this long, whenever you are not looking
+   * at it: background.js closes it too, but not when it forgot the tab (the extension was reloaded or Safari dropped its
+   * session data) and the read never ended (a robot check). One you started using stays.
+   */
+  const READ_AT_MOST_MS = 3 * 60 * 1000;
+  if (closes && document.hidden) {
+    setTimeout(() => {
+      const leave = () => {
+        if (!closes || !document.hidden) return;
+        document.removeEventListener('visibilitychange', leave);
+        void tell({type: 'sweep-done', close: true});
+      };
+      document.addEventListener('visibilitychange', leave);
+      leave();
+    }, READ_AT_MOST_MS);
+  }
+
   /** The read ended, or there was none to do. A tab you are looking at stays when it read nothing, so you see why. */
   const endRead = async finished => {
     await new Promise(resolve => setTimeout(resolve, CLOSES_AFTER_MS));
