@@ -257,6 +257,13 @@ describe('Fnac', () => {
     });
     expect(bySeller).toMatchObject({site: 'fnac', id: 'AB1CD2EF3GH4J', stage: 'shipped'});
     expect(bySeller.price).toBeUndefined();
+    const [delivered] = readMailOf('service-clientele@fnac.com', {
+      subject: 'Votre colis Fnac.com a été livré',
+      html: `<p>N° de</p><p>commande :</p><p>AB1CD2EF3GH4J</p><p>Votre commande a été livrée !</p>`,
+      date: recent,
+    });
+    expect(delivered).toMatchObject({site: 'fnac', id: 'AB1CD2EF3GH4J', stage: 'delivered'});
+    expect(delivered.timeline).toEqual([{at: new Date(recent).toISOString(), label: 'Delivered'}]);
     const [part] = readMailOf('service-clientele@fnac.com', {
       subject: "Votre colis est en route, d'autres le suivront",
       html: `<p>Commande N° : AB1CD2EF3GH4J</p><p>Colis N° : 6A00000000001</p>

@@ -291,15 +291,16 @@ const fnacFacts = (mail: Mail, blocks: FnacBlock[], total: number, photos: strin
 
 /**
  * A Fnac.com parcel on its way ("Votre colis est en route"), or one of its sellers' ("La commande Fnac.com n°... vient
- * de vous être envoyée"): only moves its order on, named by the number.
+ * de vous être envoyée"), or delivered ("Votre colis Fnac.com a été livré"): only moves its order on, named by the
+ * number.
  */
-const fnacShipped = (mail: Mail): Fact[] => {
+const fnacParcel = (mail: Mail, stage: 'shipped' | 'delivered'): Fact[] => {
   const said = linesOf(mail).join('\n');
   const number = `${mail.subject}\n${said}`.match(
     /(?:commande fnac\.com n[°º]\s*|n[°º] de\s+commande\s*:\s*|^commande\s+n[°º]\s*:\s*)([A-Z0-9]{10,16})\b/im,
   )?.[1];
   if (!number) return [];
-  const order = siteOrder(mail, 'fnac', {number, stage: 'shipped', ...trackingOf(mail)});
+  const order = siteOrder(mail, 'fnac', {number, stage, ...trackingOf(mail)});
   if (!/d[’']autres? (?:le|les) suivr|^le reste arrivera/im.test(`${mail.subject}\n${said}`)) return [order];
   const detail = 'Part of the order, the rest comes later';
 
@@ -318,8 +319,9 @@ const fnac = (mail: Mail, url: URL): Fact[] => {
   if (
     /^votre (?:dernier )?colis est en route\b|^la commande fnac\.com\b.*\b(?:envoy|exp[ée]di)[ée]e/i.test(mail.subject)
   ) {
-    return fnacShipped(mail);
+    return fnacParcel(mail, 'shipped');
   }
+  if (/^votre colis fnac\.com a été livré/i.test(mail.subject)) return fnacParcel(mail, 'delivered');
 
   return [];
 };
