@@ -93,6 +93,8 @@ CHECKED = os.path.join(HOME, 'checked')
 # this many seconds, it was for a run that never came.
 ASKED = os.path.join(HOME, 'asked')
 ASKED_LASTS = 10 * 60
+# Left by mail-idle.py when a mail came in: a check now, whatever the times chosen (on the Mac, still a backup's).
+CAME = os.path.join(HOME, 'came')
 # The app that reads the carriers' texts: the job that starts it, and the file it writes them in.
 TEXTS_JOB = 'dev.vumble.colisee-texts'
 TEXTS = os.path.expanduser('~/Library/Caches/colisee-mail/texts.json')
@@ -281,13 +283,19 @@ def note_checked():
     os.makedirs(HOME, exist_ok=True)
     with open(CHECKED, 'w'):
         pass
-    if os.path.exists(ASKED):
-        os.remove(ASKED)
+    for done in (ASKED, CAME):
+        if os.path.exists(done):
+            os.remove(done)
 
 
 def is_asked():
     """Whether you just pressed "run now" on Usage. It stays so until a check ends, so one cut off tries again in full."""
     return os.path.exists(ASKED) and time.time() - os.path.getmtime(ASKED) < ASKED_LASTS
+
+
+def has_come():
+    """Whether a mail just came in (mail-idle.py); so until a check ends, like a press of "run now"."""
+    return os.path.exists(CAME) and time.time() - os.path.getmtime(CAME) < ASKED_LASTS
 
 
 def is_waiting(sent, of, version):
@@ -603,13 +611,15 @@ def main():
     minutes, version, pace = last_check(target, auth)
     now = time.strftime('%d %b %H:%M')
     # What you start yourself always checks: the Mac's own job is the one with --backup, the Pi has only its timer.
-    asked = is_asked()
-    early = too_early(pace) if not asked and not options.again and not options.dev and (options.backup or not MAC) else None
+    asked, came = is_asked(), has_come()
+    early = too_early(pace) if not asked and not came and not options.again and not options.dev and (options.backup or not MAC) else None
     if early:
         say('%s: skipped, %s' % (now, early) if MAC else 'Skipped, %s' % early)
         return
     if asked:
         say('%s: asked on Usage, reading the mails' % now)
+    elif came and not options.backup:
+        say('%s: a mail came, reading the mails' % now if MAC else 'A mail came, reading the mails')
     elif options.backup:
         if minutes is not None and not MAC:
             say('%s: checked %d min ago, nothing to do' % (now, minutes))

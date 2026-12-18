@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Colisée's mail listener on the Mac (scripts/mail-idle.py): keeps one connection open to Gmail and, a minute after a
+  mail comes in, starts dev.vumble.colisee-mail (the Pi's check is done by then, so it makes the reminders). Always
+  running; it connects again after the Mac sleeps. Install: npm run schedule.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.vumble.colisee-mail-idle</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/python3</string>
+    <string>/Users/valentin.dijkstra/dev/personal/colisee/scripts/mail-idle.py</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/Users/valentin.dijkstra/Library/Logs/colisee-mail-idle.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/valentin.dijkstra/Library/Logs/colisee-mail-idle.log</string>
+</dict>
+</plist>
