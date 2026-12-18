@@ -20,7 +20,7 @@ import {
   stepsOf,
   withWhom,
 } from './order.ts';
-import {outside, siteName, SITES} from './sites.ts';
+import {outside, pageOf, siteName, SITES} from './sites.ts';
 
 /** The site, in small capitals: colour is kept for the stage. */
 
@@ -294,8 +294,8 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
               <Away />
             </a>
           )}
-          {(order.conversationUrl ?? order.url) && (
-            <a href={order.conversationUrl ?? order.url} {...outside}>
+          {pageOf(order) && (
+            <a href={pageOf(order)} {...outside}>
               Open on {siteName(order)}
               <Away />
             </a>

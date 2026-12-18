@@ -26,6 +26,23 @@ export const SITES: Record<Site, {name: string; initial: string}> = {
 /** The name an order's site goes by: its own shop's, for one from another shop. */
 export const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
 
+/** The order list of a shop whose mails link to no order of their own (sign in there, it opens on your orders). */
+const SHOP_ORDERS: Record<string, string> = {
+  'momox-shop.fr': 'https://www.momox-shop.fr/index.php?cl=account_order',
+};
+
+/**
+ * The page an order opens on its site: its conversation or its own page, else (a shop known only from its mails) the
+ * shop's order list or its home page.
+ */
+export const pageOf = (order: Order): string | undefined => {
+  const own = order.conversationUrl ?? order.url;
+  if (own || 'shop' !== order.site) return own;
+  const domain = order.key.match(/^shop:([a-z0-9.-]+\.[a-z]{2,})\//)?.[1];
+
+  return domain ? (SHOP_ORDERS[domain] ?? `https://${domain}/`) : undefined;
+};
+
 /** A link to a site opens in a new tab (or the site's app, where it claims the address), so Colisée stays open. */
 export const outside = {target: '_blank', rel: 'noreferrer'};
 
