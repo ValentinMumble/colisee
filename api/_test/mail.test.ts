@@ -246,6 +246,20 @@ describe('Tracking mails', () => {
         timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'At the pick-up point'}],
       },
     ]);
+    expect(
+      readMailOf('no.reply@leboncoin.fr', {
+        subject: 'Confirmation de réception de votre colis pour la commande Brass bell',
+        html: "<p>Merci d'avoir confirmé la bonne réception de votre colis !</p>",
+      }),
+    ).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'purchase',
+        title: 'Brass bell',
+        stage: 'delivered',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Received'}],
+      },
+    ]);
   });
 
   it("read Vinted's mail of a sale, by the conversation its link leads to", () => {
