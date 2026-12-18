@@ -161,6 +161,12 @@ const LEBONCOIN_STEPS: {subject: RegExp; side: Side; stage: Stage; label: string
     label: 'Handed to the carrier',
   },
   {
+    subject: /^votre colis pour la commande (.+) est disponible en point de retrait/i,
+    side: 'purchase',
+    stage: 'pickup',
+    label: 'At the pick-up point',
+  },
+  {
     subject: /^votre colis pour (?:la commande|l.article) (.+?)(?: vendu sur leboncoin)? a bien été reçu$/i,
     side: 'sale',
     stage: 'delivered',

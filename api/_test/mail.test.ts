@@ -231,6 +231,23 @@ describe('Tracking mails', () => {
     ]);
   });
 
+  it('read the mail that what you bought waits at the pick-up point', () => {
+    expect(
+      readMailOf('no.reply@leboncoin.fr', {
+        subject: 'Votre colis pour la commande Brass bell est disponible en point de retrait !',
+        html: '<p>Votre colis est disponible en point de retrait.</p>',
+      }),
+    ).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'purchase',
+        title: 'Brass bell',
+        stage: 'pickup',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'At the pick-up point'}],
+      },
+    ]);
+  });
+
   it("read Vinted's mail of a sale, by the conversation its link leads to", () => {
     const conversation = '00000000-1111-7222-8333-444444444444';
     const wrapped = Buffer.from(`https://www.vinted.fr/inbox/${conversation}?source=email|abc|def`).toString(
