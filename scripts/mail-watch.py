@@ -548,11 +548,13 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
 def make_left(target, auth):
     """The Mac: makes the reminders the Pi left with Colisée, and tells it which are made."""
     request = urllib.request.Request(target + '?open=reminders', headers=auth)
+    # Dated, as Usage reads this log run by run.
+    say('%s: making the reminders the Pi left' % time.strftime('%d %b %H:%M'))
     try:
         with urllib.request.urlopen(request, timeout=30) as answer:
             left = json.load(answer).get('reminders') or []
     except (urllib.error.URLError, OSError) as error:
-        say('Could not ask Colisée for the reminders the Pi left: %s' % error)
+        say('Problem: could not ask Colisée for the reminders the Pi left: %s' % error)
         return
     if not left:
         return
