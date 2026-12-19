@@ -923,6 +923,9 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource, keys?: stri
   let found = 0;
   for (const order of stored) {
     const scan = read.find(one => isOfParcel(order, one.trackingNumber));
+    // News of a parcel before the one it waits for now (an order sent in parts): known, and past.
+    if (!scan && read.some(one => order.earlierParcels?.some(number => sameNumber(number, one.trackingNumber))))
+      found++;
     if (!scan) continue;
     found++;
     const kept = order.scans ?? [];

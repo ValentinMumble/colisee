@@ -722,6 +722,10 @@ describe('an order sent in several parcels', () => {
     await saveFacts([mail('6A00000000001', '2026-03-01T10:00:00.000Z', {partSent: true})]);
     expect(kept().trackingNumber).toBe('6A00000000002');
     expect(kept().partSent).toBeUndefined();
+    expect(kept().earlierParcels).toEqual(['6A00000000001']);
+    // The first parcel's late news is known, and changes nothing.
+    expect((await come('6A00000000001', '2026-03-05T10:00:00.000Z')).orders).toBe(1);
+    expect(kept()).toMatchObject({stage: 'shipped', trackingNumber: '6A00000000002'});
 
     await come('6A00000000002', '2026-03-06T10:00:00.000Z');
     expect(kept().stage).toBe('delivered');

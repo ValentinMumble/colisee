@@ -165,6 +165,8 @@ export type Order = {
   lastMile?: LastMile;
   /** More parcels follow the one it has the number of: that one's delivery is not the order's. */
   partSent?: boolean;
+  /** The numbers of its parcels before the one it has the number of (an order sent in parts): their news is past. */
+  earlierParcels?: string[];
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;
@@ -302,7 +304,10 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   const isNextParcel = Boolean(
     order?.partSent && fact.trackingNumber && order.trackingNumber && fact.trackingNumber !== order.trackingNumber,
   );
-  if (isNextParcel) for (const field of [...PARCEL, 'trackPage', 'lastMile', 'partSent']) delete (next as Json)[field];
+  if (isNextParcel) {
+    next.earlierParcels = [...new Set([...(order?.earlierParcels ?? []), order?.trackingNumber ?? ''])];
+    for (const field of [...PARCEL, 'trackPage', 'lastMile', 'partSent']) delete (next as Json)[field];
+  }
   if (fact.partSent && (!next.trackingNumber || next.trackingNumber === fact.trackingNumber)) next.partSent = true;
   for (const [field, value] of Object.entries(fact)) {
     if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;

@@ -210,7 +210,7 @@ const COLISSIMO_STEPS: {title: RegExp; stage: 'shipped' | 'delivered'; label: st
   {title: /^jour de livraison$/i, stage: 'shipped', label: 'Out for delivery'},
   {title: /^incident (?:de )?livraison$/i, stage: 'shipped', label: 'Delayed'},
   {title: /^nouvelle livraison$/i, stage: 'shipped', label: 'Could not be delivered'},
-  {title: /^colis livré$/i, stage: 'delivered', label: 'Delivered'},
+  {title: /^(?:colis )?livré$/i, stage: 'delivered', label: 'Delivered'},
 ];
 
 /**
