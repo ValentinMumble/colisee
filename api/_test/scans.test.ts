@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import {applyFact} from '../_lib/orders.js';
 import {linkNames, mergeScans} from '../_lib/store.js';
 
 // Made-up scans: a Shop2Shop parcel told by Chronopost's page (the extension) and by 17TRACK asking DPD Germany.
@@ -43,5 +44,20 @@ describe('a tracking number in a link', () => {
     expect(linkNames('https://carrier.example/track/12345678/fr', '12345678')).toBe(true);
     expect(linkNames('https://carrier.example/track?numero=9912345678', '12345678')).toBe(false);
     expect(linkNames(undefined, '12345678')).toBe(false);
+  });
+});
+
+describe('a carrier named before', () => {
+  it('stays when Fnac only says the parcel is tracked', () => {
+    const order = applyFact(undefined, 'fnac:1', {
+      site: 'fnac',
+      id: '1',
+      title: 'Made-up item',
+      carrier: 'Tracked post',
+    });
+    const named = applyFact(order, 'fnac:1', {site: 'fnac', id: '1', carrier: 'GLS'});
+
+    expect(order.carrier).toBe('Tracked post');
+    expect(applyFact(named, 'fnac:1', {site: 'fnac', id: '1', carrier: 'Tracked post'}).carrier).toBe('GLS');
   });
 });

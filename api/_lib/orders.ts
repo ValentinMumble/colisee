@@ -167,6 +167,8 @@ export type Order = {
   partSent?: boolean;
   /** The numbers of its parcels before the one it has the number of (an order sent in parts): their news is past. */
   earlierParcels?: string[];
+  /** The code to collect it with, from the carrier's mail or text, while it waits at a pick-up point. */
+  pickupCode?: string;
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;

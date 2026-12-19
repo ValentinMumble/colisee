@@ -1,5 +1,5 @@
 import {handle, HttpError, json, readJson} from './_lib/http.js';
-import {isKept, isNotice, readByNumber, readMailPickup, readMailToSend} from './_lib/mail.js';
+import {isKept, isNotice, readByNumber, readMailDriver, readMailPickup, readMailToSend} from './_lib/mail.js';
 import {SITES, type Fact, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
 import {readPage} from './_lib/readers.js';
@@ -7,23 +7,24 @@ import {
   allOrders,
   noteChanged,
   noteRead,
-  isKnownAt,
   listVersion,
   openOrderIds,
-  orderFrom,
   orderOfParcel,
+  queuedReminders,
+  queueReminder,
   readStatus,
+  remindersMade,
   readWatchEvery,
   saleToDo,
   saveAds,
   saveFacts,
+  savePickupCode,
   saveScans,
   saveWallet,
   tieSoldParcel,
   tieToStored,
   trackPagesToRead,
 } from './_lib/store.js';
-import {isTooLate, readText, type Text} from './_lib/texts.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -58,6 +59,7 @@ export function OPTIONS(request: Request) {
  * (`?open=carrier`) the Track pages of the parcels on their way, to open and read. `?open=mail`
  * tells the mail watcher when the mails were last checked (by any machine), and the version of the orders: while it is
  * the same, a mail or text whose order was missing has nothing new to find; and how often it should check.
+ * `?open=reminders` gives the Mac the reminders the Pi's watcher left for it.
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -68,6 +70,7 @@ export async function GET(request: Request) {
     await handle(async () => {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
       if ('carrier' === site) return json({ids: await trackPagesToRead()});
+      if ('reminders' === site) return json({reminders: await queuedReminders()});
       if ('vinted' !== site && 'leboncoin' !== site && 'mail' !== site) {
         throw new HttpError(400, 'Expected vinted, leboncoin, carrier or mail');
       }
@@ -101,8 +104,8 @@ export async function POST(request: Request) {
 
 /**
  * What the mail of a sale leaves you to do, for a reminder. Leboncoin's name no order: one Colisée does not know yet
- * makes a reminder all the same while there is time for it, kept by its mail; `settles` is what the reminders to confirm
- * that item are kept under, done with once its drop-off code is there.
+ * makes a reminder all the same while there is time for it; `settles` is what the reminders to confirm that item are
+ * kept under, done with once its drop-off code is there.
  */
 const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: Fact | undefined) => {
   const toSend = told && readMailToSend(mail, body);
@@ -117,50 +120,31 @@ const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: 
   const confirms = `${told.site}:confirm:${told.title}:`;
   const key = 'confirm' === step ? `${confirms}${mail.pathname.slice(1)}` : told.id ? sale?.key : `${mail}`;
 
-  return {...toSend, key, title, person, url, ...(toSend.keep ? {settles: confirms} : {})};
-};
-
-/**
- * A carrier's text (scripts/mail-watch.py, on the Mac): its step joins the order with that parcel number, and its code
- * makes a reminder while you have not collected the parcel. The code is only in the answer, never stored. A number no
- * order has goes to the one its sender tells, if any. Waiting: no order has it yet, so the text is sent again later.
- */
-const readCarrierText = async (body: unknown) => {
-  const {scans, reminder, sender, carrier, trackingUrl} = readText(body);
-  const [scan] = scans;
-  if (scan) {
-    const {trackingNumber, steps} = scan;
-    const {order: known} = await orderOfParcel(trackingNumber);
-    const found = known ?? (sender ? await orderFrom(sender, steps[0].at) : undefined);
-    if (found && (!known || (trackingUrl && !known.trackingUrl))) {
-      const {site, key, side} = found;
-      const id = key.slice(`${site}:`.length);
-      await saveFacts([{site, id, side, timeline: [], trackingUrl, ...(known ? {} : {carrier, trackingNumber})}]);
-    }
-  }
-  const {orders} = await saveScans(scans, 'text');
-  const answer = {read: orders, orders, added: 0, waiting: 0 < scans.length && 0 === orders};
-  if (!reminder) return answer;
-  const {date: sent} = body as Text;
-  if (isTooLate(reminder, sent, Date.now())) return answer;
-  const {parcel, passAt, notes, ...remind} = reminder;
-  if (passAt && (await isKnownAt(passAt, sent))) return answer;
-  const {order, over} = parcel ? await orderOfParcel(parcel) : {over: false};
-
-  return over ? answer : {...answer, remind: {...remind, notes: [...(order ? [order.title] : []), ...notes]}};
+  return {...toSend, key, title, person, url, ...(toSend.keep || toSend.qrCode ? {settles: confirms} : {})};
 };
 
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {site, url, body, status, request: asked, checked} = await readJson(request);
+    const {site, url, body, status, request: asked, checked, remind, reminded} = await readJson(request);
+    // A reminder the Pi's mail watcher asks for, which the Mac makes ({site: 'mail', remind}); then the ones it made
+    // ({site: 'mail', reminded: [of, ...]}).
+    if ('mail' === site && remind) {
+      await queueReminder(remind);
+
+      return json({read: 0, orders: 0, added: 0, queued: true});
+    }
+    if ('mail' === site && reminded) {
+      await remindersMade(reminded);
+
+      return json({read: 0, orders: 0, added: 0});
+    }
     // The mail watcher finished a run (scripts/mail-watch.py, every 30 minutes by day on the Pi): the app shows when.
     if ('mail' === site && true === checked) {
       await noteRead('mail', true);
 
       return json({read: 0, orders: 0, added: 0});
     }
-    if ('text' === site) return json(await readCarrierText(body));
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site && 'mail' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
@@ -225,12 +209,26 @@ const read = (request: Request) =>
             place: parcel.point?.name ?? parcelOrder?.point?.name,
             address: parcel.point?.address ?? parcelOrder?.point?.address,
           };
+      if (collect?.code) await savePickupCode(parcel.trackingNumber, collect.code);
+      // The code for the driver, while the parcel is not delivered: a reminder for the day it comes.
+      const driver = parcel && readMailDriver(new URL(url), parsed);
+      const {order: driverOrder, over: delivered} = driver ? await orderOfParcel(parcel.trackingNumber) : {over: true};
+      const remind =
+        driver && !delivered
+          ? {
+              // The code may change from one day to the next.
+              of: `${parcel.trackingNumber}:${driver.code}`,
+              name: `Code for the Colissimo driver: ${driver.code}`,
+              notes: [...(driverOrder ? [driverOrder.title] : []), `Parcel ${parcel.trackingNumber}`],
+              ...(driver.day ? {until: driver.day} : {}),
+            }
+          : undefined;
       // What you sold, while you have not confirmed or sent it: it makes a reminder of that too.
       const send = await toSendOf(new URL(url), parsed, facts[0], tied[0]);
       // Waiting: it speaks of an order Colisée does not have yet, or of something you have to collect, confirm or send, so the
       // watcher leaves it in your inbox and sends it again later.
       const waiting =
-        tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect ?? send);
+        tied.length < facts.length || (0 < scans.length && 0 === scanned.orders) || Boolean(collect ?? send ?? remind);
 
       return json({
         read: tied.length + scanned.orders,
@@ -239,6 +237,7 @@ const read = (request: Request) =>
         waiting,
         collect,
         send,
+        remind,
         // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
         stage: facts[0]?.stage ?? scans[0]?.stage,
         // It may still hold something for you (a code for the driver, or words no reader knows): the watcher leaves it.

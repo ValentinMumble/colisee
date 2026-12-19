@@ -189,7 +189,7 @@ export const Board = ({side, orders, selected, flips, actions}: BoardProps) => {
 /**
  * The open orders on a phone: the board's lanes one under the other, in the same order (not opened yet, in progress,
  * to send, on its way, at a pick-up point, delivered), each under its name and a rule in its stage's colour, its orders
- * as the list's rows. A stage with no orders is left out.
+ * as the list's rows, the sales then the purchases as on the board. A stage with no orders is left out.
  */
 export const StageList = ({side, orders, selected, flips, actions}: BoardProps) => {
   if (0 === orders.length) return null;
@@ -210,14 +210,23 @@ export const StageList = ({side, orders, selected, flips, actions}: BoardProps) 
           </h3>
           {group.hint && <p className="hint">{group.hint}</p>}
           <div className="orders">
-            {group.orders.map(order => (
-              <Row
-                key={order.key}
-                order={order}
-                open={order.key === selected}
-                flip={flips?.get(order.key)}
-                actions={actions}
-              />
+            {groupsOf(group.orders, side).map(part => (
+              <Fragment key={part.title ?? side}>
+                {part.title && (
+                  <h4>
+                    {part.title} <span className="count">{part.orders.length}</span>
+                  </h4>
+                )}
+                {part.orders.map(order => (
+                  <Row
+                    key={order.key}
+                    order={order}
+                    open={order.key === selected}
+                    flip={flips?.get(order.key)}
+                    actions={actions}
+                  />
+                ))}
+              </Fragment>
             ))}
           </div>
         </div>

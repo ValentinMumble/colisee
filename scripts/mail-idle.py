@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
 """
-Starts the mail watcher (mail-watch.py, beside this file) as soon as a mail comes in, on the Pi and on the Mac.
+Starts the mail watcher (mail-watch.py, beside this file) on the Pi as soon as a mail comes in.
 
 One connection stays open to Gmail's All Mail with IMAP IDLE: Gmail says at once when a mail comes in (the label's mails
 never pass through the inbox). Your own sent mails and drafts don't count. Once mails stop coming for QUIET seconds,
-it leaves the file `came` beside sent.json (a check now, whatever the time chosen on Usage) and starts the watcher:
-- on the Pi, the service colisee-mail (papyrus/pi/setup-colisee-mail.sh), which reads all the mails;
-- on the Mac, a minute later, the LaunchAgent dev.vumble.colisee-mail (--backup): with the Pi's check just done, it
-  looks only for what to make a reminder of; with no check lately (the Pi down), it reads all the mails.
-A watcher still running is waited for, so the mail is not missed by a check that started before it.
+it leaves the file `came` beside sent.json (a check now, whatever the time chosen on Usage) and starts the service
+colisee-mail (papyrus/pi/setup-colisee-mail.sh). A watcher still running is waited for, so the mail is not missed by a check that started before it.
 
 Gmail ends an IDLE after about 29 minutes, so it starts a new one every RENEW seconds. A lost connection (no network)
-is made again, sooner at first, and at once after the Mac slept (its connection is dead by then, though nothing says
-so); mails that came meanwhile then start the watcher. The watchers' own times stay, for what comes while this one is
+is made again, sooner at first, and at once after a jump of the clock (the computer slept: its connection is dead by
+then, though nothing says so); mails that came meanwhile then start the watcher. The watchers' own times stay, for what comes while this one is
 down.
 Python 3.7+, standard library only.
 """
@@ -34,8 +31,6 @@ spec.loader.exec_module(watch)
 QUIET = 30
 # The longest it waits for mails to stop coming.
 QUIET_AT_MOST = 3 * 60
-# On the Mac, the Pi's check (started QUIET seconds after the mail, about 15 seconds long) is done by then.
-MAC_LATER = 60
 RENEW = 25 * 60
 # How often it looks at the clock while it waits: a jump longer than SLEPT means the computer slept.
 LOOK_EVERY = 60
@@ -46,7 +41,6 @@ AGAIN_AT_MOST = 5 * 60
 # The longest a running watcher is waited for.
 RUNNING_AT_MOST = 15 * 60
 CAME = os.path.join(watch.HOME, 'came')
-JOB = 'gui/%d/dev.vumble.colisee-mail' % os.getuid()
 # The id the next mail was to get when the connection was lost: the mails from there on came meanwhile.
 last = {'since': None}
 
@@ -114,17 +108,12 @@ def new_mails(imap, since):
 
 def is_running():
     """Whether the watcher runs now."""
-    if watch.MAC:
-        shown = subprocess.run(['launchctl', 'print', JOB], capture_output=True, text=True).stdout
-        return 'state = running' in shown
     shown = subprocess.run(['systemctl', 'is-active', 'colisee-mail.service'], capture_output=True, text=True).stdout
     return shown.strip() in ('active', 'activating')
 
 
 def start_watcher():
     """Starts the watcher, once one still running has ended."""
-    if watch.MAC:
-        time.sleep(MAC_LATER)
     waited = 0
     while is_running() and waited < RUNNING_AT_MOST:
         time.sleep(5)
@@ -132,11 +121,8 @@ def start_watcher():
     os.makedirs(watch.HOME, exist_ok=True)
     with open(CAME, 'w'):
         pass
-    if watch.MAC:
-        started = subprocess.run(['launchctl', 'kickstart', JOB], capture_output=True, text=True)
-    else:
-        command = ['sudo', '-n', 'systemctl', 'start', '--no-block', 'colisee-mail.service']
-        started = subprocess.run(command, capture_output=True, text=True)
+    command = ['sudo', '-n', 'systemctl', 'start', '--no-block', 'colisee-mail.service']
+    started = subprocess.run(command, capture_output=True, text=True)
     if started.returncode:
         say('Problem: could not start the watcher: %s' % (started.stderr or started.stdout).strip())
 

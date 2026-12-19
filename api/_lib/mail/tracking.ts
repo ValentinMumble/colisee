@@ -9,7 +9,7 @@ import {CODE_READY, type Fact, type PickupPoint, type Side, type Stage} from '..
 import {moneyOf} from '../parse.js';
 import {dayOf, purchase, shortDay} from '../shops/common.js';
 import {linksOf, linesOf, picturesOf, trackingOf} from './common.js';
-import type {Mail, MailReader, Pickup, ToSend} from './common.js';
+import type {DriverCode, Mail, MailReader, Pickup, ToSend} from './common.js';
 
 /** When the mail was sent, as UTC. */
 const sentAt = (mail: Mail): string | undefined => (mail.date ? new Date(mail.date).toISOString() : undefined);
@@ -20,8 +20,11 @@ const pickupAtPickup = (mail: Mail): Pickup => {
   const code = lines.join(' ').match(/code de retrait suivant[^:]{0,40}: ?([A-Z0-9]{4,12})\b/i)?.[1];
   const at = lines.findIndex(line => /jusqu.au$/i.test(line));
   const until = at < 0 ? undefined : dayOf(lines[at + 1]);
+  const barcode = picturesOf(mail).find(picture =>
+    /^https:\/\/[\w.-]+\.pickup-services\.com\/api\/barcode\//.test(picture),
+  );
 
-  return {...(code ? {code} : {}), ...(until ? {until} : {})};
+  return {...(code ? {code} : {}), ...(barcode ? {barcode} : {}), ...(until ? {until} : {})};
 };
 
 /**
@@ -195,6 +198,7 @@ const LEBONCOIN_STEPS: {subject: RegExp; side: Side; stage: Stage; label: string
 /** "Brass bell s'est vendu, confirmez sa disponibilité !" and, once you did, "Votre QR code de dépôt ...". */
 const LEBONCOIN_SOLD = /^(.+) s.est vendu, confirmez sa disponibilité/i;
 const LEBONCOIN_CODE = /^votre qr code de dépôt pour la commande (.+) est disponible$/i;
+const LEBONCOIN_QR = /^https:\/\/api\.leboncoin\.fr\/api\/shippingproxy\/v\d+\/parcels\/[^/]+\/qrcode\.png$/;
 
 /** A moment on Paris's clock: "2026-12-06" and "22:05". */
 export const parisClock = (at: number): {until: string; hour: string} => {
@@ -226,8 +230,8 @@ const readColissimo = (mail: Mail): Scans[] => {
   const sent = sentAt(mail);
   if (!number || !step || !sent) return [];
   const planned = lines.findIndex(line => /^il sera livré$/i.test(line));
-  const [said = '', hours = ''] = planned < 0 ? [] : lines.slice(planned + 1);
-  const day = /^aujourd.hui$/i.test(said) ? parisClock(Date.parse(sent)).until : dayOf(said, sent);
+  const hours = planned < 0 ? '' : (lines[planned + 2] ?? '');
+  const day = colissimoDay(lines, sent);
   const [, from, to] = hours.match(/^entre (\d{2}:\d{2}) et (\d{2}:\d{2})$/i) ?? [];
   const isOff = ['Delayed', 'Could not be delivered'].includes(step.label);
 
@@ -241,8 +245,30 @@ const readColissimo = (mail: Mail): Scans[] => {
   ];
 };
 
-/** A code to show the driver, or a delivery to plan again: yours to act on. */
-const isColissimoKept = (mail: Mail): boolean => /code confidentiel|echec de livraison/i.test(linesOf(mail).join(' '));
+/** The day Colissimo plans to deliver: "aujourd'hui", or a day ("samedi 19 décembre"). */
+const colissimoDay = (lines: string[], sent: string): string | undefined => {
+  const planned = lines.findIndex(line => /^il sera livré$/i.test(line));
+  const said = planned < 0 ? '' : (lines[planned + 1] ?? '');
+
+  return /^aujourd.hui$/i.test(said) ? parisClock(Date.parse(sent)).until : dayOf(said, sent);
+};
+
+/** "Présentez au livreur ce QR code ou ce code confidentiel suivant :", then the code: for a reminder that day. */
+const colissimoDriver = (mail: Mail): DriverCode | undefined => {
+  const lines = linesOf(mail);
+  const at = lines.findIndex(line => /code confidentiel suivant/i.test(line));
+  const code = at < 0 ? undefined : lines[at + 1]?.match(/^\d{4,8}$/)?.[0];
+  const sent = sentAt(mail);
+  if (!code || !sent) return undefined;
+  const day = colissimoDay(lines, sent);
+
+  return {code, ...(day ? {day} : {})};
+};
+
+/** A delivery to plan again, or a code for the driver Colisée could not read: yours to act on. */
+const isColissimoKept = (mail: Mail): boolean =>
+  /echec de livraison/i.test(linesOf(mail).join(' ')) ||
+  (/code confidentiel/i.test(linesOf(mail).join(' ')) && !colissimoDriver(mail));
 
 /** A sale to confirm ("vous avez 48 heures pour confirmer"), then to drop off ("vous avez 3 jours pour déposer"). */
 const leboncoinToSend = (mail: Mail): ToSend | undefined => {
@@ -255,11 +281,14 @@ const leboncoinToSend = (mail: Mail): ToSend | undefined => {
       .match(isSold ? /vous avez (\d+) (heures?) pour confirmer/i : /vous avez (\d+) (jours?) pour déposer/i) ?? [];
   const sent = sentAt(mail);
   const hours = Number(count ?? 0) * (unit?.startsWith('h') ? 1 : 24);
+  // The QR code to drop it off with: a picture Leboncoin serves to anyone with its address, which the reminder links to.
+  // Without it, the mail stays until the parcel is sent.
+  const qrCode = isSold ? undefined : picturesOf(mail).find(picture => LEBONCOIN_QR.test(picture));
 
   return {
     step: isSold ? 'confirm' : 'send',
     ...(sent && 0 < hours ? parisClock(Date.parse(sent) + hours * 3_600_000) : {}),
-    ...(isSold ? {} : {keep: true}),
+    ...(isSold ? {} : qrCode ? {qrCode} : {keep: true}),
   };
 };
 
@@ -432,6 +461,42 @@ const readVintedFinished = (mail: Mail): Fact[] => {
   ];
 };
 
+/**
+ * Vinted's label for a sale ("<title> shipping label – use by 24/12/2026 10 h 00", once "Bordereau d'envoi Vinted"): the
+ * parcel's number and the last day to send it, by its transaction (Vinted's order number). The label itself is in the
+ * PDF it carries, and in Vinted's app.
+ */
+const readVintedLabel = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const after = (label: RegExp) => lines[lines.findIndex(line => label.test(line)) + 1];
+  const transaction = lines
+    .map((line, at) =>
+      /^n° de transaction\s*:?$/i.test(line) ? lines[at + 1] : line.match(/^n° de transaction\s*:\s*#?(\d+)$/i)?.[1],
+    )
+    .find(found => /^#?\d{6,}$/.test(found ?? ''))
+    ?.replace('#', '');
+  const title = after(/^article\s*:?$/i);
+  const number = after(/^n° de suivi\s*:?$/i)?.match(/^[A-Z0-9]{8,}$/i)?.[0];
+  const [, day, month, year] = after(/^à envoyer avant le\s*:?$/i)?.match(/^(\d{2})\/(\d{2})\/(\d{4})\b/) ?? [];
+  const sent = sentAt(mail);
+  if (!transaction || !sent) return [];
+  const until = year ? `${year}-${month}-${day}` : undefined;
+
+  return [
+    {
+      site: 'vinted',
+      side: 'sale',
+      orderId: transaction,
+      ...(title ? {title} : {}),
+      ...(number ? {trackingNumber: number} : {}),
+      stage: 'paid',
+      timeline: [{at: sent, label: 'Shipping label ready', ...(until ? {detail: `Send by ${shortDay(until)}`} : {})}],
+    },
+  ];
+};
+
+const VINTED_LABEL = /shipping label – use by|^bordereau d.envoi vinted/i;
+
 const TO_CONFIRM = /^(.+) - confirmation requise$/i;
 
 /**
@@ -460,6 +525,7 @@ const readVintedToConfirm = (mail: Mail): Fact[] => {
 const readVinted = (mail: Mail): Fact[] => {
   if (SOLD.test(mail.subject)) return readVintedSold(mail);
   if (/^la transaction est finalisée/i.test(mail.subject)) return readVintedFinished(mail);
+  if (VINTED_LABEL.test(mail.subject.trim())) return readVintedLabel(mail);
   if (TO_CONFIRM.test(mail.subject.trim())) return readVintedToConfirm(mail);
 
   return readVintedReceipt(mail);
@@ -530,6 +596,7 @@ export const TRACKING: MailReader[] = [
     from: /(^|\.)notif-colissimo-laposte\.info$/,
     read: () => [],
     scans: readColissimo,
+    driver: colissimoDriver,
     keep: isColissimoKept,
   },
   {

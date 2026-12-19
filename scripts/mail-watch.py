@@ -2,10 +2,10 @@
 # Colisée's mail watcher: sends Colisée the mails of your Gmail label 🛒, Amazon's and Fnac's recent mails, the tracking mails
 # of Vinted, Leboncoin and the carriers, and the parcel mails of the shops you labelled a mail of lately, one by one (POST /api/capture, site "mail"). Colisée's mail readers (api/_lib/mail.ts) turn a shop's
 # mail into its order, and a carrier's into steps of the order with that parcel number; the others are left alone.
-# It runs on the Pi every 30 minutes by day, then at 00:00, 02:00 and 06:00 (papyrus/pi/setup-colisee-mail.sh), and on the Mac
-# as its backup (npm run schedule, dev.vumble.colisee-mail.plist): a quarter of an hour after each of the Pi's daytime
-# runs and until 23:15, only when the Pi did not check. Usage's Watchers card can make either check less often, or not at
-# all: a start that comes too early then ends at once. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
+# It runs on the Pi every 30 minutes by day, then at 00:00, 02:00 and 06:00 (papyrus/pi/setup-colisee-mail.sh), and at
+# once when a mail comes in (mail-idle.py). Usage's Watchers card can make it check less often, or not at all: a start
+# that comes too early then ends at once. On the Mac, `--reminders` (npm run schedule, dev.vumble.colisee-mail.plist)
+# only makes the reminders the Pi left. `--dev` sends to `npm run dev`, which also keeps each mail in captures/mail/ to
 # write readers from.
 #
 # Gmail is read over IMAP with an app password (https://myaccount.google.com/apppasswords), the mails with BODY.PEEK so
@@ -20,24 +20,20 @@
 #   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
 #                            Amazon's, Fnac's and the shops': those of a parcel on its way or delivered, once used
-#   mail-watch.py --backup   only if no machine checked the mails lately (20 minutes, longer when the Pi is set to
-#                            check less often)
+#   mail-watch.py --reminders   the Mac: makes the reminders the Pi left, and nothing else
 #
-# On a Mac, a mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the
-# last day), as does one that something sold ("Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, the last
-# day), and then goes to the Trash with --trash. Leboncoin's mail with the QR code to drop a parcel off makes "Send
-# <item>", ticks "Confirm <item>" and stays until the parcel is sent. The Pi has no Reminders: it leaves those mails to
-# the Mac, which looks for them even when the Pi checked the rest.
-#
-# The Mac also sends the carriers' texts of the last week (site "text"), read by a small app of their own
-# (scripts/texts/, npm run texts): their steps join the orders, and their codes become reminders too. Texts stay in Messages.
+# A mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the last day),
+# as does one that something sold ("Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, the last day), and then
+# goes to the Trash with --trash. Leboncoin's mail with the QR code to drop a parcel off makes "Send <item>" with a link
+# to the code, and ticks "Confirm <item>". The Pi has no Reminders: it leaves each reminder with Colisée
+# (POST {site: "mail", remind}), trashes the mail, and rings the Mac (the doorbell, papyrus/pi/usage-doorbell.py, passes
+# the ring to Usage's listener on the Mac), which makes it at once, or when it wakes.
 #
 #   mail-watch.py --dev      to npm run dev (http://127.0.0.1:5195) rather than colisee.vumble.dev
 #
 # Python 3.7 or later, standard library only (the Pi runs Volumio's Debian).
 import argparse
 import base64
-import calendar
 import email
 import email.policy
 import email.utils
@@ -78,37 +74,25 @@ SHOP_QUERY = (
 SHOP_DAYS = 60
 # Senders that are no shop of their own: people's addresses.
 PEOPLE = re.compile(r'@(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|orange|free|sfr|laposte|wanadoo)\.')
-# The mails to make a reminder of (a pick-up code, something you sold), whatever machine read the others.
-REMIND_QUERY = (
-    'from:(vinted OR leboncoin OR chronopost OR pickup OR mondialrelay)'
-    ' {"code de retrait" subject:"s\'est vendu" subject:"QR code"}'
-    ' newer_than:%sd' % os.environ.get('COLISEE_MAIL_DAYS', '30')
-)
 MAC = 'darwin' == sys.platform
 # The Gmail label put on the mails this machine handed to Colisée and it took something from (or made a reminder of).
 HANDLED = 'colisee/mac' if MAC else 'colisee/pi'
 # Empty: its date says when this machine last checked.
 CHECKED = os.path.join(HOME, 'checked')
-# Left by Usage's listener when you press "run now" there: a check of everything, whatever the times chosen. Older than
-# this many seconds, it was for a run that never came.
-ASKED = os.path.join(HOME, 'asked')
-ASKED_LASTS = 10 * 60
-# Left by mail-idle.py when a mail came in: a check now, whatever the times chosen (on the Mac, still a backup's).
+# Left by mail-idle.py when a mail came in: a check now, whatever the times chosen. Older than this many seconds, it was
+# for a run that never came.
 CAME = os.path.join(HOME, 'came')
-# The app that reads the carriers' texts: the job that starts it, and the file it writes them in.
-TEXTS_JOB = 'dev.vumble.colisee-texts'
-TEXTS = os.path.expanduser('~/Library/Caches/colisee-mail/texts.json')
+CAME_LASTS = 10 * 60
+# Left on the Mac by Usage's listener when it starts the job (rung by the Pi, or "run now" on Usage).
+ASKED = os.path.join(HOME, 'asked')
+# The Pi's doorbell, where the watcher rings the Mac once it left reminders for it.
+DOORBELL = 'http://127.0.0.1:8092/usage/reminders'
 BATCH = 20
-# --backup: a check this recent was another machine's (the Mac's own last one is 30 minutes old); longer when the Pi was
-# set to check less often.
-LATELY = 20 * 60
 # How much earlier than its time a check may come: the Pi's timer starts up to a minute late, a check takes a few.
 EARLY = 5 * 60
 # Seconds to wait for an answer. A Mac that goes to sleep in the middle of a check loses its connection to Gmail, and
 # with no limit the check would wait for hours, with no other one starting meanwhile.
 PATIENCE = 60
-# Seconds before it tries again.
-PAUSE = 15
 
 
 def say(*words):
@@ -238,10 +222,7 @@ def owner_header():
 
 
 def last_check(target, auth):
-    """
-    How many minutes ago a machine last checked the mails, if that was lately, the version of Colisée's orders (None when
-    it gives none), and how often each machine should check: {'pi': minutes, 'mac': minutes}, 0 for never.
-    """
+    """The version of Colisée's orders (None when it gives none), and how often to check: {'pi': minutes}, 0 for never."""
     request = urllib.request.Request(target + '?open=mail', headers=auth)
     for attempt in range(6):
         try:
@@ -255,17 +236,12 @@ def last_check(target, auth):
             if 5 == attempt:
                 raise
             time.sleep(10)
-    at, version, pace = known.get('readAt'), known.get('version'), known.get('every') or {}
-    if not at:
-        return None, version, pace
-    ago = time.time() - calendar.timegm(time.strptime(at[:19], '%Y-%m-%dT%H:%M:%S'))
-    lately = max(LATELY, (pace.get('pi', 0) - 10) * 60)
-    return (round(ago / 60) if ago < lately else None), version, pace
+    return known.get('version'), known.get('every') or {}
 
 
 def too_early(pace):
     """Why this machine should not check now, by the time chosen for it on Usage; None when it should."""
-    minutes = pace.get('mac' if MAC else 'pi')
+    minutes = pace.get('pi')
     if minutes is None:
         return None
     if 0 == minutes:
@@ -283,19 +259,13 @@ def note_checked():
     os.makedirs(HOME, exist_ok=True)
     with open(CHECKED, 'w'):
         pass
-    for done in (ASKED, CAME):
-        if os.path.exists(done):
-            os.remove(done)
-
-
-def is_asked():
-    """Whether you just pressed "run now" on Usage. It stays so until a check ends, so one cut off tries again in full."""
-    return os.path.exists(ASKED) and time.time() - os.path.getmtime(ASKED) < ASKED_LASTS
+    if os.path.exists(CAME):
+        os.remove(CAME)
 
 
 def has_come():
-    """Whether a mail just came in (mail-idle.py); so until a check ends, like a press of "run now"."""
-    return os.path.exists(CAME) and time.time() - os.path.getmtime(CAME) < ASKED_LASTS
+    """Whether a mail just came in (mail-idle.py); so until a check ends, so one cut off tries again."""
+    return os.path.exists(CAME) and time.time() - os.path.getmtime(CAME) < CAME_LASTS
 
 
 def is_waiting(sent, of, version):
@@ -370,36 +340,67 @@ def told_of(answer):
 
 def reminder_of(answer):
     """
-    The reminder a mail or a text asks for: what it is of (a parcel's number, a sale's key), its name, its notes and its
-    last day. A parcel with no code in writing gives none: its mail stays.
+    The reminder a mail or a text asks for: what it is of (a parcel's number, a sale's key), its name, its notes, its
+    last day, and the reminders it settles. A parcel with no code, in writing or as a picture, gives none: its mail stays.
     """
     parcel, sale, told = answer.get('collect'), answer.get('send'), answer.get('remind')
     if told:
-        return told['of'], told['name'], told['notes'], told.get('until')
-    if parcel and parcel.get('code'):
+        return {'of': told['of'], 'name': told['name'], 'notes': told['notes'], 'until': told.get('until')}
+    if parcel and (parcel.get('code') or parcel.get('barcode')):
         place = parcel.get('place') or 'the pick-up point'
         # Carriers write their points in capitals.
         place = place.title() if place.isupper() else place
-        notes = [parcel.get('title') or 'A parcel', parcel.get('address'), 'Parcel %s' % parcel['number']]
-        return parcel['number'], 'Collect at %s: %s' % (place, parcel['code']), notes, parcel.get('until')
+        barcode = 'Code to show: %s' % parcel['barcode'] if parcel.get('barcode') else None
+        notes = [parcel.get('title') or 'A parcel', parcel.get('address'), 'Parcel %s' % parcel['number'], barcode]
+        name = 'Collect at %s' % place + (': %s' % parcel['code'] if parcel.get('code') else '')
+        return {'of': parcel['number'], 'name': name, 'notes': list(filter(None, notes)), 'until': parcel.get('until')}
     if sale:
         sold = 'Sold to %s' % sale['person'] if sale.get('person') else 'Sold'
         hour = 'Before about %s on the last day' % sale['hour'] if sale.get('hour') else None
-        code = 'The QR code to show is in the mail, still in your inbox' if sale.get('keep') else None
+        code = 'QR code to show: %s' % sale['qrCode'] if sale.get('qrCode') else None
+        if sale.get('keep'):
+            code = 'The QR code to show is in the mail, still in your inbox'
         do = 'Confirm' if 'confirm' == sale.get('step') else 'Send'
-        return sale['key'], '%s %s' % (do, sale['title']), [sold, hour, code, sale.get('url')], sale.get('until')
+        return {
+            'of': sale['key'],
+            'name': '%s %s' % (do, sale['title']),
+            'notes': list(filter(None, [sold, hour, code, sale.get('url')])),
+            'until': sale.get('until'),
+            'settles': sale.get('settles'),
+        }
     return None
 
 
-def remind(answer):
+# How many reminders this run left with Colisée for the Mac: the Pi rings it at the end.
+left_for_mac = []
+
+
+def remind(answer, target, auth):
     """
-    Makes the reminder a mail or a text asks for, once per parcel or sale (a parcel's text after its mail, or its second
-    mail, "still waiting", makes none); says whether there is one.
+    The reminder a mail or a text asks for: on the Mac, made; on the Pi, left with Colisée for the Mac. Says whether that
+    was done (none asked for: False).
     """
     wanted = reminder_of(answer)
     if not wanted:
         return False
-    of, name, notes, until = wanted
+    if MAC:
+        return make(wanted)
+    try:
+        send(target, auth, {'site': 'mail', 'remind': wanted})
+    except (urllib.error.URLError, OSError) as error:
+        say('Problem: could not leave a reminder for the Mac, tried again next time: %s' % error)
+        return False
+    left_for_mac.append(wanted['of'])
+    say('  reminder left for the Mac: %s' % shown(wanted['name']))
+    return True
+
+
+def make(wanted):
+    """
+    Makes a reminder in Apple Reminders, once per parcel or sale (a parcel's text after its mail, or its second mail,
+    "still waiting", makes none); says whether it is there.
+    """
+    of, name, notes, until = wanted['of'], wanted['name'], wanted['notes'], wanted.get('until')
     path = os.path.join(HOME, 'reminders.json')
     made = {}
     if os.path.exists(path):
@@ -420,7 +421,7 @@ def remind(answer):
         return False
     made[of] = ran.stdout.strip()
     # A sale with its drop-off code is confirmed: the reminder to confirm it is done with.
-    settles = (answer.get('send') or {}).get('settles')
+    settles = wanted.get('settles')
     for key in [key for key in made if settles and key.startswith(settles)]:
         tick(made.pop(key))
     os.makedirs(HOME, exist_ok=True)
@@ -494,7 +495,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             mail = '%s: %s' % (capture['body']['from'], capture['body']['subject'][:70])
             if answer.get('read'):
                 handled.append(uid)
-            if MAC and remind(answer):
+            if remind(answer, target, auth):
                 if not answer.get('read'):
                     handled.append(uid)
                 if (answer.get('send') or {}).get('keep'):
@@ -510,9 +511,11 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             # there, the parcel collected or sent, or the mail older than the search. One whose reminder could not be
             # made is sent again each time.
             if 'label' != source and answer.get('waiting'):
-                if not (MAC and reminder_of(answer)):
+                if reminder_of(answer):
+                    say('  no reminder yet for %s' % mail)
+                else:
                     wait(sent, ids[uid], version)
-                    say('  %s %s' % ('left for the Mac' if reminder_of(answer) else 'no order yet for', mail))
+                    say('  no order yet for %s' % mail)
                 continue
             if answer.get('read'):
                 say('  read %s%s' % (mail, told_of(answer)))
@@ -542,93 +545,60 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
     return set(ids.values())
 
 
-def carriers_texts():
-    """The carriers' texts of the last week, from the app that may read your messages; none when it is not there."""
-    if not MAC or not os.path.exists(os.path.expanduser('~/Library/LaunchAgents/%s.plist' % TEXTS_JOB)):
-        return []
-    if os.path.exists(TEXTS):
-        os.remove(TEXTS)
-    # Started by macOS rather than from here: the permission to read messages is the app's own, not Python's.
-    subprocess.run(['launchctl', 'kickstart', 'gui/%d/%s' % (os.getuid(), TEXTS_JOB)], capture_output=True)
-    until = time.time() + PATIENCE / 2
-    while not os.path.exists(TEXTS):
-        if until < time.time():
-            say('Problem: Colisée Texts gave no answer')
-            return []
-        time.sleep(0.2)
-    with open(TEXTS) as file:
-        answer = json.load(file)
-    os.remove(TEXTS)
-    if answer.get('problem'):
-        say('Problem: %s' % answer['problem'])
-    return answer['texts']
+def make_left(target, auth):
+    """The Mac: makes the reminders the Pi left with Colisée, and tells it which are made."""
+    request = urllib.request.Request(target + '?open=reminders', headers=auth)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            left = json.load(answer).get('reminders') or []
+    except (urllib.error.URLError, OSError) as error:
+        say('Could not ask Colisée for the reminders the Pi left: %s' % error)
+        return
+    if not left:
+        return
+    say('reminders left by the Pi: %d' % len(left))
+    made = [wanted['of'] for wanted in left if make(wanted)]
+    if made:
+        send(target, auth, {'site': 'mail', 'reminded': made})
 
 
-def watch_texts(sent, again, target, auth, version):
-    """Sends the carriers' texts not sent before, after the mails: a mail tells the same parcel's last day too."""
-    texts = carriers_texts()
-    ids = {text['id']: 'text:' + text['id'] for text in texts}
-    todo = [
-        text
-        for text in texts
-        if again or (ids[text['id']] not in sent and not is_waiting(sent, ids[text['id']], version))
-    ]
-    if texts:
-        say('texts: %d from carriers, %d to send' % (len(texts), len(todo)))
-    for text in todo:
-        body = {name: text[name] for name in ('from', 'date', 'text')}
-        try:
-            answer = send(target, auth, {'site': 'text', 'body': body})
-        except urllib.error.HTTPError as error:
-            say('  text from %s refused (%d): %s' % (text['from'], error.code, error.read()[:200]))
-            if 401 == error.code:
-                sys.exit('Problem: Colisée refused the key.')
-            continue
-        if reminder_of(answer) and not remind(answer):
-            continue
-        # No order has its parcel's number yet: sent again when Colisée's orders changed, until one does or the text is
-        # a week old.
-        if answer.get('waiting'):
-            wait(sent, ids[text['id']], version)
-            say('  no order yet for a text from %s' % text['from'])
-            continue
-        if answer.get('read'):
-            say('  read a text from %s' % text['from'])
-        sent[ids[text['id']]] = answer.get('read', 0)
+def ring_mac():
+    """The Pi: rings the Mac, through the doorbell, to make the reminders it just left."""
+    request = urllib.request.Request(DOORBELL, data=b'', method='POST')
+    try:
+        with urllib.request.urlopen(request, timeout=20):
+            pass
+        say('Rang the Mac: it makes the reminders now')
+    except urllib.error.HTTPError as error:
+        say('The Mac makes the reminders when it is back (%d: %s)' % (error.code, error.read()[:100]))
+    except OSError as error:
+        say('Could not ring the Mac, it makes the reminders when it checks: %s' % error)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Sends Colisée your order mails.")
     parser.add_argument('--again', action='store_true', help='send every mail again')
     parser.add_argument('--trash', action='store_true', help='move the tracking mails Colisée used to the Trash')
-    parser.add_argument('--backup', action='store_true', help='only if no machine checked the mails lately')
+    parser.add_argument('--reminders', action='store_true', help='the Mac: make the reminders the Pi left')
     parser.add_argument('--dev', action='store_true', help='send to npm run dev')
     options = parser.parse_args()
 
     target = DEV if options.dev else LIVE
     auth = {} if options.dev else owner_header()
-    only_reminders = False
-    minutes, version, pace = last_check(target, auth)
-    now = time.strftime('%d %b %H:%M')
-    # What you start yourself always checks: the Mac's own job is the one with --backup, the Pi has only its timer.
-    asked, came = is_asked(), has_come()
-    early = too_early(pace) if not asked and not came and not options.again and not options.dev and (options.backup or not MAC) else None
-    if early:
-        say('%s: skipped, %s' % (now, early) if MAC else 'Skipped, %s' % early)
+    if options.reminders:
+        make_left(target, auth)
+        if os.path.exists(ASKED):
+            os.remove(ASKED)
         return
-    if asked:
-        say('%s: asked on Usage, reading the mails' % now)
-    elif came and not options.backup:
-        say('%s: a mail came, reading the mails' % now if MAC else 'A mail came, reading the mails')
-    elif options.backup:
-        if minutes is not None and not MAC:
-            say('%s: checked %d min ago, nothing to do' % (now, minutes))
-            return
-        if minutes is not None:
-            say('%s: checked %d min ago, looking only for what to remind you of' % (now, minutes))
-            only_reminders = True
-        else:
-            say('%s: no check lately, reading the mails' % now)
+    version, pace = last_check(target, auth)
+    # A run you start yourself always checks; the Pi's timer, only at the time chosen on Usage.
+    came = has_come()
+    early = too_early(pace) if not MAC and not came and not options.again and not options.dev else None
+    if early:
+        say('Skipped, %s' % early)
+        return
+    if came:
+        say('A mail came, reading the mails')
     state = os.path.join(HOME, 'sent-dev.json' if options.dev else 'sent.json')
     sent = {}
     if os.path.exists(state):
@@ -645,15 +615,6 @@ def main():
         every = next(raw for flags, raw, _ in listed if '\\All' in flags)
         # The label's mails are never moved, even when a tracking search finds them too.
         labelled = set()
-        if only_reminders:
-            if label:
-                imap.select(quoted(label), readonly=True)
-                labelled = set(gmail_ids(imap, imap.uid('SEARCH', 'ALL')[1][0].split()).values())
-            search = ['X-GM-RAW', quoted(REMIND_QUERY)]
-            watch(imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled)
-            watch_texts(sent, options.again, target, auth, version)
-            note_checked()
-            return
         if label:
             labelled = watch(imap, label, ['ALL'], 'label', sent, options.again, target, auth, False, version)
         else:
@@ -670,8 +631,9 @@ def main():
         if shops:
             search = ['X-GM-RAW', quoted(SHOP_QUERY % ' OR '.join(shops))]
             watch(imap, every, search, 'shop', sent, options.again, target, auth, options.trash, version, labelled)
-        watch_texts(sent, options.again, target, auth, version)
         note_checked()
+        if left_for_mac:
+            ring_mac()
         # Done: Colisée shows when the mails were last checked.
         try:
             send(target, auth, {'site': 'mail', 'checked': True})
@@ -691,23 +653,8 @@ def main():
         imap.logout()
 
 
-def keep_trying(tries):
-    """
-    Checks the mails, again when the connection was lost: the Mac went to sleep in the middle, or has no network yet.
-    Time stands still for this script while the Mac sleeps, so it tries again once the Mac is awake.
-    """
-    for left in reversed(range(tries)):
-        try:
-            return main()
-        except (OSError, imaplib.IMAP4.abort) as error:
-            if 0 == left:
-                raise
-            say('Cut off (%s), trying again' % error)
-            time.sleep(PAUSE)
-
-
 if '__main__' == __name__:
     try:
-        keep_trying(3 if '--backup' in sys.argv else 1)
+        main()
     except (OSError, imaplib.IMAP4.error) as error:
         sys.exit('Problem: %s' % error)

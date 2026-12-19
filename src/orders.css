@@ -123,6 +123,31 @@
   border-top-color: var(--tone);
 }
 
+/* A stage's sales, then its purchases, when it shows both: each side's name and count, with a thin line to the end. */
+.stage-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.stage-group h4::after {
+  flex: 1;
+  height: 1px;
+  margin-left: 6px;
+  background: var(--line);
+  content: '';
+}
+
+.stage-group .order ~ h4 {
+  padding-top: 18px;
+}
+
 /* The end of a long section's drawn rows: the next ones load as it comes near. */
 .section .end {
   height: 1px;

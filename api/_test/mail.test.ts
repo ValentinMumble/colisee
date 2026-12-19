@@ -1,7 +1,7 @@
 // The mail readers against small made-up mails, shaped like the shops' own (no real orders, names or numbers), sent
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
-import {isKept, isNotice, readMailPickup, readMailToSend} from '../_lib/mail.js';
+import {isKept, isNotice, readMailDriver, readMailPickup, readMailToSend} from '../_lib/mail.js';
 import {readMailOf, readMailPage} from './mails.js';
 
 describe('Shopify', () => {
@@ -95,6 +95,9 @@ describe('Tracking mails', () => {
 
     expect(readMailPickup(url, mail(written))).toEqual({code: '000000', until: '2026-12-19'});
     expect(readMailPickup(url, mail(''))).toEqual({until: '2026-12-19'});
+    const barcode = 'https://example.pickup-services.com/api/barcode/AztecCode?d=0000';
+    expect(readMailPickup(url, mail(`<img src="${barcode}">`))).toEqual({barcode, until: '2026-12-19'});
+    expect(readMailPickup(url, mail('<img src="https://example.com/logo.png">'))).toEqual({until: '2026-12-19'});
     expect(readMailPage('noreply@relay.vinted.com', mail(written)).scans?.[0].point).toEqual({
       name: 'EXAMPLE MARKET',
       address: '1 rue Example, 00000 EXAMPLE',
@@ -345,7 +348,9 @@ describe('Tracking mails', () => {
     expect(ask(soldSubject, sold)).toEqual({step: 'confirm', until: '2026-03-04', hour: '10:00'});
 
     const codeSubject = 'Votre QR code de dépôt pour la commande Brass bell est disponible';
-    const code = '<p>Vous avez 3 jours pour déposer votre colis en Locker ou en Point Relais®.</p>';
+    const qrCode =
+      'https://api.leboncoin.fr/api/shippingproxy/v1/parcels/00000000-0000-0000-0000-000000000000/qrcode.png';
+    const code = `<p>Vous avez 3 jours pour déposer votre colis en Locker ou en Point Relais®.</p><img src="${qrCode}">`;
     expect(readMailOf('noreply@leboncoin.fr', {subject: codeSubject, html: code})).toEqual([
       {
         site: 'leboncoin',
@@ -356,7 +361,7 @@ describe('Tracking mails', () => {
         timeline: [{at, label: 'Shipping label ready', detail: 'Send by 5 Mar'}],
       },
     ]);
-    expect(ask(codeSubject, code)).toEqual({step: 'send', until: '2026-03-05', hour: '10:00', keep: true});
+    expect(ask(codeSubject, code)).toEqual({step: 'send', until: '2026-03-05', hour: '10:00', qrCode});
     // The clocks go forward in between: 3 times 24 hours, an hour later on the clock.
     expect(ask(codeSubject, code, '2026-03-27T20:00:00+01:00')).toMatchObject({until: '2026-03-30', hour: '21:00'});
     expect(ask(codeSubject, '<p>Autre chose</p>')).toEqual({step: 'send', keep: true});
@@ -382,9 +387,33 @@ describe('Tracking mails', () => {
     ]);
   });
 
+  it("read Vinted's shipping label mail as a step of the sale, by its transaction number", () => {
+    const html = `<p>Retrouve ton bordereau d'envoi en pièce jointe de cet e-mail.</p><p>Article :</p><p>Brass bell</p>
+      <p>N° de suivi :</p><p>1234567890123456</p><p>À envoyer avant le :</p><p>09/03/2026 10 h 00</p>
+      <p>N° de transaction :</p><p>1234567890</p>`;
+    const subject = 'Brass bell shipping label – use by 09/03/2026 10 h 00';
+
+    expect(readMailOf('no-reply@vinted.fr', {subject, html})).toEqual([
+      {
+        site: 'vinted',
+        side: 'sale',
+        orderId: '1234567890',
+        title: 'Brass bell',
+        trackingNumber: '1234567890123456',
+        stage: 'paid',
+        timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Shipping label ready', detail: 'Send by 9 Mar'}],
+      },
+    ]);
+    expect(
+      readMailOf('no-reply@vinted.fr', {subject: "Bordereau d'envoi Vinted - à utiliser avant le 09/03/2026", html}),
+    ).toHaveLength(1);
+    expect(readMailOf('no-reply@vinted.fr', {subject, html: '<p>Article :</p><p>Brass bell</p>'})).toEqual([]);
+  });
+
   it("read Colissimo's mails by their title, with the planned day, and keep those with a code or a missed delivery", () => {
     const lines = (...said: string[]) => ({
       subject: 'Votre colis arrive !',
+      date: '2026-03-02T10:00:00+01:00',
       html: said.map(line => `<p>${line}</p>`).join(''),
     });
     const scan = (...said: string[]) => readMailPage('noreply@notif-colissimo-laposte.info', lines(...said)).scans?.[0];
@@ -392,6 +421,8 @@ describe('Tracking mails', () => {
     const parcel = ['N° du colis', '6A00000000001', 'Votre colis', 'EXAMPLE'];
     const transit = ['En transit', ...parcel, 'est en transit.', 'Il sera livré', 'mercredi 4 mars'];
     const today = ['Jour de livraison', ...parcel, 'Il sera livré', "aujourd'hui", 'code confidentiel suivant :'];
+    const driver = (...said: string[]) =>
+      readMailDriver(new URL('mail://notif-colissimo-laposte.info/1'), lines(...said));
 
     expect(scan(...transit)).toEqual({
       trackingNumber: '6A00000000001',
@@ -408,6 +439,10 @@ describe('Tracking mails', () => {
     expect(scan('Colis livré', ...parcel, 'a été livré')?.stage).toBe('delivered');
     expect(scan('Offre du jour', ...parcel)).toBeUndefined();
     expect(isLeft(...transit)).toBe(false);
+    // A code it reads makes a reminder, so the mail can go; one it can't stays.
+    expect(driver(...today, '000000')).toEqual({code: '000000', day: '2026-03-02'});
+    expect(driver(...transit)).toBeUndefined();
+    expect(isLeft(...today, '000000')).toBe(false);
     expect(isLeft(...today)).toBe(true);
     expect(isLeft('Nouvelle livraison', ...parcel, 'Echec de livraison')).toBe(true);
   });

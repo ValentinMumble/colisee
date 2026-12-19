@@ -4,7 +4,7 @@
 import type {Scans} from './carriers.js';
 import {isObject} from './parse.js';
 import type {Fact, Order} from './orders.js';
-import type {Mail, MailReader, Pickup, ToSend} from './mail/common.js';
+import type {DriverCode, Mail, MailReader, Pickup, ToSend} from './mail/common.js';
 import {LAYOUTS} from './mail/layouts.js';
 import {SHOPIFY} from './mail/shopify.js';
 import {SITES_BIKES} from './mail/sites-bikes.js';
@@ -78,6 +78,13 @@ export const readMailPickup = (url: URL, body: unknown): Pickup | undefined => {
   const found = readerOf(url, body);
 
   return found?.reader.pickup?.(found.mail);
+};
+
+/** The code a mail says to give the driver. */
+export const readMailDriver = (url: URL, body: unknown): DriverCode | undefined => {
+  const found = readerOf(url, body);
+
+  return found?.reader.driver?.(found.mail);
 };
 
 /** What a mail says of something you sold and have to send. */

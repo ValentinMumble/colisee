@@ -72,7 +72,7 @@ const Sources = ({order}: {order: Order}) => {
  * The tracking number, which copies itself when tapped: Parcel, for one, offers to add a delivery for a number just
  * copied when it opens.
  */
-const CopyNumber = ({number}: {number: string}) => {
+const CopyNumber = ({number, what = 'tracking number'}: {number: string; what?: string}) => {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -85,7 +85,7 @@ const CopyNumber = ({number}: {number: string}) => {
   };
 
   return (
-    <button type="button" className="number" onClick={copy} title="Copy the tracking number">
+    <button type="button" className="number" onClick={copy} title={`Copy the ${what}`}>
       {copied ? 'Copied' : number}
       {!copied && (
         <svg className="copy" viewBox="0 0 12 12" aria-hidden="true">
@@ -137,17 +137,27 @@ const waitsAt = (order: Order): PickupPoint | undefined =>
     : undefined;
 
 /** Where a purchase waits for you: the point's name and hours, and a map (which finds it by its address). */
-const Point = ({point, ready}: {point: PickupPoint; ready: boolean}) => (
+const Point = ({point, ready, code}: {point?: PickupPoint; ready: boolean; code?: string}) => (
   <div className="point">
-    <p>
-      <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span>{' '}
-      {point.name && <b>{unshouted(point.name)}</b>}
-    </p>
-    {point.hours && 0 < point.hours.length && <p className="point-hours">{point.hours.join(' · ')}</p>}
-    <a href={mapUrl(point)} {...outside}>
-      Map
-      <Away />
-    </a>
+    {point && (
+      <p>
+        <span className="point-label">{ready ? 'Collect at' : 'Pick-up point'}</span>{' '}
+        {point.name && <b>{unshouted(point.name)}</b>}
+      </p>
+    )}
+    {point?.hours && 0 < point.hours.length && <p className="point-hours">{point.hours.join(' · ')}</p>}
+    {/* Ready to collect: the code to give or type there, tap to copy. */}
+    {ready && code && (
+      <p className="point-code">
+        <span className="point-label">Code</span> <CopyNumber number={code} what="code" />
+      </p>
+    )}
+    {point && (
+      <a href={mapUrl(point)} {...outside}>
+        Map
+        <Away />
+      </a>
+    )}
   </div>
 );
 
@@ -269,7 +279,9 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
       )}
       <div className="about">
         {flip && <FlipLine order={order} flip={flip} />}
-        {point && <Point point={point} ready={'pickup' === order.stage} />}
+        {(point || ('pickup' === order.stage && order.pickupCode)) && (
+          <Point point={point} ready={'pickup' === order.stage} code={order.pickupCode} />
+        )}
         {(carrier || trackingNumber || trackingUrl) && (
           <p className="parcel">
             <Carrier carrier={carrier} url={isLastMilePage ? undefined : trackingUrl} />
@@ -356,6 +368,12 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
   const pointLine = pointName && (
     <span className="where" title={point?.address && unshouted(point.address)}>
       {'pickup' === order.stage ? 'Collect at' : 'To'} <b>{unshouted(pointName)}</b>
+      {'pickup' === order.stage && order.pickupCode && (
+        <>
+          {' · '}
+          <code className="where-code">{order.pickupCode}</code>
+        </>
+      )}
     </span>
   );
 

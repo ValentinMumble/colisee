@@ -342,6 +342,13 @@
   color: var(--ink);
 }
 
+/* The code to collect it with, in the same type as tracking numbers. */
+.order .where .where-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 /* Beside the date: an order you ignored, which counts nowhere. */
 .order .ignored {
   flex: none;
@@ -573,6 +580,27 @@
 
 .order .point .point-hours {
   font-size: 12px;
+}
+
+/* The code to collect it with, big enough to read out at the counter. */
+.order .point .point-code {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.order .point .point-code .number {
+  padding: 0;
+  font: inherit;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: copy;
 }
 
 .order .point a {

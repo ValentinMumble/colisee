@@ -19,8 +19,7 @@ per shop, plus the Shopify, PrestaShop and WooCommerce layouts many shops share)
 a pick-up point's mail into a step of the parcel's order. Leboncoin's and Vinted's move their orders on: sold, handed to
 the carrier, delivered, finished; Vinted Go's "we have your parcel" also gives the sale its number. A mail in words no reader knows still moves on the order or parcel whose number it names (`api/_lib/mail/unknown.ts`), and one Colisée got nothing from is sent again after each deploy. A mail from a site Colisée also reads (Amazon, Vinted,
 Decathlon...) lands on that site's order and only fills in what its pages did not give. An order needs an item and a
-price; apps, downloads and bills are left out. Carriers' texts on the Mac do the same (`api/_lib/texts.ts`): a step of the
-parcel's order, and its code in a reminder. Nothing is sent anywhere else.
+price; apps, downloads and bills are left out. Nothing is sent anywhere else.
 
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
@@ -75,28 +74,21 @@ are not read from there: they need a browser signed in to them (Vinted answers o
 32-bit) can't run; the extension in the Mac's browsers reads them.
 
 `scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00), then at 00:00, 02:00 and 06:00, each time fetching the script from this repo first. How often each watcher checks is chosen on Usage's Watchers card
-(Redis `colisee:watch-every`, minutes, 0 for never): one started too early ends at once. Its "run now" starts the Mac's. `scripts/mail-idle.py` also runs on both, always: it keeps a connection open to Gmail (IMAP IDLE) and starts the watcher 30 seconds after a mail comes in, the Mac's a minute later for its reminders. It reads Gmail
+(Redis `colisee:watch-every`, minutes, 0 for never): one started too early ends at once. Its "run now" starts the Mac's. `scripts/mail-idle.py` also runs on the Pi, always: it keeps a connection open to Gmail (IMAP IDLE) and starts the watcher 30 seconds after a mail comes in. It reads Gmail
 over IMAP with an app password (the mails stay unread) and posts each new mail to `/api/capture` as site `mail`. It keeps
 the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
 the tracking mails Colisée used to Gmail's Trash, and Vinted's and Leboncoin's notices (ad online, changed or removed,
-money on its way to your bank), never the label's nor one you must act on (a label to print), and labels each mail Colisée took something from `colisee/pi` or `colisee/mac`, by the machine that sent it. Vinted's "Confirmation requise" marks the purchase delivered, then goes. A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
+money on its way to your bank), never the label's nor one you must act on, and labels each mail Colisée took something from `colisee/pi` or `colisee/mac`, by the machine that sent it. Vinted's "Confirmation requise" marks the purchase delivered, then goes. A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a
 reminder on the Mac (Apple Reminders' default list: the place, the code, due on the last day; macOS asks once to allow
 it), then goes, and so does the mail of a sale: "Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, due on
-the last day for it. Leboncoin's mail with the drop-off QR code makes "Send <item>" and stays until the parcel is sent;
-the Pi leaves them all to the Mac, or until the parcel is collected or sent. Amazon's, Fnac's and the shops' mails of a parcel sent or delivered go too, not their order mails. `npm run schedule` sets
-it up on the Mac as the Pi's backup (`--backup`, at 15 and 45 past each hour from 08:15 to 23:15, and each time the Mac comes online): it checks only when the Pi
-didn't, those reminders aside. `--again` sends them all again after a reader
+the last day for it. Leboncoin's mail with the drop-off QR code makes "Send <item>" with a link to the code (a picture Leboncoin serves), Pickup's barcode is linked the same way, and Colissimo's code for the driver makes "Code for the Colissimo driver: <code>" due on the delivery day; then they go too. Vinted's shipping label mail puts its parcel number and last day on the sale, then goes (the PDF is in Vinted's app too).
+The Pi leaves each reminder with Colisée (Redis `colisee:reminders`), trashes the mail and rings the Mac through Usage's
+doorbell; the Mac makes it at once, or when it wakes (`GET /api/capture?open=reminders`). Amazon's, Fnac's and the shops' mails of a parcel sent or delivered go too, not their order mails. `npm run schedule` sets
+up the Mac's part (`--reminders`: when the Pi rings, each time the Mac comes online, and once an hour), which only makes those reminders. The code to collect a parcel also
+shows on its order ("Code", tap to copy) while it waits at the pick-up point. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
 `npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
-
-On the Mac it also sends the carriers' texts of the last week, as site `text`. `npm run texts` builds and installs the
-small app that reads them (`scripts/texts/`, needs Xcode and an Apple Development certificate), to allow once in System
-Settings, Privacy & Security, Full Disk Access: it gives only texts about a parcel sent under a carrier's name (Mondial
-Relay, Pickup, Colissimo, Chronopost, GLS, DPD, FedEx, UPS, Vinted Go, Decathlon), never your other messages, and opens no
-link. A parcel's number ties a text to its order, else the shop it names when one open order is from there. The code to
-collect a parcel or to give the driver goes in a reminder's name ("Collect at <place>: <code>"), once per parcel even when
-a mail said it too, and is not stored. The texts stay in Messages.
 
 ## The extension
 
@@ -167,11 +159,11 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 `api/_lib/orders.ts` reads each copy into orders (each site's readers in `api/_lib/orders/`), in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open and not opened yet orders by stage (on a phone one list, under a heading per stage with a rule in its colour), and finished ones in a clean list (on a wide screen the open ones are a board, a lane per stage
 growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps, an open one staying in its place with its steps and links in a panel under its row, the two joined into one shape like a tab, a click on either closing it; sorted by newest or
-status, parcels on their way come soonest expected first) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, its sales above its purchases, an empty one folded into a narrow strip; the board is as tall as its cards, with Finished, a list, right under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
+status, parcels on their way come soonest expected first) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, its sales above its purchases (on a phone too, where the stages are one list), an empty one folded into a narrow strip; the board is as tall as its cards, with Finished, a list, right under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it
 stands (a coloured stage, the pick-up point a purchase goes to and, while open, a four-dash status bar with the carrier's initial on a disc of its colour before it) and its price (+ in green for a sale, − in white
 for a purchase; a green ↑ or a white ↓ on the photo's corner says which too); it opens onto its timeline, newest first (each step marked by where it came from: a square for the
 site, a hollow square for the carrier's Track page read by the extension, a diamond for 17TRACK, a dot for a carrier's
-mail, a ring for its text, with when each was last read; the sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
+mail, with when each was last read; the sources add up, so a sparse 17TRACK read adds its newest scan without wiping a Track page's fuller
 history, a scan both give at the same minute shows once, and a run of the same scan at one depot shows once; each step
 has its time, its day on the first of each day), then, for a flip, what the item cost or sold for on the other site and the gain, for a purchase the pick-up point
 (name, hours, Map ↗), then one line with "Track on <carrier>", a button in the carrier's colour that opens its Track page (the carrier that has

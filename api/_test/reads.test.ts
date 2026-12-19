@@ -414,7 +414,8 @@ describe('A mail that leaves you something to do', () => {
       collect: {code: '000000', until: '2026-03-09', number: '10203040', title: parcel.title, place: 'LOCKER EXAMPLE'},
     });
     const saved = (await allOrders())[parcel.key];
-    expect(JSON.stringify(saved)).not.toContain('000000');
+    // The code is on the order, to show it.
+    expect(saved?.pickupCode).toBe('000000');
     expect(saved?.stage).toBe('pickup');
     expect(saved?.scans).toHaveLength(1);
 
@@ -607,6 +608,25 @@ describe('The hourly 17TRACK read', () => {
   });
 });
 
+it('keeps the reminders the Pi leaves until the Mac made them', async () => {
+  const post = async (body: object) =>
+    (await capture(new Request('http://localhost/api/capture', {method: 'POST', body: JSON.stringify(body)}))).status;
+  const left = async () => {
+    const response = await asks(new Request('http://localhost/api/capture?open=reminders'));
+
+    return ((await response.json()) as {reminders: {of: string; name: string}[]}).reminders;
+  };
+  const reminder = {of: '10203040', name: 'Collect at Locker Example: 123456', notes: ['A lamp'], until: '2026-03-09'};
+
+  expect(await post({site: 'mail', remind: reminder})).toBe(200);
+  expect(await post({site: 'mail', remind: {...reminder, settles: 'mail://leboncoin.fr/1'}})).toBe(200);
+  expect(await left()).toMatchObject([{...reminder, settles: 'mail://leboncoin.fr/1'}]);
+  expect(await post({site: 'mail', remind: {of: '1'}})).toBe(400);
+
+  expect(await post({site: 'mail', reminded: ['10203040']})).toBe(200);
+  expect(await left()).toEqual([]);
+});
+
 it('tells the mail watcher the version of the orders, which changes with them', async () => {
   const version = async () => {
     const response = await asks(new Request('http://localhost/api/capture?open=mail'));
@@ -729,6 +749,30 @@ describe('an order sent in several parcels', () => {
 
     await come('6A00000000002', '2026-03-06T10:00:00.000Z');
     expect(kept().stage).toBe('delivered');
+  });
+});
+
+describe('the code to collect a parcel with', () => {
+  it('is kept on its order while it waits, and dropped once collected', async () => {
+    const {savePickupCode, saveScans} = await import('../_lib/store.js');
+    const key = 'vinted:CODE';
+    hashes['colisee:orders'] = {
+      [key]: {key, site: 'vinted', side: 'purchase', title: 'A lamp', stage: 'pickup', trackingNumber: '10203040'},
+    };
+    const kept = () => hashes['colisee:orders'][key] as Order;
+
+    await savePickupCode('10203040', '123456');
+    expect(kept().pickupCode).toBe('123456');
+
+    await saveScans(
+      [{trackingNumber: '10203040', stage: 'delivered', steps: [{at: '2026-03-06T10:00:00.000Z', label: 'Collected'}]}],
+      'mail',
+    );
+    expect(kept().stage).toBe('delivered');
+    expect(kept().pickupCode).toBeUndefined();
+    // A late mail with the code does not bring it back.
+    await savePickupCode('10203040', '123456');
+    expect(kept().pickupCode).toBeUndefined();
   });
 });
 

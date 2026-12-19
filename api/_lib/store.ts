@@ -83,6 +83,44 @@ export async function readWatchEvery(): Promise<WatchEvery> {
   return {...USUAL_EVERY, ...(await redis().hgetall<Partial<WatchEvery>>(WATCH_EVERY))};
 }
 
+/**
+ * The reminders the Pi's mail watcher asks for (a parcel to collect, a sale to confirm or send), by what each is of, until
+ * the Mac has made them in Apple Reminders: the Pi then trashes the mail at once.
+ */
+export const REMINDERS = 'colisee:reminders';
+
+/** A reminder to make, as the mail watcher writes it. `settles`: the reminders done with once it is made. */
+export type QueuedReminder = {of: string; name: string; notes: string[]; until?: string; settles?: string};
+
+const isQueuedReminder = (value: unknown): value is QueuedReminder => {
+  const {of, name, notes} = (value ?? {}) as Partial<QueuedReminder>;
+
+  return 'string' === typeof of && 'string' === typeof name && Array.isArray(notes);
+};
+
+/** Keeps a reminder for the Mac to make. */
+export async function queueReminder(reminder: unknown): Promise<void> {
+  if (!isQueuedReminder(reminder)) throw new HttpError(400, 'Expected a reminder: of, name and notes');
+  const {of, name, notes, until, settles} = reminder;
+  const kept = {of, name, notes: notes.map(String), ...(until ? {until} : {}), ...(settles ? {settles} : {})};
+  await redis().hset(REMINDERS, {[of]: {...kept, queuedAt: new Date().toISOString()}});
+}
+
+/** The reminders waiting for the Mac, the oldest first. */
+export async function queuedReminders(): Promise<QueuedReminder[]> {
+  const kept = Object.values(
+    (await redis().hgetall<Record<string, QueuedReminder & {queuedAt: string}>>(REMINDERS)) ?? {},
+  );
+
+  return kept.sort((one, other) => one.queuedAt.localeCompare(other.queuedAt));
+}
+
+/** The reminders the Mac made: no longer waiting. */
+export async function remindersMade(ofs: unknown): Promise<void> {
+  const made = Array.isArray(ofs) ? ofs.filter((of): of is string => 'string' === typeof of) : [];
+  if (0 < made.length) await redis().hdel(REMINDERS, ...made);
+}
+
 /** A wallet just read: it replaces that site's. */
 export async function saveWallet(site: string, wallet: WalletRead): Promise<void> {
   await redis().hset(WALLETS, {[site]: {...wallet, at: new Date().toISOString()}});
@@ -781,6 +819,13 @@ export async function ordersAt(keys: string[]): Promise<Order[]> {
 }
 
 /** The order of the parcel with that number, and whether it is over: collected, cancelled or marked done by you. */
+/** Keeps the code to collect a parcel with on its order, while you have not collected it: the order shows it. */
+export async function savePickupCode(trackingNumber: string, code: string): Promise<void> {
+  const {order, over} = await orderOfParcel(trackingNumber);
+  if (!order || over || order.pickupCode === code) return;
+  await writeOrders([{...order, pickupCode: code}]);
+}
+
 export async function orderOfParcel(trackingNumber: string): Promise<{order?: Order; over: boolean}> {
   const order = Object.values(await allOrders()).find(one => isOfParcel(one, trackingNumber));
   if (!order) return {over: false};
@@ -791,45 +836,6 @@ export async function orderOfParcel(trackingNumber: string): Promise<{order?: Or
 
   return {order, over};
 }
-
-/** The first word of a shop's name, plain: "example" for "EXAMPLE MUSIC". */
-const firstWord = (name: string | undefined): string =>
-  name
-    ?.normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .match(/[a-z0-9]+/)?.[0] ?? '';
-
-/** Orders of these name a person, not a shop. */
-const FROM_PEOPLE: Site[] = ['vinted', 'leboncoin', 'person'];
-
-/**
- * The purchase a parcel from that sender is of, when its number is in no order: the only one bought from a shop of that
- * name in the month before, not delivered yet and with no tracking number. None when two could be.
- */
-export const boughtFrom = (orders: Order[], sender: string, sent: string): Order | undefined => {
-  const word = firstWord(sender);
-  if (word.length < 4) return undefined;
-  const at = Date.parse(sent);
-  const found = orders.filter(order => {
-    const placed = Date.parse(order.createdAt ?? '');
-
-    return (
-      'purchase' === order.side &&
-      !FROM_PEOPLE.includes(order.site) &&
-      ['ongoing', 'paid', 'shipped'].includes(order.stage ?? '') &&
-      !order.trackingNumber &&
-      placed <= at &&
-      at - 30 * 86_400_000 < placed &&
-      [order.person, order.site, shopNameOf(order.key)].some(name => word === firstWord(name))
-    );
-  });
-
-  return 1 === found.length ? found[0] : undefined;
-};
-
-export const orderFrom = async (sender: string, sent: string): Promise<Order | undefined> =>
-  boughtFrom(Object.values(await allOrders()), sender, sent);
 
 const plain = (title: string): string => title.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -870,22 +876,6 @@ export async function tieSoldParcel({trackingNumber, sold, steps}: Scans): Promi
   await saveFacts([
     {site: 'vinted', id, side: 'sale', timeline: [], carrier: 'Vinted Go', trackingNumber, trackingUrl},
   ]);
-}
-
-/**
- * Whether a purchase reached that pick-up point about when a text said a parcel did (from two days before): its mail told
- * Colisée, and gave its code.
- */
-export async function isKnownAt(place: string, sent: string): Promise<boolean> {
-  const from = Date.parse(sent) - 2 * 86_400_000;
-
-  return Object.values(await allOrders()).some(
-    order =>
-      'purchase' === order.side &&
-      ['pickup', 'delivered', 'done'].includes(order.stage ?? '') &&
-      place.toLowerCase() === order.point?.name?.trim().toLowerCase() &&
-      from < Date.parse(order.updatedAt ?? order.createdAt ?? ''),
-  );
 }
 
 /** The sale with that key, while you have not confirmed or sent it: nor is it over or marked done by you. */
@@ -960,6 +950,8 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource, keys?: stri
     ) {
       next.stage = scan.stage;
     }
+    // Collected: its code is no use any more.
+    if (next.pickupCode && ['delivered', 'done', 'cancelled'].includes(next.stage ?? '')) delete next.pickupCode;
     const latest = next.scans?.at(-1)?.at;
     if (latest && Date.parse(latest) > Date.parse(next.updatedAt ?? '0')) next.updatedAt = latest;
     // Each write has every open page, and Tillroll, read all the orders again.
