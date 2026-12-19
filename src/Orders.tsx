@@ -7,7 +7,7 @@ import {Board, StageList, useWide} from './Board.tsx';
 import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
 import {matches} from './items.ts';
-import {ProblemNotice, SiteNotices, StillOnSale} from './Notices.tsx';
+import {ProblemNotice, SiteNotices, staleSites, StillOnSale} from './Notices.tsx';
 import type {GivenNumber} from './NumberForm.tsx';
 import {OPEN, ORDER_SORTS, rowId, sorted, type Filter} from './order.ts';
 import {refreshNow} from './refresh.ts';
@@ -216,10 +216,10 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
           </svg>
         </button>
         {tracking.said && 'signed-out' !== problem && <span className="refreshed">{tracking.said}</span>}
-        <ReadTimes readAt={status.readAt} />
+        <ReadTimes readAt={status.readAt} old={staleSites(counted, status.readAt)} />
       </div>
       {notice}
-      <SiteNotices orders={counted} status={status} />
+      <SiteNotices status={status} />
       {'purchase' !== side && <StillOnSale ads={ads ?? []} />}
       {query && 0 === lists.shown.length && <p className="no-match">Nothing matches "{query}".</p>}
       {/* The open orders by stage: on a wide screen a board, one lane per stage; on a phone, one list. */}

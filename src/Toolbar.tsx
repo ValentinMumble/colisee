@@ -72,7 +72,7 @@ const BROWSED = ['vinted', 'leboncoin'] as const;
  * or the Mac in its place, last checked your mails: the time today, else the day and time, the full moment on hover. Each site opens in a new
  * tab, which the extension reads again.
  */
-export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', string>>}) => {
+export const ReadTimes = ({readAt, old = []}: {readAt: Partial<Record<Site | 'mail', string>>; old?: Site[]}) => {
   const today = new Date().toDateString();
   const when = (at: string) => (today === new Date(at).toDateString() ? clock(at) : moment(at));
   const shown = BROWSED.flatMap(site => {
@@ -90,9 +90,10 @@ export const ReadTimes = ({readAt}: {readAt: Partial<Record<Site | 'mail', strin
           key={site}
           href={READ_PAGE[site]}
           {...outside}
-          title={`${SITES[site].name} last read ${moment(at)}: open it to read it again (the tab then closes by itself)`}
+          className={old.includes(site) ? 'old' : undefined}
+          title={`${SITES[site].name} last read ${moment(at)}: open it on your Mac to read it again (the tab then closes by itself)`}
         >
-          {SITES[site].name} <time dateTime={at}>{when(at)}</time>
+          {SITES[site].name} <time dateTime={at}>{old.includes(site) ? ago(at) : when(at)}</time>
         </a>
       ))}
       {mail && (

@@ -228,6 +228,11 @@
   color: var(--ink);
 }
 
+/* A site whose open orders were last read long ago: its time in the "to send" orange, as a hint to open it. */
+.read-times .old time {
+  color: var(--to-send);
+}
+
 /* The sites menu: a button like the sort menu, and a list of sites to tick under it. */
 .picker {
   position: relative;

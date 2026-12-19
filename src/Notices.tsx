@@ -2,11 +2,11 @@ import {memo} from 'react';
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, ReadStatus, Site} from '../api/_lib/orders.ts';
 import type {Problem} from './api.ts';
-import {ago, clock, day} from './format.ts';
+import {clock, day} from './format.ts';
 import {isSoldStillUp, itemsOf} from './items.ts';
 import {Away} from './marks.tsx';
 import {OPEN} from './order.ts';
-import {outside, READ_PAGE, SITES} from './sites.ts';
+import {outside, SITES} from './sites.ts';
 
 /** Why the list on screen may be old, or a change was not saved; with a link to Setup when the browser has no key. */
 export const ProblemNotice = ({problem, what}: {problem: Problem | null; what: 'orders' | 'ads'}) => {
@@ -31,14 +31,20 @@ export const ProblemNotice = ({problem, what}: {problem: Problem | null; what: '
   );
 };
 
-/** A site with open orders not read for this long gets a word: the Mac may be off, or none of its pages opened. */
+/** A site with open orders not read for this long has its read time in orange: the Mac may be off, or none opened. */
 const STALE = 12 * 3600 * 1000;
 
-/**
- * Colisée's word on each site: one whose order pages it could not read (the site changed them, its reader needs an
- * update), or one with open orders last read long ago.
- */
-export const SiteNotices = memo(function SiteNotices({orders, status}: {orders: Order[]; status: ReadStatus}) {
+/** The sites browsed on the Mac whose open orders were last read long ago. */
+export const staleSites = (orders: Order[], readAt: ReadStatus['readAt']): Site[] =>
+  (['vinted', 'leboncoin'] as const).filter(site => {
+    const at = readAt[site];
+    const open = orders.some(order => order.site === site && order.stage && OPEN.includes(order.stage));
+
+    return at && open && STALE <= Date.now() - Date.parse(at);
+  });
+
+/** Colisée's word on each site whose order pages it could not read (the site changed them, its reader needs an update). */
+export const SiteNotices = memo(function SiteNotices({status}: {status: ReadStatus}) {
   return (
     <>
       {Object.entries(status.missed).map(([site, missed]) => {
@@ -49,21 +55,6 @@ export const SiteNotices = memo(function SiteNotices({orders, status}: {orders: 
           <p key={`missed-${site}`} className="notice alert">
             Colisée could not read a {name} order on {day(missed.at)} at {time}: {name} may have changed its pages, and
             Colisée needs an update to read them.
-          </p>
-        );
-      })}
-      {(['vinted', 'leboncoin'] as const).map(site => {
-        const at = status.readAt[site];
-        const open = orders.some(order => order.site === site && order.stage && OPEN.includes(order.stage));
-        if (!at || !open || Date.now() - Date.parse(at) < STALE) return null;
-
-        return (
-          <p key={`stale-${site}`} className="notice">
-            {SITES[site].name} was last read {ago(at)}.{' '}
-            <a href={READ_PAGE[site]} {...outside}>
-              Open {SITES[site].name}
-            </a>{' '}
-            in Chrome or Safari on your Mac to bring its orders up to date.
           </p>
         );
       })}
