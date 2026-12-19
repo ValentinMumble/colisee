@@ -3,8 +3,9 @@
 Starts the mail watcher (mail-watch.py, beside this file) on the Pi as soon as a mail comes in.
 
 One connection stays open to Gmail's All Mail with IMAP IDLE: Gmail says at once when a mail comes in (the label's mails
-never pass through the inbox). Your own sent mails and drafts don't count. Once mails stop coming for QUIET seconds,
-it leaves the file `came` beside sent.json (a check now, whatever the time chosen on Usage) and starts the service
+never pass through the inbox). Your own sent mails and drafts don't count. A second one listens to the label 🛒, where a
+mail you move in later counts as new there: All Mail says nothing of it. A mail both hear starts one check.
+Once mails stop coming for QUIET seconds, it leaves the file `came` beside sent.json (a check now, whatever the time chosen on Usage) and starts the service
 colisee-mail (papyrus/pi/setup-colisee-mail.sh). A watcher still running is waited for, so the mail is not missed by a check that started before it.
 
 Gmail ends an IDLE after about 29 minutes, so it starts a new one every RENEW seconds. A lost connection (no network)
@@ -20,6 +21,7 @@ import select
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,8 +43,14 @@ AGAIN_AT_MOST = 5 * 60
 # The longest a running watcher is waited for.
 RUNNING_AT_MOST = 15 * 60
 CAME = os.path.join(watch.HOME, 'came')
-# The id the next mail was to get when the connection was lost: the mails from there on came meanwhile.
-last = {'since': None}
+# Each listener's folder, by what Gmail lists: All Mail, and the label (its last part, as mail-watch.py finds it).
+FOLDERS = {
+    'All Mail': lambda flags, name: '\\All' in flags,
+    watch.LABEL: lambda flags, name: name.split('/')[-1].strip() == watch.LABEL,
+}
+# When the watcher was last started: a mail heard before then is read by that check.
+started = {'at': 0.0}
+starting = threading.Lock()
 
 
 def say(*words):
@@ -112,8 +120,21 @@ def is_running():
     return shown.strip() in ('active', 'activating')
 
 
-def start_watcher():
-    """Starts the watcher, once one still running has ended."""
+def start_watcher(heard):
+    """
+    Starts the watcher, once one still running has ended; not again for a mail heard before the last start (the other
+    listener heard it too).
+    """
+    with starting:
+        if heard < started['at']:
+            return False
+        run_watcher()
+        started['at'] = time.time()
+    return True
+
+
+def run_watcher():
+    """Starts the watcher now, once one still running has ended."""
     waited = 0
     while is_running() and waited < RUNNING_AT_MOST:
         time.sleep(5)
@@ -127,19 +148,21 @@ def start_watcher():
         say('Problem: could not start the watcher: %s' % (started.stderr or started.stdout).strip())
 
 
-def listen():
-    """Keeps one connection to Gmail, and starts the watcher after each new mail."""
+def listen(folder, last):
+    """
+    Keeps one connection to Gmail on that folder, and starts the watcher after each new mail. `last` keeps the id the
+    next mail was to get when the connection was lost: the mails from there on came meanwhile.
+    """
     address, secret = watch.credentials()
-    socket.setdefaulttimeout(watch.PATIENCE)
     imap = watch.imaplib.IMAP4_SSL('imap.gmail.com')
     imap.login(address, secret)
     try:
-        imap.watched = next(raw for flags, raw, _ in watch.folders(imap) if '\\All' in flags)
+        imap.watched = next(raw for flags, raw, name in watch.folders(imap) if FOLDERS[folder](flags, name))
         imap.select(watch.quoted(imap.watched), readonly=True)
         since, count = next_uid(imap), 0
         if last['since'] is not None:
             count, _ = new_mails(imap, last['since'])
-        say('Listening for new mails')
+        say('Listening to %s' % folder)
         while True:
             last['since'] = since
             if not count:
@@ -148,13 +171,17 @@ def listen():
                 count, since = new_mails(imap, since)
             if not count:
                 continue
-            first = time.time()
+            first = heard = time.time()
             while time.time() - first < QUIET_AT_MOST and idle(imap, QUIET):
                 more, since = new_mails(imap, since)
                 count += more
-            say('%d new mail%s: starting the watcher' % (count, '' if 1 == count else 's'))
+                heard = time.time() if more else heard
             last['since'] = since
-            start_watcher()
+            mails = '%d new mail%s in %s' % (count, '' if 1 == count else 's', folder)
+            if start_watcher(heard):
+                say('%s: starting the watcher' % mails)
+            else:
+                say('%s: already read by the check just started' % mails)
             count = 0
     finally:
         try:
@@ -163,16 +190,30 @@ def listen():
             pass
 
 
-if '__main__' == __name__:
+def keep_listening(folder):
+    """Listens to that folder for good, connecting again after each loss."""
+    last = {'since': None}
     pause = AGAIN
     while True:
         began = time.time()
         try:
-            listen()
-        except (OSError, watch.imaplib.IMAP4.error) as error:
+            listen(folder, last)
+        except (OSError, watch.imaplib.IMAP4.error, StopIteration) as error:
             # A connection that lasted resets the pause: this is a new loss, not the same one going on.
             if time.time() - began > AGAIN_AT_MOST:
                 pause = AGAIN
-            say('Cut off (%s), connecting again in %d s' % (error, pause))
+            what = 'no such folder' if isinstance(error, StopIteration) else error
+            say('%s: cut off (%s), connecting again in %d s' % (folder, what, pause))
             time.sleep(pause)
             pause = min(pause * 2, AGAIN_AT_MOST)
+
+
+if '__main__' == __name__:
+    socket.setdefaulttimeout(watch.PATIENCE)
+    listeners = [threading.Thread(target=keep_listening, args=(folder,), daemon=True) for folder in FOLDERS]
+    for listener in listeners:
+        listener.start()
+    # Either one stopping for good stops the service, which systemd starts again.
+    while all(listener.is_alive() for listener in listeners):
+        time.sleep(60)
+    sys.exit('A listener stopped')

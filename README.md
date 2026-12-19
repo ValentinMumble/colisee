@@ -74,7 +74,7 @@ are not read from there: they need a browser signed in to them (Vinted answers o
 32-bit) can't run; the extension in the Mac's browsers reads them.
 
 `scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00), then at 00:00, 02:00 and 06:00, each time fetching the script from this repo first. How often each watcher checks is chosen on Usage's Watchers card
-(Redis `colisee:watch-every`, minutes, 0 for never): one started too early ends at once. Its "run now" starts the Mac's. `scripts/mail-idle.py` also runs on the Pi, always: it keeps a connection open to Gmail (IMAP IDLE) and starts the watcher 30 seconds after a mail comes in. It reads Gmail
+(Redis `colisee:watch-every`, minutes, 0 for never): one started too early ends at once. Its "run now" starts the Mac's. `scripts/mail-idle.py` also runs on the Pi, always: it keeps two connections open to Gmail (IMAP IDLE), on All Mail and on the 🛒 label, and starts the watcher 30 seconds after a mail comes in or is moved into 🛒 (once for a mail both see). It reads Gmail
 over IMAP with an app password (the mails stay unread) and posts each new mail to `/api/capture` as site `mail`. It keeps
 the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
