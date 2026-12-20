@@ -996,7 +996,7 @@ export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
   const kept = new Set(stored.map(order => order.key));
   const idOf = (order: Order, site: string) => order.key.slice(`${site}:`.length);
 
-  return facts.flatMap(fact => {
+  return facts.flatMap(({orNew, ...fact}) => {
     if (!fact.id && !fact.orderId) {
       const named = stored
         .filter(one => one.site === fact.site && (!fact.side || one.side === fact.side))
@@ -1011,7 +1011,9 @@ export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
           return fact.title && sameTitle(one.title, fact.title) && -86_400_000 < before && before < 60 * 86_400_000;
         });
 
-      return order ? [{...fact, id: idOf(order, fact.site)}] : [];
+      if (order) return [{...fact, id: idOf(order, fact.site)}];
+
+      return orNew && undefined !== fact.price ? [{...fact, id: orNew, createdAt: fact.timeline?.[0]?.at}] : [];
     }
     const key = `${fact.site}:${fact.id}`;
     if (!fact.id || kept.has(key)) return [fact];

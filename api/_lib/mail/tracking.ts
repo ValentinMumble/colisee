@@ -329,12 +329,15 @@ const readLeboncoin = (mail: Mail, url: URL): Fact[] => {
   const ad = linksOf(mail)
     .map(link => link.match(/^https:\/\/www\.leboncoin\.fr\/[a-z_]+\/(\d+)\.htm/)?.[1])
     .find(Boolean);
+  // A sale your buyer received names its price: it stands for the sale when Colisée never read it on Leboncoin.
+  const price = 'sale' === step.side ? linesOf(mail).find(line => /^\d[\d\s.,]*\s*€$/.test(line)) : undefined;
 
   return [
     {
       site: 'leboncoin',
       side: step.side,
       ...(ad ? {itemId: ad} : {}),
+      ...(price ? {...moneyOf(price, 'EUR'), orNew: `mail-${url.pathname.slice(1)}`} : {}),
       title,
       stage: step.stage,
       ...('purchase' === step.side ? trackingOf(mail) : {}),

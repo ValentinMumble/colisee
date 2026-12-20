@@ -230,6 +230,11 @@ export type Fact = Partial<Omit<Order, 'key' | 'site' | 'timeline'>> & {
    * them is read, and never replaces their name.
    */
   untitled?: string;
+  /**
+   * A mail's own id for its order, used only when it ties to none Colisée keeps (a Leboncoin sale older than what the
+   * site still shows): the mail then stands for the order.
+   */
+  orNew?: string;
   /** Leboncoin: a conversation, which is no order but ties to one by its ad and the other person (no `id`). */
   conversation?: Conversation;
 };

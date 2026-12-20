@@ -2,6 +2,8 @@
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
 import {isKept, isNotice, readMailDriver, readMailPickup, readMailToSend} from '../_lib/mail.js';
+import type {Order} from '../_lib/orders.js';
+import {tieFacts} from '../_lib/store.js';
 import {readMailOf, readMailPage} from './mails.js';
 
 describe('Shopify', () => {
@@ -208,6 +210,28 @@ describe('Tracking mails', () => {
       stage: 'delivered',
       timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Delivered'}],
     });
+  });
+
+  it('read the price your buyer paid, so the mail stands for a sale Colisée never read on Leboncoin', () => {
+    const html = '<p>Votre colis a bien été reçu !</p><p>40 €</p><p>Brass bell</p>';
+    const facts = readMailOf('no.reply@leboncoin.fr', {
+      subject: "Votre colis pour l'article Brass bell vendu sur leboncoin a bien été reçu",
+      html,
+    });
+
+    expect(facts).toMatchObject([{side: 'sale', title: 'Brass bell', price: 4000, orNew: 'mail-1000000000000000001'}]);
+    expect(tieFacts(facts, [])).toMatchObject([
+      {id: 'mail-1000000000000000001', price: 4000, createdAt: '2026-03-02T09:00:00.000Z'},
+    ]);
+    expect(tieFacts(facts, [])[0]).not.toHaveProperty('orNew');
+    const stored = {
+      key: 'leboncoin:900',
+      site: 'leboncoin',
+      side: 'sale',
+      title: 'Brass bell',
+      createdAt: '2026-02-20',
+    };
+    expect(tieFacts(facts, [stored as Order])).toMatchObject([{id: '900'}]);
   });
 
   it('read the mail that the seller sent your Leboncoin order, with its parcel number', () => {
