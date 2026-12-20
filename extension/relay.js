@@ -85,6 +85,7 @@
   /** A Track page is read once nothing more was copied for this long, or given up on after a while (nothing to copy). */
   const TRACK_QUIET_MS = 8000;
   const TRACK_GIVE_UP_MS = 45000;
+  const IS_OPENED_TRIES = 10;
   let copiedAt = 0;
 
   /**
@@ -93,13 +94,18 @@
    */
   const endTrackPage = async () => {
     const start = Date.now();
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    if (!connected()) return;
-    try {
-      if (!(await chrome.runtime.sendMessage({type: 'is-opened'}))?.opened) return;
-    } catch {
-      return;
+    // Asked again for a while: a page that redirects first (Vinted Go) can ask before background.js noted its tab.
+    let opened = false;
+    for (let attempt = 0; attempt < IS_OPENED_TRIES && !opened; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      if (!connected()) return;
+      try {
+        opened = true === (await chrome.runtime.sendMessage({type: 'is-opened'}))?.opened;
+      } catch {
+        return;
+      }
     }
+    if (!opened) return;
     closes = true;
     keepIfUsed();
     const timer = setInterval(() => {

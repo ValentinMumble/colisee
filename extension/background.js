@@ -511,11 +511,25 @@ const forgetOpenedTab = async site => {
 
 const closeOpenedTab = async site => {
   const key = openedKey(site);
-  const {[key]: opened} = await chrome.storage.session.get(key);
+  const {[key]: opened, [TRACK_URL]: url} = await chrome.storage.session.get([key, TRACK_URL]);
   if (undefined === opened) return;
   await forgetOpenedTab(site);
   await chrome.tabs.remove(opened).catch(() => {});
-  if (TRACK === site) await openNextTrackPage();
+  if (TRACK === site) {
+    await closeByAddress(url);
+    await openNextTrackPage();
+  }
+};
+
+/**
+ * Closes a Track page by its address, when its tab got another id (Safari, after a redirect): a tab behind yours whose
+ * address starts with the one opened. One you look at stays.
+ */
+const closeByAddress = async url => {
+  if (!url) return;
+  const tabs = await chrome.tabs.query({active: false}).catch(() => []);
+  const strays = tabs.filter(tab => tab.url?.startsWith(url.split('#')[0]) && undefined !== tab.id);
+  if (strays.length) await chrome.tabs.remove(strays.map(tab => tab.id)).catch(() => {});
 };
 
 /** The site a tab was opened to read, if it was one of those. */
@@ -556,6 +570,8 @@ const openReadTab = async site => {
 const TRACK_EVERY = 175 * 60 * 1000;
 /** The ones still to open this time, in this browser's session. */
 const TRACK_QUEUE = 'track-pages';
+/** The address of the Track page open now: Safari can give its tab another id when the page redirects (Vinted Go). */
+const TRACK_URL = 'track-page-url';
 
 /** A page of a carrier, or of an Amazon parcel: nothing else is opened, whatever Colisée answers. */
 const isTrackPage = url => {
@@ -583,7 +599,7 @@ const openNextTrackPage = async () => {
   await chrome.storage.session.set({[TRACK_QUEUE]: left});
   try {
     const tab = await chrome.tabs.create({url: next, active: false});
-    await chrome.storage.session.set({[openedKey(TRACK)]: tab.id});
+    await chrome.storage.session.set({[openedKey(TRACK)]: tab.id, [TRACK_URL]: next});
     await chrome.alarms.create(closeAlarm(TRACK), {delayInMinutes: 2});
   } catch (error) {
     // No browser window open: the next alarm asks again.
