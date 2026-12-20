@@ -20,7 +20,7 @@
 #   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
 #                            Amazon's, Fnac's and the shops': those of a parcel on its way or delivered, once used
-#   mail-watch.py --reminders   the Mac: makes the reminders the Pi left, and nothing else
+#   mail-watch.py --reminders   the Mac: makes the reminders the Pi left and copies the Pi's sent.json, nothing else
 #
 # A mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the last day),
 # as does one that something sold ("Send <item>" for Vinted's, "Confirm <item>" for Leboncoin's, the last day), and then
@@ -30,6 +30,10 @@
 # the ring to Usage's listener on the Mac), which makes it at once, or when it wakes.
 #
 #   mail-watch.py --dev      to npm run dev (http://127.0.0.1:5195) rather than colisee.vumble.dev
+#
+# When the Pi is down, `mail-watch.py --trash` on the Mac (alias colisee-mails-mac in papyrus) does the Pi's whole
+# check. It starts from the Pi's sent.json, copied over SSH each time the Mac makes its reminders (once an hour at least),
+# so it sends only the mails the Pi had not; the Pi, back, sends those again (harmless: a mail's facts only fill in).
 #
 # Python 3.7 or later, standard library only (the Pi runs Volumio's Debian).
 import argparse
@@ -85,6 +89,8 @@ CAME = os.path.join(HOME, 'came')
 CAME_LASTS = 10 * 60
 # Left on the Mac by Usage's listener when it starts the job (rung by the Pi, or "run now" on Usage).
 ASKED = os.path.join(HOME, 'asked')
+# On the Mac, the copy of the Pi's sent.json, taken while the Pi answers, for a check when it does not.
+PI_SENT = os.path.join(HOME, 'sent-pi.json')
 # The Pi's doorbell, where the watcher rings the Mac once it left reminders for it.
 DOORBELL = 'http://127.0.0.1:8092/usage/reminders'
 BATCH = 20
@@ -261,6 +267,20 @@ def note_checked():
         pass
     if os.path.exists(CAME):
         os.remove(CAME)
+
+
+def copy_pi_sent():
+    """On the Mac: copies the Pi's sent.json over SSH (host volumio), when the Pi answers. Says whether it did."""
+    os.makedirs(HOME, exist_ok=True)
+    copied = subprocess.run(
+        ['scp', '-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', 'volumio:colisee-mail/sent.json', PI_SENT + '.new'],
+        capture_output=True,
+        text=True,
+    )
+    if copied.returncode:
+        return False
+    os.replace(PI_SENT + '.new', PI_SENT)
+    return True
 
 
 def has_come():
@@ -588,6 +608,7 @@ def main():
     target = DEV if options.dev else LIVE
     auth = {} if options.dev else owner_header()
     if options.reminders:
+        copy_pi_sent()
         make_left(target, auth)
         if os.path.exists(ASKED):
             os.remove(ASKED)
@@ -606,6 +627,16 @@ def main():
     if os.path.exists(state):
         with open(state) as file:
             sent = json.load(file)
+    # The Mac checks in the Pi's place: what the Pi sent is sent, so it starts from the Pi's list.
+    if MAC and not options.dev:
+        fresh = copy_pi_sent()
+        if os.path.exists(PI_SENT):
+            with open(PI_SENT) as file:
+                sent = {**json.load(file), **sent}
+            taken = time.strftime('%d %b %H:%M', time.localtime(os.path.getmtime(PI_SENT)))
+            say("Starting from the Pi's list of mails sent (%s)" % ('just copied' if fresh else 'copied ' + taken))
+        else:
+            say("No copy of the Pi's list of mails sent: the mails this Mac has not sent itself are sent again")
 
     address, secret = credentials()
     socket.setdefaulttimeout(PATIENCE)

@@ -85,7 +85,7 @@ it), then goes, and so does the mail of a sale: "Send <item>" for Vinted's, "Con
 the last day for it. Leboncoin's mail with the drop-off QR code makes "Send <item>" with a link to the code (a picture Leboncoin serves), Pickup's barcode is linked the same way, and Colissimo's code for the driver makes "Code for the Colissimo driver: <code>" due on the delivery day; then they go too. Vinted's shipping label mail puts its parcel number and last day on the sale, then goes (the PDF is in Vinted's app too).
 The Pi leaves each reminder with Colisée (Redis `colisee:reminders`), trashes the mail and rings the Mac through Usage's
 doorbell; the Mac makes it at once, or when it wakes (`GET /api/capture?open=reminders`). Amazon's, Fnac's and the shops' mails of a parcel sent or delivered go too, not their order mails. `npm run schedule` sets
-up the Mac's part (`--reminders`: when the Pi rings, each time the Mac comes online, and once an hour), which only makes those reminders. The code to collect a parcel also
+up the Mac's part (`--reminders`: when the Pi rings, each time the Mac comes online, and once an hour), which only makes those reminders and copies the Pi's list of mails sent. When the Pi is down, `scripts/mail-watch.py --trash` on the Mac does its whole check, starting from that list. The code to collect a parcel also
 shows on its order ("Code", tap to copy) while it waits at the pick-up point. `--again` sends them all again after a reader
 change. On the Mac, `--dev` sends them to `npm run dev`, which keeps each one in `captures/mail/` to write readers from;
 `npx vite-node scripts/read-mails.ts [text] [--missed]` shows what the readers make of them without saving anything.
