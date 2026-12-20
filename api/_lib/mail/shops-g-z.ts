@@ -359,6 +359,96 @@ const gmail = (mail: Mail): Fact[] => {
   );
 };
 
+/**
+ * LDLC: its order mail ("Votre commande sur LDLC.com") lists each item under the "Tarif" header, its options after it,
+ * then the total; its "Notification d'expedition" names the parcel and its carrier. Its invoices name the order only.
+ */
+const ldlc = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const number = lines.join('\n').match(/commande\s+([0-9]{6,}[A-Z]?)\b/)?.[1];
+  if (!number) return [];
+  const about = {domain: 'ldlc.com', number, shop: 'LDLC'};
+  const parcel = lines.join(' ').match(/le colis\s+(\d{6,})\s+par\s+(.+?)\s*,/i);
+  if (parcel) return [shopOrder(mail, {...about, stage: 'shipped', trackingNumber: parcel[1], carrier: parcel[2]})];
+  const start = lines.findIndex(line => /^tarif$/i.test(line));
+  const name = start < 0 ? undefined : lines[start + 1];
+
+  return sure(
+    shopOrder(mail, {...about, stage: 'paid', ...named(name ? [name] : []), ...money(valueAfter(lines, /^total$/i))}),
+  );
+};
+
+/** Massdrop (now Drop): its "drop complete" mail is the receipt, "1 ×" then the item, then its total in dollars. */
+const massdrop = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const number = `${mail.subject}\n${lines.join('\n')}`.match(/\b(MD-\d+-\d+)\b/)?.[1];
+  const count = lines.findIndex(line => /^\d+\s*×$/.test(line));
+  if (!number || count < 0) return [];
+
+  return sure(
+    shopOrder(mail, {
+      domain: 'massdrop.com',
+      number,
+      shop: 'Massdrop',
+      stage: 'paid',
+      ...named([lines[count + 1]]),
+      ...moneyOf(valueAfter(lines, /^total$/i), 'USD'),
+    }),
+  );
+};
+
+/** Pixmania: its order mail ("Prise en compte de votre commande N° …") lists the items under "Total par produit". */
+const pixmania = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const number = `${mail.subject}\n${lines.join('\n')}`.match(/commande\s*(?:n°|:)?\s*:?\s*([A-Z]{3}\d{6,})/i)?.[1];
+  const start = lines.findIndex(line => /^total par produit$/i.test(line));
+  if (!number || start < 0) return [];
+  const items: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^(taxe|total|frais)/i.test(line)) break;
+    if (!/€/.test(line) && !/^\d+$/.test(line)) items.push(titleCase(line));
+  }
+
+  return sure(
+    shopOrder(mail, {
+      domain: 'pixmania.com',
+      number,
+      shop: 'Pixmania',
+      stage: 'paid',
+      ...named(items),
+      ...money(valueAfter(lines, /^total ttc$/i)),
+    }),
+  );
+};
+
+/**
+ * Son-Vidéo.com: its order mails ("Votre commande …") list each item as "1 x <name> : <price>" (on one line until 2016,
+ * then over several), then "Montant total". Its sent mails and invoices name no order number, or no price.
+ */
+const sonVideo = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const number = `${mail.subject}\n${lines.join('\n')}`.match(
+    /(?:n[o°]\s*de\s*commande\s*:|commande)\s*(\d{6,})/i,
+  )?.[1];
+  if (!number || !/commande/i.test(mail.subject) || /facture/i.test(mail.subject)) return [];
+  const basket = lines.join(' ').match(/contenu du panier\s*:(.*?)montant/i)?.[1] ?? '';
+  const items = [...basket.matchAll(/\d+\s*x\s+(.+?)\s*:\s*([\d\s.,]+\s*€)/g)].map(item => ({
+    name: item[1].trim(),
+    price: money(item[2]).price,
+  }));
+
+  return sure(
+    shopOrder(mail, {
+      domain: 'son-video.com',
+      number,
+      shop: 'Son-Vidéo.com',
+      stage: 'paid',
+      ...named(items),
+      ...money(lines.join(' ').match(/montant total\s*:\s*([\d\s.,]+\s*€)/i)?.[1]),
+    }),
+  );
+};
+
 /** Shops whose kept mails name no item with its price: left alone, so no other reader makes up an order from them. */
 const leftAlone = (): Fact[] => [];
 
@@ -366,8 +456,10 @@ export const SHOPS_G_Z: MailReader[] = [
   {name: 'Gmail senders', from: /(^|\.)gmail\.com$/, test: mail => !LAYOUT.test(mail.html ?? ''), read: gmail},
   {name: 'Google', from: /(^|\.)google\.com$/, test: mail => /receipt|re[çc]u/i.test(mail.subject), read: google},
   {name: 'La Bécanerie', from: /(^|\.)la-becanerie\.com$/, test: notShopify, read: becanerie},
-  // LDLC: only its invoices are kept, with the order number alone.
-  {name: 'LDLC', from: /(^|\.)ldlc\.com$/, test: notShopify, read: leftAlone},
+  {name: 'LDLC', from: /(^|\.)ldlc\.com$/, test: notShopify, read: ldlc},
+  {name: 'Massdrop', from: /(^|\.)massdrop\.com$/, read: massdrop},
+  {name: 'Son-Vidéo.com', from: /(^|\.)son-video\.com$/, test: notShopify, read: sonVideo},
+  {name: 'Pixmania', from: /(^|\.)pixmania\.com$/, test: notShopify, read: pixmania},
   {name: 'momox', from: /(^|\.)(momox-shop\.fr|momox\.de|medimops\.de)$/, test: notShopify, read: momox},
   {name: 'Probikeshop', from: /(^|\.)probikeshop\.fr$/, test: notShopify, read: probikeshop},
   {name: 'Rue du Commerce', from: /(^|\.)rueducommerce\.(com|fr)$/, test: notShopify, read: rueDuCommerce},

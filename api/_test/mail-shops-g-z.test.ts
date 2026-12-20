@@ -298,3 +298,131 @@ describe('LDLC and Zoomalia', () => {
     ).toEqual([]);
   });
 });
+
+describe('LDLC', () => {
+  it('reads its order mail: the item under "Tarif", its options left out, and the total', () => {
+    const html = paragraphs(
+      "Nous avons le plaisir de vous confirmer l'enregistrement de votre commande",
+      '10203040506A',
+      'Article',
+      'Quantité',
+      'Tarif',
+      'Example Amplifier X1',
+      'avec Pack classique',
+      '1',
+      '199,95 €',
+      'TOTAL',
+      '199,95 €',
+    );
+    const [fact] = readMailOf('nepasrepondre@ldlc.com', {subject: 'Votre commande sur LDLC.com', html});
+
+    expect(fact).toMatchObject({
+      id: 'ldlc.com/10203040506A',
+      shop: 'LDLC',
+      title: 'Example Amplifier X1',
+      price: 19995,
+    });
+  });
+
+  it('reads its sent mail: the parcel and its carrier on the same order', () => {
+    const html = paragraphs(
+      'Votre commande 10203040506A du 2 mars 2026',
+      'Nous expédions ce jour le colis 0100200300 par Relais Colis , correspondant à votre commande 10203040506A .',
+    );
+    const [fact] = readMailOf('noreply@ldlc.com', {subject: "LDLC.com - Notification d'expedition", html});
+
+    expect(fact).toMatchObject({
+      id: 'ldlc.com/10203040506A',
+      trackingNumber: '0100200300',
+      carrier: 'Relais Colis',
+    });
+  });
+});
+
+describe('Massdrop', () => {
+  it('reads its receipt in dollars', () => {
+    const html = paragraphs(
+      "Here's your receipt:",
+      '1 ×',
+      'Example Headphones',
+      'Subtotal',
+      '$99.99',
+      'Total',
+      '$109.99',
+    );
+    const [fact] = readMailOf('notifications@n.massdrop.com', {
+      subject: 'Example Headphones drop complete! (MD-100-200)',
+      html,
+    });
+
+    expect(fact).toMatchObject({
+      id: 'massdrop.com/MD-100-200',
+      title: 'Example Headphones',
+      price: 10999,
+      currency: 'USD',
+    });
+  });
+});
+
+describe('Pixmania', () => {
+  it('reads each item under "Total par produit", its capitals eased, and the total', () => {
+    const html = paragraphs(
+      'N° de Commande : ABC1234567',
+      'Produits',
+      'Total par produit',
+      'EXAMPLE - Casque Studio',
+      '80,00 €',
+      '1',
+      '96,00 € TTC',
+      'Taxe DEEE',
+      'Total TTC',
+      '96,04 € TTC',
+    );
+    const [fact] = readMailOf('no_reply@pixmania.com', {
+      subject: 'Prise en compte de votre commande N° ABC1234567',
+      html,
+    });
+
+    expect(fact).toMatchObject({id: 'pixmania.com/ABC1234567', title: 'Example - Casque Studio', price: 9604});
+  });
+});
+
+describe('Son-Vidéo.com', () => {
+  it('reads its 2016 order mail, items on one line each', () => {
+    const html = paragraphs(
+      'No de commande : 1000001 (à rappeler dans toute correspondance)',
+      'Contenu du panier :',
+      'EXREF1 -> 1',
+      'x Example Turntable Black : 300,00 €',
+      'EXREF2 -> 1',
+      'x Example Record - 1 LP : 0,00 €',
+      'Montant (hors frais de port) : 300,00 €',
+      'Montant total : 310,00 €',
+    );
+    const [fact] = readMailOf('commandes@son-video.com', {subject: 'Votre commande chez son-video.com', html});
+
+    expect(fact).toMatchObject({
+      id: 'son-video.com/1000001',
+      title: 'Example Turntable Black + 1 more',
+      price: 31000,
+    });
+  });
+
+  it('reads its later order mail, an item over several lines, and leaves its invoices alone', () => {
+    const html = paragraphs(
+      'N° de commande : 1000002 (à rappeler dans toute correspondance)',
+      'Contenu du panier :',
+      'EXREF3 :',
+      '1 x',
+      'Example Speaker Stands :',
+      '99,00 €',
+      'Montant total : 108,90 €',
+    );
+    const [fact] = readMailOf('commandes@son-video.com', {subject: 'Votre commande Son-Vidéo.com', html});
+
+    expect(fact).toMatchObject({id: 'son-video.com/1000002', title: 'Example Speaker Stands', price: 10890});
+    expect(
+      readMailOf('commandes@son-video.com', {subject: 'Facture de votre commande 1000003', html: paragraphs('-')}),
+    ).toEqual([]);
+  });
+});
