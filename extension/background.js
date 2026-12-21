@@ -493,9 +493,10 @@ const readInBackground = async site => {
  * closes when that is done, or after 3 minutes at most. Vinted refuses calls that do not come from its own pages, so
  * it is always read that way; Leboncoin only when it refused the background read (its kept sign-in expired).
  */
+const READ_MARK = '#colisee-read';
 const READ_PAGES = {
-  vinted: 'https://www.vinted.fr/inbox#colisee-read',
-  leboncoin: 'https://www.leboncoin.fr/compte/part/mes-transactions#colisee-read',
+  vinted: `https://www.vinted.fr/inbox${READ_MARK}`,
+  leboncoin: `https://www.leboncoin.fr/compte/part/mes-transactions${READ_MARK}`,
 };
 /** The carriers' Track pages are opened the same way, one after the other (openTrackPages). */
 const TRACK = 'carrier';
@@ -532,13 +533,20 @@ const closeByAddress = async url => {
   if (strays.length) await chrome.tabs.remove(strays.map(tab => tab.id)).catch(() => {});
 };
 
-/** The site a tab was opened to read, if it was one of those. */
-const openedFor = async tabId => {
+/**
+ * The site a tab was opened to read, if it was one of those: by its id, or for a Track page by its address too, as
+ * Safari can give the tab another id when the page redirects (Vinted Go).
+ */
+const openedFor = async (tabId, tabUrl) => {
   if (undefined === tabId) return undefined;
   const sites = [...Object.keys(READ_PAGES), TRACK];
-  const opened = await chrome.storage.session.get(sites.map(openedKey));
+  const opened = await chrome.storage.session.get([...sites.map(openedKey), TRACK_URL]);
+  const byId = sites.find(site => opened[openedKey(site)] === tabId);
+  if (byId) return byId;
+  const url = opened[TRACK_URL];
+  const isTrackTab = undefined !== opened[openedKey(TRACK)] && url && tabUrl?.startsWith(url.split('#')[0]);
 
-  return sites.find(site => opened[openedKey(site)] === tabId);
+  return isTrackTab ? TRACK : undefined;
 };
 
 /**
@@ -598,7 +606,8 @@ const openNextTrackPage = async () => {
   if (undefined === next) return;
   await chrome.storage.session.set({[TRACK_QUEUE]: left});
   try {
-    const tab = await chrome.tabs.create({url: next, active: false});
+    // Marked like the read pages, so the page knows it was opened to be read even when this forgot its tab (relay.js).
+    const tab = await chrome.tabs.create({url: next.split('#')[0] + READ_MARK, active: false});
     await chrome.storage.session.set({[openedKey(TRACK)]: tab.id, [TRACK_URL]: next});
     await chrome.alarms.create(closeAlarm(TRACK), {delayInMinutes: 2});
   } catch (error) {
@@ -624,7 +633,7 @@ const openTrackPages = async () => {
 /** A Track page asks whether it was opened to be read: it then says when it is (relay.js). */
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if ('is-opened' !== message?.type) return false;
-  void (async () => reply({opened: TRACK === (await openedFor(sender.tab?.id))}))();
+  void (async () => reply({opened: TRACK === (await openedFor(sender.tab?.id, sender.tab?.url))}))();
 
   return true;
 });
@@ -693,9 +702,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 chrome.runtime.onMessage.addListener((message, sender) => {
   if ('sweep-done' !== message?.type || undefined === sender.tab?.id) return false;
   void (async () => {
-    const opened = await openedFor(sender.tab.id);
+    const opened = await openedFor(sender.tab.id, sender.tab.url);
     if (opened) await closeOpenedTab(opened);
-    else if (true === message.close) await chrome.tabs.remove(sender.tab.id).catch(() => {});
+    // A Track tab under another id than the one noted closes too (after, so its going opens no second page).
+    if (TRACK === opened) await chrome.tabs.remove(sender.tab.id).catch(() => {});
+    else if (!opened && true === message.close) await chrome.tabs.remove(sender.tab.id).catch(() => {});
   })();
 
   return false;
@@ -705,7 +716,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 chrome.runtime.onMessage.addListener((message, sender) => {
   if ('keep-tab' !== message?.type) return false;
   void (async () => {
-    const opened = await openedFor(sender.tab?.id);
+    const opened = await openedFor(sender.tab?.id, sender.tab?.url);
     if (opened) await forgetOpenedTab(opened);
     if (TRACK === opened) await openNextTrackPage();
   })();

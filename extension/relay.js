@@ -95,7 +95,8 @@
   const endTrackPage = async () => {
     const start = Date.now();
     // Asked again for a while: a page that redirects first (Vinted Go) can ask before background.js noted its tab.
-    let opened = false;
+    // Marked (background.js opens Track pages with READ_MARK): opened to be read, whatever background.js remembers.
+    let opened = closes;
     for (let attempt = 0; attempt < IS_OPENED_TRIES && !opened; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1500));
       if (!connected()) return;
@@ -106,13 +107,15 @@
       }
     }
     if (!opened) return;
-    closes = true;
-    keepIfUsed();
+    if (!closes) {
+      closes = true;
+      keepIfUsed();
+    }
     const timer = setInterval(() => {
       const isRead = 0 < copiedAt && TRACK_QUIET_MS < Date.now() - copiedAt;
       if (!isRead && Date.now() - start < TRACK_GIVE_UP_MS) return;
       clearInterval(timer);
-      if (closes) void tell({type: 'sweep-done', close: false});
+      if (closes) void tell({type: 'sweep-done', close: document.hidden});
     }, 1000);
   };
   if (TOP && !/(^|\.)(vinted|leboncoin)\.fr$/.test(location.hostname)) void endTrackPage();
