@@ -1,6 +1,6 @@
 import {Fragment, useCallback, useEffect, useRef, useState, type MouseEvent} from 'react';
 import type {Order, Stage} from '../api/_lib/orders.ts';
-import {noteOf, type Filter} from './order.ts';
+import {noteOf, shownStage, type Filter} from './order.ts';
 import type {Flip} from './items.ts';
 import {Details, Row, type Actions} from './Row.tsx';
 
@@ -42,9 +42,15 @@ const COLUMNS: Column[] = [
 
 /**
  * The column an order goes in: its stage, or "not opened yet" with none. An order only known as under way (Leboncoin's
- * list says no more) goes with those not sent yet, where most of them are.
+ * list says no more) goes with those not sent yet, where most of them are. One you sent back that waits for the seller
+ * at a pick-up point is not yours to collect: it stays with those on their way.
  */
-const columnOf = (order: Order): Column['stage'] => ('ongoing' === order.stage ? 'paid' : (order.stage ?? 'none'));
+const columnOf = (order: Order): Column['stage'] => {
+  const stage = shownStage(order);
+  if ('pickup' === stage && 'pickup' !== order.stage) return 'shipped';
+
+  return 'ongoing' === stage ? 'paid' : (stage ?? 'none');
+};
 
 /** How many of a parcel's latest steps a closed card shows, where its tracking is what you watch. */
 const PEEK: Partial<Record<Column['stage'], number>> = {shipped: 3, pickup: 2};
@@ -111,7 +117,7 @@ const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
         {open && index === rowEnd && (
           <div
             className="order order-panel"
-            data-stage={open.stage ?? 'none'}
+            data-stage={shownStage(open) ?? 'none'}
             style={{['--at' as string]: at % perRow}}
             onClick={event => {
               if (onPanel(event)) actions.onSelect(null);

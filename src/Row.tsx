@@ -14,6 +14,7 @@ import {
   labelOf,
   noteOf,
   rowId,
+  shownStage,
   signOf,
   sourceOf,
   stageLabel,
@@ -52,9 +53,12 @@ const SOURCE_NAMES: Record<ScanSource, string> = {
  * Track page, 17TRACK, a carrier's mail or text) with when it was last read.
  */
 const Sources = ({order}: {order: Order}) => {
-  const sources = [...new Set((order.scans ?? []).map(step => sourceOf(order, step)))];
+  const scans = [...(order.scans ?? []), ...(order.returned?.scans ?? [])];
+  const sources = [...new Set(scans.map(step => sourceOf(order, step)))];
   const readAt = (from: ScanSource) =>
-    order.scansRead?.[from] ?? (from === order.scansFrom ? order.scansReadAt : undefined);
+    order.returned?.scansRead?.[from] ??
+    order.scansRead?.[from] ??
+    (from === order.scansFrom ? order.scansReadAt : undefined);
 
   return (
     <p className="sources">
@@ -267,7 +271,7 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
   const [sendingBack, setSendingBack] = useState(false);
   const refunded = refundedOf(order);
   const label = labelOf(order);
-  const scanned = 0 < (order.scans?.length ?? 0);
+  const scanned = 0 < (order.scans?.length ?? 0) + (order.returned?.scans?.length ?? 0);
   const steps = shownSteps(order, note);
   const point = waitsAt(order);
   const {carrier, trackingNumber, trackingUrl, lastMile} = order;
@@ -392,6 +396,9 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
 export const Row = memo(function Row({order, open, flip, actions, peek, apart}: RowProps) {
   const note = noteOf(order);
   const refunded = refundedOf(order);
+  const stage = shownStage(order);
+  // The parcel the status is about: the one going back once it has a number.
+  const carrier = order.returned?.trackingNumber ? order.returned.carrier : order.carrier;
   const peeked = peek && (!open || apart) ? shownSteps(order, note).slice(0, peek) : [];
   // Its pick-up point on the closed row too; open, its details say it, with the hours and a map.
   const point = !open || apart ? waitsAt(order) : undefined;
@@ -412,7 +419,7 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
     <details
       id={rowId(order.key)}
       className={`order ${order.side ?? 'unknown'}`}
-      data-stage={order.stage ?? 'none'}
+      data-stage={stage ?? 'none'}
       data-ignored={order.ignored || undefined}
       // One row open at a time, closed by the browser itself the moment another opens; the one it closes then leaves
       // the choice to the one that opened.
@@ -489,10 +496,10 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
           </span>
           {pointLine}
           {/* The carrier's disc once there is one, then the four dashes. */}
-          {order.stage && STEPS.includes(order.stage) && (
+          {stage && STEPS.includes(stage) && (
             <span className="progress-line">
-              {order.carrier && <CarrierBadge carrier={order.carrier} alone />}
-              <Progress stage={order.stage} />
+              {carrier && <CarrierBadge carrier={carrier} alone />}
+              <Progress stage={stage} />
             </span>
           )}
         </span>

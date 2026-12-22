@@ -14,6 +14,7 @@ import {
   type Fact,
   type Order,
   type ReadStatus,
+  type Returned,
   type ScanSource,
   type Site,
   type Step,
@@ -564,15 +565,18 @@ export function setNumber(key: string, given: ReturnType<typeof trackingOf> | nu
 
 /**
  * Marks a purchase sent back, with the return parcel's number and Track link if you gave one, or takes the mark away
- * (null). Says whether the order is there.
+ * (null). What was read of the return parcel stays while its number does. Says whether the order is there.
  */
 export function setReturned(key: string, given: ReturnType<typeof trackingOf> | undefined | null): Promise<boolean> {
   return alone(async () => {
     const [order] = await ordersAt([key]);
     if (!order) return false;
     const {returned, ...rest} = order;
+    const {stage, scans, scansRead} =
+      given && returned && sameNumber(returned.trackingNumber, given.trackingNumber) ? returned : ({} as Returned);
+    const read = {...(stage ? {stage} : {}), ...(scans ? {scans, scansRead} : {})};
     await writeOrders([
-      null === given ? rest : {...rest, returned: {at: returned?.at ?? new Date().toISOString(), ...given}},
+      null === given ? rest : {...rest, returned: {at: returned?.at ?? new Date().toISOString(), ...given, ...read}},
     ]);
 
     return true;
@@ -610,20 +614,29 @@ const TRACK_PAGE_EARLY = 30 * 60_000;
 /**
  * The carriers' Track pages of the parcels on their way, for the extension to open in the background and read: those
  * Colisée has a reader for and that were not read lately (by any browser, or opened by you; how often is chosen on
- * Usage), the longest unread first.
+ * Usage), the longest unread first. A purchase you sent back has its return parcel's page read instead, until the
+ * seller has it or you are refunded.
  */
 export async function trackPagesToRead(limit = 15): Promise<string[]> {
   const {pages: minutes} = await readWatchEvery();
   if (0 === minutes) return [];
   const fresh = minutes * 60_000 - TRACK_PAGE_EARLY;
-  const readAt = (order: Order) => Date.parse(order.scansRead?.extension ?? '') || 0;
+  const readAt = (parcel: Order | Returned) => Date.parse(parcel.scansRead?.extension ?? '') || 0;
   const pages = (await readOrders())
-    .filter(order => ('shipped' === order.stage || 'pickup' === order.stage) && !order.ignored)
-    .filter(order => fresh < Date.now() - readAt(order))
+    .filter(order => !order.ignored)
+    .flatMap((order): (Order | Returned)[] => {
+      const {returned, stage, markedDone} = order;
+      if (returned?.trackingNumber) {
+        return 'cancelled' === stage || markedDone || 'delivered' === returned.stage ? [] : [returned];
+      }
+
+      return 'shipped' === stage || 'pickup' === stage ? [order] : [];
+    })
+    .filter(parcel => fresh < Date.now() - readAt(parcel))
     .sort((one, other) => readAt(one) - readAt(other))
-    .flatMap(order => [
-      readablePage(order.trackingUrl, order.trackingNumber),
-      readablePage(order.lastMile?.url, order.lastMile?.number),
+    .flatMap(parcel => [
+      readablePage(parcel.trackingUrl, parcel.trackingNumber),
+      ...('lastMile' in parcel ? [readablePage(parcel.lastMile?.url, parcel.lastMile?.number)] : []),
     ])
     .filter(page => undefined !== page);
 
@@ -924,11 +937,37 @@ const isSameAsBefore = (before: Order, after: Order, from: ScanSource): boolean 
   return Date.now() - last < READ_AGAIN_AFTER && storedSame(before, {...after, scansReadAt, scansRead});
 };
 
+/** A return after a read of its parcel: its scans, and how far it is. Nothing when a mail tells what is known already. */
+const withReturnScans = (returned: Returned, scan: Scans, from: ScanSource): Returned | undefined => {
+  const kept = returned.scans ?? [];
+  const told = (step: Step) => kept.some(old => from === old.from && old.at === step.at && old.label === step.label);
+  if (tellsOneStep(from) && scan.steps.every(told)) return undefined;
+  const isFurther =
+    scan.stage && (!returned.stage || STAGES.indexOf(returned.stage) < STAGES.indexOf(scan.stage))
+      ? {stage: scan.stage}
+      : {};
+
+  return {
+    ...returned,
+    ...isFurther,
+    scans: mergeScans(kept, scan.steps, from, from),
+    scansRead: {...returned.scansRead, [from]: new Date().toISOString()},
+  };
+};
+
 async function mergeScansIntoOrders(read: Scans[], from: ScanSource, keys?: string[]): Promise<SavedScans> {
   const stored = keys ? await ordersAt(keys) : Object.values(await allOrders());
   const changed: Order[] = [];
   let found = 0;
   for (const order of stored) {
+    // The parcel you sent back: it moves the return along, not the order, which came to you already.
+    const back = order.returned && read.find(one => sameNumber(order.returned?.trackingNumber, one.trackingNumber));
+    if (order.returned && back) {
+      found++;
+      const returned = withReturnScans(order.returned, back, from);
+      if (returned) changed.push({...order, returned});
+      continue;
+    }
     const scan = read.find(one => isOfParcel(order, one.trackingNumber));
     // News of a parcel before the one it waits for now (an order sent in parts): known, and past.
     if (!scan && read.some(one => order.earlierParcels?.some(number => sameNumber(number, one.trackingNumber))))

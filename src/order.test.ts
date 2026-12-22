@@ -1,6 +1,16 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
-import {expectedDayOf, expectedOf, labelOf, noteOf, ORDER_SORTS, sorted} from './order.ts';
+import {
+  expectedDayOf,
+  expectedOf,
+  labelOf,
+  noteOf,
+  ORDER_SORTS,
+  shownStage,
+  sorted,
+  stageLabel,
+  stepsOf,
+} from './order.ts';
 
 const sale = (labelUrl: string, stage: Order['stage'] = 'paid'): Order => ({
   key: 'vinted:900',
@@ -74,6 +84,43 @@ describe('noteOf', () => {
       expect(noteOf(parcel('shipped', plan))).toBe(plan);
       expect(noteOf(parcel('delivered', plan))).toBe('15 Dec');
     }
+  });
+});
+
+describe('a purchase sent back', () => {
+  const came: Order = {
+    key: 'leboncoin:1',
+    site: 'leboncoin',
+    side: 'purchase',
+    title: 'A brass bell',
+    stage: 'delivered',
+    timeline: [{at: '2026-03-03T10:00:00Z', label: 'Received'}],
+  };
+  const returned = {at: '2026-03-06T10:00:00Z', trackingNumber: '10203040'};
+
+  it('stands where the return parcel is, not where the first one ended', () => {
+    const sent: Order = {...came, returned};
+    expect([shownStage(sent), stageLabel(sent), noteOf(sent)]).toEqual(['shipped', 'On its way back', '6 Mar']);
+
+    const scans = [
+      {at: '2026-03-05T10:00:00Z', label: 'Dropped off by the sender'},
+      {at: '2026-03-08T10:00:00Z', label: 'Delivered'},
+    ];
+    const back: Order = {...came, returned: {...returned, stage: 'delivered', scans}};
+    expect([shownStage(back), stageLabel(back), noteOf(back)]).toEqual(['delivered', 'Back with the seller', '8 Mar']);
+    expect(stepsOf(back).map(step => step.label)).toEqual([
+      'Received',
+      'Sent back',
+      'Dropped off by the sender',
+      'Delivered',
+    ]);
+  });
+
+  it('keeps its own stage with no return number, and once refunded', () => {
+    const plain: Order = {...came, returned: {at: returned.at}};
+    expect([shownStage(plain), stageLabel(plain)]).toEqual(['delivered', 'Sent back']);
+    const refunded: Order = {...came, stage: 'cancelled', returned};
+    expect([shownStage(refunded), stageLabel(refunded)]).toEqual(['cancelled', 'Refunded']);
   });
 });
 

@@ -99,6 +99,7 @@ const {
   ORDERS,
   readAdList,
   readOrders,
+  trackPagesToRead,
   saveFacts,
   saveScans,
   VERSIONS,
@@ -828,5 +829,59 @@ describe('a tracking number you give', () => {
   it('refuses a text with no number, and an order it does not know', async () => {
     expect((await says({number: 'soon'})).status).toBe(422);
     expect((await says({key: 'shop:nowhere/1', number})).status).toBe(404);
+  });
+});
+
+describe('the parcel of a purchase you sent back', () => {
+  const key = 'leboncoin:77';
+  const number = '10203040';
+  const came: Order = {
+    key,
+    site: 'leboncoin',
+    side: 'purchase',
+    title: 'A brass bell',
+    stage: 'delivered',
+    trackingNumber: '50607080',
+    timeline: [],
+  };
+  const sendBack = (sentWith: string) =>
+    postOrders(
+      new Request('http://localhost/api/orders', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({key, returned: true, number: sentWith, carrier: 'Mondial Relay', postcode: '75001'}),
+      }),
+    );
+  const stored = () => hashes[ORDERS][key] as Order;
+  const isAsked = async () => (await trackPagesToRead()).some(page => page.includes(number));
+
+  it('has its page read and its scans kept on the return, until the seller has it', async () => {
+    await writeOrders([came]);
+    expect((await sendBack(number)).status).toBe(200);
+    expect(await isAsked()).toBe(true);
+
+    const left = {at: '2026-03-06T10:00:00.000Z', label: 'Left a depot'};
+    expect((await saveScans([{trackingNumber: number, stage: 'shipped', steps: [left]}], 'extension')).orders).toBe(1);
+    expect(stored()).toMatchObject({stage: 'delivered', returned: {stage: 'shipped', scans: [left]}});
+    expect(stored().scans).toBeUndefined();
+    // Just read: not asked again yet.
+    expect(await isAsked()).toBe(false);
+
+    // The same number again keeps its scans; another one starts afresh.
+    await sendBack(number);
+    expect(stored().returned).toMatchObject({stage: 'shipped', scans: [left]});
+    await sendBack('90807060');
+    expect(stored().returned?.stage).toBeUndefined();
+    expect(stored().returned?.scans).toBeUndefined();
+  });
+
+  it('is not read again once the seller has it', async () => {
+    const at = '2026-03-08T10:00:00.000Z';
+    await writeOrders([came]);
+    await sendBack(number);
+    await saveScans([{trackingNumber: number, stage: 'delivered', steps: [{at, label: 'Delivered'}]}], 'mail');
+    expect(stored().returned?.stage).toBe('delivered');
+    expect(stored().returned?.scansRead?.extension).toBeUndefined();
+    expect(await isAsked()).toBe(false);
   });
 });

@@ -23,11 +23,31 @@ const isSentBack = (order: Order) => Boolean(order.returned) && 'cancelled' !== 
 export const isUnderWay = (order: Order): boolean =>
   (undefined !== order.stage && OPEN.includes(order.stage)) || isSentBack(order);
 
+/**
+ * The stage an order shows: its own, or once you sent it back with a return number, where the return parcel is (on its
+ * way until its carrier says more).
+ */
+export const shownStage = (order: Order): Stage | undefined =>
+  order.returned?.trackingNumber && isSentBack(order) ? (order.returned.stage ?? 'shipped') : order.stage;
+
+/** Where the parcel you sent back is, for a return with a number. */
+const returnLabel = (order: Order): string => {
+  if (!order.returned?.trackingNumber) return 'Sent back';
+  switch (shownStage(order)) {
+    case 'pickup':
+      return 'Waiting for the seller';
+    case 'delivered':
+      return 'Back with the seller';
+    default:
+      return 'On its way back';
+  }
+};
+
 /** The steps the status bar shows. An order only known as "ongoing" has none. */
 export const STEPS: Stage[] = ['paid', 'shipped', 'pickup', 'delivered'];
 
 export const stageLabel = (order: Order): string => {
-  if (isSentBack(order)) return 'Sent back';
+  if (isSentBack(order)) return returnLabel(order);
   switch (order.stage) {
     case 'ongoing':
       return 'In progress';
@@ -68,7 +88,7 @@ const SAME_MOMENT = 60 * 1000;
  * scans run, a plain site step ("In depot") only relays them in fewer words, so the carrier's, with its place, are kept;
  * a site step with a note of its own ("Expected 11 Dec to 16 Dec"), or before or after the scans (paid, done), stays.
  */
-const mergedSteps = (order: Order): readonly (Step & {scan?: boolean})[] => {
+const cameSteps = (order: Order): readonly (Step & {scan?: boolean})[] => {
   const scans = (order.scans ?? []).map(step => ({...step, scan: true}));
   if (0 === scans.length) return order.timeline;
   const first = Date.parse(scans[0].at) - SAME_MOMENT;
@@ -80,6 +100,19 @@ const mergedSteps = (order: Order): readonly (Step & {scan?: boolean})[] => {
   });
 
   return [...own, ...scans].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+};
+
+/** The timeline, then the way back once you sent it back: the day you did, and the return parcel's own scans. */
+const mergedSteps = (order: Order): readonly (Step & {scan?: boolean})[] => {
+  const came = cameSteps(order);
+  if (!order.returned) return came;
+  const scans = (order.returned.scans ?? []).map(step => ({...step, scan: true}));
+  // You may say so here after its first scan.
+  const [at] = [order.returned.at, ...scans.map(step => step.at)].sort(
+    (one, other) => Date.parse(one) - Date.parse(other),
+  );
+
+  return [...came, {at, label: 'Sent back'}, ...scans].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
 };
 
 /** Each order's timeline, worked out once: an order's object is kept as long as the server says the same of it. */
@@ -118,6 +151,8 @@ export const expectedOf = (order: Order, on = today()): string | undefined => {
 
 export const noteOf = (order: Order): string => {
   const latest = stepsOf(order).at(-1);
+  // The way there is over: its notes say nothing of the way back.
+  if (isSentBack(order)) return day(order.returned?.scans?.at(-1)?.at ?? order.returned?.at);
   const expected = expectedOf(order);
   if (expected) return expected;
   if (order.stage && OPEN.includes(order.stage)) {
@@ -270,7 +305,11 @@ export const sorted = (orders: Order[], sort: OrderSort): Order[] => {
   );
   if ('newest' === sort) return soonestFirst(newest);
   if ('status' === sort) {
-    const rank = (order: Order) => (order.stage ? BY_STATUS.indexOf(order.stage) : BY_STATUS.length);
+    const rank = (order: Order) => {
+      const stage = shownStage(order);
+
+      return stage ? BY_STATUS.indexOf(stage) : BY_STATUS.length;
+    };
 
     return soonestFirst(newest.sort((one, other) => rank(one) - rank(other)));
   }

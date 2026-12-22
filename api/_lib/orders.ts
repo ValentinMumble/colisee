@@ -115,8 +115,19 @@ export const STAGES: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'deliver
 /** Money a shop paid back (a return): when, how much in cents of the order's currency, and for what. */
 export type Refund = {at: string; amount: number; what?: string};
 
-/** A purchase you sent back: when you said so, and the return parcel's number and Track link if you gave one. */
-export type Returned = {at: string; trackingNumber?: string; carrier?: string; trackingUrl?: string};
+/**
+ * A purchase you sent back: when you said so, and the return parcel's number and Track link if you gave one, with where
+ * that parcel is (`stage`) and its own scans, kept apart from those of the parcel that came to you.
+ */
+export type Returned = {
+  at: string;
+  trackingNumber?: string;
+  carrier?: string;
+  trackingUrl?: string;
+  stage?: Stage;
+  scans?: Step[];
+  scansRead?: Partial<Record<ScanSource, string>>;
+};
 
 /** What was paid back for an order, in cents of its currency. */
 export const refundedOf = (order: Pick<Order, 'refunds'>): number =>
