@@ -41,7 +41,7 @@ describe('readTypedNumber', () => {
       trackingUrl: other,
     });
     expect(trackingOf({number: '12345678'}, 'Mondial Relay', '75001').trackingUrl).toBe(
-      'https://www.mondialrelay.fr/suivi-de-colis?codeMarque=MR&numeroExpedition=12345678&language=FR&CodePostal=75001',
+      'https://www.mondialrelay.fr/suivi-de-colis?numeroExpedition=12345678&language=FR&CodePostal=75001',
     );
   });
 });

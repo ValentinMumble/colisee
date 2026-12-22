@@ -27,8 +27,9 @@ const PAGES: Partial<Record<NumberCarrier, (code: string, postcode?: string) => 
   'La Poste': LA_POSTE,
   Colissimo: LA_POSTE,
   Chronopost: code => `https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=${code}`,
+  // No codeMarque (the brand that sent the parcel): with a wrong one the page finds nothing, without it finds them all.
   'Mondial Relay': (code, postcode) =>
-    `https://www.mondialrelay.fr/suivi-de-colis?codeMarque=MR&numeroExpedition=${code}&language=FR${postcode ? `&CodePostal=${encodeURIComponent(postcode)}` : ''}`,
+    `https://www.mondialrelay.fr/suivi-de-colis?numeroExpedition=${code}&language=FR${postcode ? `&CodePostal=${encodeURIComponent(postcode)}` : ''}`,
   'Vinted Go': code => `https://vintedgo.com/fr/tracking/${code}`,
   GLS: code => `https://moncolis.gls-france.com/fr/${code}`,
   DPD: code => `https://trace.dpd.fr/fr/trace/${code}`,
