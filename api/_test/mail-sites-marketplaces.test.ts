@@ -184,7 +184,44 @@ describe('Cdiscount', () => {
       currency: 'EUR',
       person: 'Example Shop SAS',
       stage: 'paid',
+      expected: {day: '2026-01-10', estimate: true},
     });
+  });
+
+  const onItsWay = (parcel: string) =>
+    readMailOf('no-reply.cdiscount@servicenotification.net', {
+      name: "L'équipe Cdiscount",
+      subject: 'Votre colis est en route ! 📦',
+      html: `
+        <p>Votre colis est en route</p>
+        <p>Votre colis n° <b>${parcel}</b> vient d'être expédié par le vendeur <b>EXAMPLE SHOP</b> à l'adresse suivante :</p>
+        <p>Livraison d'ici le 10/01/2026</p>
+        <p><a href="https://clients.cdiscount.com/order/ParcelInformations-${parcel}/2601011234TESTX.html">Mon suivi de commande</a></p>
+        <p>Contenu du colis</p><p>1x Example Wireless Keyboard</p><p>Commande n° - 2601011234TESTX</p>`,
+      date: recent,
+    });
+
+  it('reads the parcel on its way, with its carrier by the shape of its number', () => {
+    expect(onItsWay('00TESTX1')).toMatchObject([
+      {
+        site: 'cdiscount',
+        id: '2601011234TESTX',
+        stage: 'shipped',
+        carrier: 'GLS',
+        trackingNumber: '00TESTX1',
+        trackingUrl: 'https://moncolis.gls-france.com/fr/00TESTX1',
+        expected: {day: '2026-01-10', estimate: true},
+      },
+    ]);
+  });
+
+  it("tracks a parcel of a carrier it can't tell on Cdiscount's own page", () => {
+    const [order] = onItsWay('TEST000000001');
+    expect(order).toMatchObject({
+      trackingNumber: 'TEST000000001',
+      trackingUrl: 'https://clients.cdiscount.com/order/ParcelInformations-TEST000000001/2601011234TESTX.html',
+    });
+    expect(order.carrier).toBeUndefined();
   });
 
   it("leaves out a seller's own note and another sender's mail through the same service", () => {

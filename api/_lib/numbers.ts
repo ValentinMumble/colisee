@@ -53,6 +53,10 @@ const SHAPES: [RegExp, NumberCarrier][] = [
   [/^(?=.*[A-Z])[A-Z0-9]{8}$/, 'GLS'],
 ];
 
+/** The carrier of a number a shop's mail gives without naming who carries it. */
+export const carrierOfNumber = (number: string): NumberCarrier | undefined =>
+  SHAPES.find(([shape]) => shape.test(number))?.[1];
+
 const HOSTS: [RegExp, NumberCarrier][] = [
   [/(^|\.)laposte\.fr$/, 'La Poste'],
   [/(^|\.)(chronopost|chronoshop2shop)\.fr$/, 'Chronopost'],
@@ -96,8 +100,7 @@ export const readTypedNumber = (typed: string): TypedNumber | undefined => {
     : [text];
   const number = places.map(asNumber).find(found => undefined !== found);
   if (!number) return undefined;
-  const carrier =
-    HOSTS.find(([host]) => url && host.test(url.hostname))?.[1] ?? SHAPES.find(([shape]) => shape.test(number))?.[1];
+  const carrier = HOSTS.find(([host]) => url && host.test(url.hostname))?.[1] ?? carrierOfNumber(number);
 
   return {number, ...(carrier ? {carrier} : {}), ...(url ? {link: url.href} : {})};
 };

@@ -4,7 +4,8 @@
 // A mail that tells neither clearly (a seller's note, a newsletter, a review request) gives nothing.
 
 import {decodeEntities} from '../entities.js';
-import {named, type Fact, type Stage} from '../orders.js';
+import {carrierOfNumber, pageOfNumber} from '../numbers.js';
+import {named, type Expected, type Fact, type Stage} from '../orders.js';
 import {cents, moneyOf, textOf} from '../parse.js';
 import {amazonTrackPage} from '../shops/amazon.js';
 import {linesOf, linksOf, picturesOf, siteOrder, trackingOf, type Mail, type MailReader} from './common.js';
@@ -180,23 +181,60 @@ const cdiscountStage = (subject: string): Stage | undefined => {
   return undefined;
 };
 
+/** The last day Cdiscount gives for the delivery: "Livraison d'ici le 10/01/2026", "Livraison au plus tard le ...". */
+const cdiscountPlan = (lines: string[]): {expected?: Expected} => {
+  const [, day, month, year] =
+    lines.join('\n').match(/livraison (?:d['’]ici|au plus tard) le (\d{2})\/(\d{2})\/(\d{4})/i) ?? [];
+
+  return year ? {expected: {day: `${year}-${month}-${day}`, estimate: true}} : {};
+};
+
+/**
+ * The parcel of Cdiscount's "en route" mail: "Votre colis n° 00ABCDE1 vient d'être expédié". It names no carrier, which
+ * the number's shape tells; Track goes to that carrier's page, else to Cdiscount's own for the parcel.
+ */
+const cdiscountParcel = (mail: Mail, lines: string[]): Pick<Fact, 'carrier' | 'trackingNumber' | 'trackingUrl'> => {
+  const number = lines
+    .join('\n')
+    .match(/\bcolis n° ?([0-9A-Z]{6,35})\b/i)?.[1]
+    .toUpperCase();
+  if (!number) return trackingOf(mail);
+  const carrier = carrierOfNumber(number);
+  const page =
+    (carrier && pageOfNumber(carrier, number)) ??
+    linksOf(mail).find(link => /^https:\/\/clients\.cdiscount\.com\/order\/ParcelInformations-/i.test(link));
+
+  return {trackingNumber: number, ...(carrier ? {carrier} : {}), ...(page ? {trackingUrl: page} : {})};
+};
+
 /**
  * Cdiscount's own mails (sent through servicenotification.net): "Référence commande : 400000001 - 2601011234ABCDE",
  * whose second half is the order number its site gives, then each item as "1x Name" over "Prix : 50,00 €", then the
- * payment summary, whose total (after any discount) is the price paid. Its sellers' own notes (Place de marché) name
- * no reference: left out.
+ * payment summary, whose total (after any discount) is the price paid. The one that says the parcel is on its way calls
+ * the order "Commande n° - 2601011234ABCDE". Its sellers' own notes (Place de marché) name no reference: left out.
  */
 const cdiscount = (mail: Mail): Fact[] => {
   const lines = linesOf(mail);
   const numbers = unique(
-    [...lines.join('\n').matchAll(/r[ée]f[ée]rence commande\s*:\s*\d+\s*-\s*([0-9A-Z]{8,})\b/gi)].map(
-      match => match[1],
-    ),
+    [
+      ...lines
+        .join('\n')
+        .matchAll(/(?:r[ée]f[ée]rence commande\s*:\s*\d+|\bcommande n°\s*\d*)\s*-\s*([0-9A-Z]{8,})\b/gi),
+    ].map(match => match[1]),
   );
   const stage = cdiscountStage(mail.subject);
   if (!stage || !numbers.length) return [];
   if ('paid' !== stage || 1 < numbers.length) {
-    return numbers.map(number => siteOrder(mail, 'cdiscount', {number, stage, ...trackingOf(mail)}));
+    const isComing = 'paid' === stage || 'shipped' === stage;
+
+    return numbers.map(number =>
+      siteOrder(mail, 'cdiscount', {
+        number,
+        stage,
+        ...cdiscountParcel(mail, lines),
+        ...(isComing ? cdiscountPlan(lines) : {}),
+      }),
+    );
   }
   const items = lines.flatMap((line, index) => {
     const name = line.match(/^\d+\s*x\s+(.+)$/i)?.[1];
@@ -216,6 +254,7 @@ const cdiscount = (mail: Mail): Fact[] => {
       number: numbers[0],
       stage,
       ...bought(withPhotos(items, photos), total),
+      ...cdiscountPlan(lines),
       ...(seller && !/^c\s?discount$/i.test(seller) ? {person: seller} : {}),
     }),
   ];
