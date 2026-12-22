@@ -670,7 +670,8 @@
   align-self: center;
 }
 
-.order .parcel .copy {
+/* The copy icon beside a number to copy: the tracking number, a pick-up code, a return's number. */
+.order .number .copy {
   width: 0.8em;
   height: 0.8em;
   margin-left: 0.4em;
