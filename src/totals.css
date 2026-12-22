@@ -72,13 +72,37 @@
 
 .totals .wallet .held {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: repeat(3, auto);
   align-items: center;
   gap: 2px 6px;
 }
 
 .totals .wallet .site {
-  display: contents;
+  display: grid;
+  grid-column: span 3;
+  grid-template-columns: subgrid;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* One site alone has the bar's height to be tapped. */
+.totals .wallet .site:only-child {
+  padding-block: 9px;
+}
+
+.totals .wallet .site:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.totals .wallet .site .count {
+  margin-left: 6px;
+}
+
+.totals .stats-word {
+  display: none;
 }
 
 .totals .wallet .site b {
@@ -100,6 +124,13 @@
 .totals .wallet .count {
   font-size: 12px;
   color: var(--muted);
+}
+
+/* With no wallet beside them, the totals have all the room. */
+.totals .to-stats:first-child {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
 }
 
 /* The Ads tab's: one amount, on the right. */
@@ -142,9 +173,18 @@
     font-size: 11px;
   }
 
-  /* No room for both: the wallets' money first, alone and as big as on a wide screen; the totals while it is none. */
-  .totals .wallet + .split {
+  /* No room for both: the wallets' money first, as big as on a wide screen, and a word to open Stats; the totals while
+     it is none. */
+  .totals .wallet + .to-stats .split {
     display: none;
+  }
+
+  .totals .wallet + .to-stats .stats-word {
+    display: block;
+    padding-block: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
   }
 
   /* The discs say whose money it is: "to withdraw" is in the tooltip, for room. */

@@ -177,8 +177,8 @@ address names the open order (`/ebay/12-34567-89012`). Above the lists:
   order page Colisée could not read (the site changed it: a reader to update). A site with open orders not read for
   12 hours says so too, and to open one of its pages in Chrome or Safari on the Mac.
 - In the title bar, before the totals, the money you can withdraw from your Vinted and Leboncoin wallets (porte-monnaie),
-  one per line after its site's disc, in green; its tooltip says what is on its way. On a phone it shows in place of the totals while there
-  is any. The extension reads each wallet at the end of each read of that site's open orders, and whenever a page of the
+  one per line after its site's disc, in green; a tap opens your balance on that site, its tooltip says what is on its way. On a phone it
+  shows in place of the totals while there is any, with "Stats" beside it. The extension reads each wallet at the end of each read of that site's open orders, and whenever a page of the
   site loads it (Redis `colisee:wallets`, served with `/api/orders`).
 - Search (title, person, carrier or tracking number), and the sites menu says when each site was last read (Vinted's and Leboncoin's also beside the refresh button, each a link that opens the site so the extension reads it again and closes the tab once done, unless you start using it, then when your mails were last checked; a site with open orders not read for 12 hours shows its time in orange, as "19 h ago"). On a
   phone the lists (and the Ads tab) open just past the sites, sort and search, and a little scroll up shows them; a

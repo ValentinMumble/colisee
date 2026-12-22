@@ -46,6 +46,12 @@ export const pageOf = (order: Order): string | undefined => {
 /** A link to a site opens in a new tab (or the site's app, where it claims the address), so Colisée stays open. */
 export const outside = {target: '_blank', rel: 'noreferrer'};
 
+/** Your balance on each site with a wallet, to withdraw it: where its amount in the title bar goes. */
+export const WALLET_PAGE: Partial<Record<Site, string>> = {
+  vinted: 'https://www.vinted.fr/wallet/balance',
+  leboncoin: 'https://www.leboncoin.fr/compte/porte-monnaie',
+};
+
 /**
  * The page to open so the extension reads a site you browse yourself again: any of its pages starts the read of its
  * open orders, ads and wallet; these are the ones you would look at anyway. Their ending tells the extension to close

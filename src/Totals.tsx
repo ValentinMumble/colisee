@@ -3,7 +3,7 @@ import type {Order, ReadStatus, Side, Site} from '../api/_lib/orders.ts';
 import {day, rounded} from './format.ts';
 import {Amount} from './marks.tsx';
 import {totalsOf} from './order.ts';
-import {SITES} from './sites.ts';
+import {outside, SITES, WALLET_PAGE} from './sites.ts';
 
 /**
  * The totals, in the title bar: a thin bar split between what you sold and bought, in proportion, with each amount at
@@ -61,7 +61,7 @@ export const Totals = memo(function Totals({orders, toCheck = 0}: {orders: Order
 
 /**
  * In the title bar, before the totals: the money you can withdraw from your Vinted and Leboncoin wallets, each after
- * its site's disc, in green, so it is not forgotten there. Its tooltip also says what is still on its way, and when each
+ * its site's disc, in green, so it is not forgotten there; each opens your balance on its site. Its tooltip also says what is still on its way, and when each
  * was read. Nothing while the wallets hold nothing to withdraw; on a phone, while they do, it shows in place of the
  * totals (totals.css).
  */
@@ -78,21 +78,25 @@ export const WalletTotal = memo(function WalletTotal({wallets}: {wallets: ReadSt
     return `${SITES[site as Site]?.name ?? site}: ${rounded(wallet.available)} to withdraw${coming} (read ${day(wallet.at)})`;
   });
 
+  const isAlone = 1 === held.length;
+  const words = <span className="count">to withdraw</span>;
+
   return (
     <span className="wallet" title={lines.join('\n')}>
       <span className="held">
         {held.map(([site, wallet]) => (
-          <span key={site} className="site">
-            <span className={`badge ${site}`} aria-label={SITES[site as Site]?.name ?? site}>
+          <a key={site} className="site" href={WALLET_PAGE[site as Site]} {...outside}>
+            <span className={`badge ${site}`} role="img" aria-label={SITES[site as Site]?.name ?? site}>
               {SITES[site as Site]?.initial ?? site.charAt(0).toUpperCase()}
             </span>
             <b>
               <Amount cents={wallet.available} />
             </b>
-          </span>
+            {isAlone && words}
+          </a>
         ))}
       </span>
-      <span className="count">to withdraw</span>
+      {!isAlone && words}
     </span>
   );
 });

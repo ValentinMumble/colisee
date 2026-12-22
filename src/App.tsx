@@ -232,6 +232,13 @@ export function App() {
     }
   };
 
+  const totals =
+    'setup' === tab
+      ? null
+      : 'ads' === tab
+        ? 0 < (ads?.length ?? 0) && <AdsTotals ads={ads ?? []} />
+        : 0 < (counted?.length ?? 0) && <Totals orders={counted ?? []} toCheck={toCheck} />;
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -245,16 +252,18 @@ export function App() {
         >
           <h1>colisée</h1>
         </a>
-        {/* Your wallets' money, then the totals (on Ads, what your ads ask for); a tap opens Stats, or scrolls it to the
-            top. None on Setup. */}
-        <button type="button" className="totals" onClick={() => choose('stats')}>
+        {/* Your wallets' money, each opening your balance on its site, then the totals (on Ads, what your ads ask for);
+            a tap on these opens Stats, or scrolls it to the top. None on Setup. */}
+        <div className="totals">
           {'setup' !== tab && <WalletTotal wallets={status.wallets} />}
-          {'setup' === tab
-            ? null
-            : 'ads' === tab
-              ? ads && 0 < ads.length && <AdsTotals ads={ads} />
-              : counted && 0 < counted.length && <Totals orders={counted} toCheck={toCheck} />}
-        </button>
+          {totals && (
+            <button type="button" className="to-stats" onClick={() => choose('stats')}>
+              {totals}
+              {/* On a phone, in place of the totals while the wallets' money takes their room (totals.css). */}
+              <span className="stats-word">Stats</span>
+            </button>
+          )}
+        </div>
       </header>
       <PullToRefresh />
       <main className="page">
