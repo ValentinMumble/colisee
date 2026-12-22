@@ -240,6 +240,8 @@ const read = (request: Request) =>
         remind,
         // Where the mail puts its order: the watcher keeps Amazon's order mails, and trashes those of its parcels.
         stage: facts[0]?.stage ?? scans[0]?.stage,
+        // A refund, kept on its order: the watcher trashes its mail too.
+        ...(facts.some(fact => fact.refunds?.length) ? {refunded: true} : {}),
         // It may still hold something for you (a code for the driver, or words no reader knows): the watcher leaves it.
         ...((unknown?.keep ?? isKept(new URL(url), parsed)) ? {keep: true} : {}),
       });

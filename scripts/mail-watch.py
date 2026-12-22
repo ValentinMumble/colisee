@@ -19,7 +19,7 @@
 #   mail-watch.py --again    every mail again (after a reader was added or changed)
 #   mail-watch.py --trash    also moves the tracking mails Colisée used to Gmail's Trash (30 days to undo), and Vinted's
 #                            and Leboncoin's notices (your ad is online), never the label's nor a mail you must act on.
-#                            Amazon's, Fnac's and the shops': those of a parcel on its way or delivered, once used
+#                            Amazon's, Fnac's and the shops': those of a parcel on its way or delivered, and refunds, once used
 #   mail-watch.py --reminders   the Mac: makes the reminders the Pi left and copies the Pi's sent.json, nothing else
 #
 # A mail with the code of a parcel to collect becomes a reminder in Apple Reminders (the place, the code, the last day),
@@ -354,7 +354,7 @@ def shown(name):
 
 def told_of(answer):
     """What Colisée made of a mail or a text, for the log: " [new order]", " [shipped]", or nothing."""
-    told = 'new order' if answer.get('added') else answer.get('stage')
+    told = 'new order' if answer.get('added') else 'refunded' if answer.get('refunded') else answer.get('stage')
     return ' [%s]' % told if told else ''
 
 
@@ -540,9 +540,13 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             if answer.get('read'):
                 say('  read %s%s' % (mail, told_of(answer)))
                 # Amazon's, Fnac's or a shop's mail of an order stays, and so does the one with a locker's code; their other
-                # parcel mails go.
+                # parcel mails go, and their refunds once kept on the order.
                 # One read only by a number in it stays when it may hold more (a code, a carrier's question).
-                is_step = source not in ('recent', 'shop') or answer.get('stage') in ('shipped', 'delivered', 'done')
+                is_step = (
+                    source not in ('recent', 'shop')
+                    or answer.get('stage') in ('shipped', 'delivered', 'done')
+                    or answer.get('refunded')
+                )
                 if trash and is_step and not answer.get('keep'):
                     to_trash.append(uid)
                     continue

@@ -391,6 +391,7 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
  */
 export const Row = memo(function Row({order, open, flip, actions, peek, apart}: RowProps) {
   const note = noteOf(order);
+  const refunded = refundedOf(order);
   const peeked = peek && (!open || apart) ? shownSteps(order, note).slice(0, peek) : [];
   // Its pick-up point on the closed row too; open, its details say it, with the hours and a map.
   const point = !open || apart ? waitsAt(order) : undefined;
@@ -455,11 +456,23 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
             {undefined !== order.price && (
               <span
                 className={order.side ? `price ${order.side}` : 'price'}
-                title={order.ignored ? 'Ignored: not counted in the totals' : undefined}
+                title={
+                  order.ignored
+                    ? 'Ignored: not counted in the totals'
+                    : refunded
+                      ? `Paid ${rounded(order.price, order.currency)}, ${rounded(refunded, order.currency)} refunded`
+                      : undefined
+                }
               >
-                <Amount cents={order.price} currency={order.currency} sign={signOf(order)} />
+                {/* What it cost once refunded, the price paid struck beside it. */}
+                <Amount cents={Math.max(0, order.price - refunded)} currency={order.currency} sign={signOf(order)} />
+                {0 < refunded && (
+                  <small>
+                    <s>{rounded(order.price, order.currency)}</s>
+                  </small>
+                )}
                 {undefined !== order.euros && order.currency && 'EUR' !== order.currency && (
-                  <small>≈ {rounded(order.euros)}</small>
+                  <small>≈ {rounded(eurosOf(order) ?? order.euros)}</small>
                 )}
               </span>
             )}
