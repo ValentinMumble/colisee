@@ -2,6 +2,7 @@
 // against small made-up mails shaped like each shop's own (no real orders, names or numbers): each order is keyed as
 // the site's own reader keys it, so the mail lands on the same order.
 import {describe, expect, it} from 'vitest';
+import {applyFact} from '../_lib/orders.js';
 import {readMailOf} from './mails.js';
 
 /** Yesterday: a mail this recent keeps its own stage (an older order is settled as done). */
@@ -42,6 +43,47 @@ describe('Amazon', () => {
       currency: 'EUR',
       stage: 'paid',
     });
+  });
+
+  it('reads a refund: the amount back on the order, which ends cancelled once all of it is back', () => {
+    const refund = (item: string, amount: string, date: string) =>
+      readMailOf('retour@amazon.fr', {
+        subject: `Votre remboursement pour ${item}....`,
+        html: `<p>Bonjour Example,</p><p>Votre remboursement a été émis.</p><p>Récapitulatif des retours</p>
+          <p>Commande nº402-1234567-1234567</p><p>Sous-total du remboursement</p><p>${amount}</p>
+          <p>Remboursement total*</p><p>${amount}</p><p>Article à retourner : 1</p><p>${item}</p>`,
+        date,
+      });
+    const [cable] = refund('Example Cable USB-C', '5,99 €', recent);
+    expect(cable).toMatchObject({
+      site: 'amazon',
+      id: '402-1234567-1234567',
+      refunds: [{at: recent, amount: 599, what: 'Example Cable USB-C'}],
+      timeline: [{at: recent, label: 'Refunded', detail: 'Example Cable USB-C'}],
+    });
+    expect(cable.stage).toBeUndefined();
+    expect(cable.price).toBeUndefined();
+    // An old refund gives no stage either: it is not the order's news.
+    expect(refund('Example Cable USB-C', '5,99 €', '2024-03-01T10:00:00.000Z')[0].stage).toBeUndefined();
+
+    const bought = applyFact(undefined, 'amazon:402-1234567-1234567', {
+      site: 'amazon',
+      id: '402-1234567-1234567',
+      title: 'Example Screen + 1 more',
+      price: 20598,
+      currency: 'EUR',
+      stage: 'done',
+    });
+    const once = applyFact(bought, bought.key, {...cable, fill: true});
+    expect(once.refunds).toEqual([{at: recent, amount: 599, what: 'Example Cable USB-C'}]);
+    expect(once.stage).toBe('done');
+    // The same mail again counts once; the other item's refund adds up, and all of it back cancels the order.
+    const again = applyFact(once, bought.key, {...cable, fill: true});
+    expect(again.refunds).toHaveLength(1);
+    const [screen] = refund('Example Screen', '199,99 €', recent);
+    const both = applyFact(again, bought.key, {...screen, fill: true});
+    expect(both.refunds?.map(one => one.amount)).toEqual([599, 19999]);
+    expect(both.stage).toBe('cancelled');
   });
 
   it('moves the order on from its later mails, and gives a mail of several orders their stage only', () => {

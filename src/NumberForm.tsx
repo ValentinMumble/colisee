@@ -11,30 +11,59 @@ import type {Order} from '../api/_lib/orders.ts';
 /** A number to save: as typed (or the link holding it), its carrier, and Mondial Relay's postcode. */
 export type GivenNumber = {text: string; typed: TypedNumber; carrier?: NumberCarrier; postcode?: string};
 
+/** A purchase sent back: the return parcel's number, or none given. */
+export type GivenReturn = {given?: GivenNumber};
+
 type NumberFormProps = {
   order: Order;
-  /** Saves the number, or takes away the one you gave (null). */
-  onSave: (given: GivenNumber | null) => void;
   onClose: () => void;
-};
+} & (
+  | {
+      forReturn?: false;
+      /** Saves the number, or takes away the one you gave (null). */
+      onSave: (given: GivenNumber | null) => void;
+    }
+  | {
+      /** The parcel you sent back: its number is not needed, and Remove takes the whole mark away. */
+      forReturn: true;
+      onSave: (sent: GivenReturn | null) => void;
+    }
+);
 
 /**
  * A parcel's tracking number, typed or pasted, or the link a shop gives: the number in it shows under the field, with
  * its carrier chosen from its shape, for you to change. Mondial Relay's page opens only with the postcode it goes to.
  */
-export const NumberForm = ({order, onSave, onClose}: NumberFormProps) => {
-  const yours = order.numberByYou ? (order.trackingNumber ?? '') : '';
+export const NumberForm = (props: NumberFormProps) => {
+  const {order, onClose, forReturn} = props;
+  const yours = forReturn
+    ? (order.returned?.trackingNumber ?? '')
+    : order.numberByYou
+      ? (order.trackingNumber ?? '')
+      : '';
   const [text, setText] = useState(yours);
-  const [picked, setPicked] = useState<string>(yours ? (order.carrier ?? 'other') : '');
+  const [picked, setPicked] = useState<string>(
+    yours ? ((forReturn ? order.returned?.carrier : order.carrier) ?? 'other') : '',
+  );
   const [postcode, setPostcode] = useState('');
   const typed = readTypedNumber(text);
   const choice = picked || typed?.carrier || 'other';
   const carrier = isNumberCarrier(choice) ? choice : undefined;
 
+  const given = typed && {
+    text: text.trim(),
+    typed,
+    carrier,
+    postcode: 'Mondial Relay' === carrier ? postcode.trim() : undefined,
+  };
+  // A return needs no number: left empty, it is only marked sent back.
+  const canSave = forReturn ? !text.trim() || Boolean(given) : Boolean(given);
+
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (!typed) return;
-    onSave({text: text.trim(), typed, carrier, postcode: 'Mondial Relay' === carrier ? postcode.trim() : undefined});
+    if (!canSave) return;
+    if (props.forReturn) props.onSave({given});
+    else if (given) props.onSave(given);
     onClose();
   };
 
@@ -51,8 +80,8 @@ export const NumberForm = ({order, onSave, onClose}: NumberFormProps) => {
         type="text"
         value={text}
         onChange={event => setText(event.target.value)}
-        placeholder="Tracking number or link"
-        aria-label="Tracking number or link"
+        placeholder={forReturn ? 'Return tracking number or link (optional)' : 'Tracking number or link'}
+        aria-label={forReturn ? 'Return tracking number or link' : 'Tracking number or link'}
         autoCapitalize="off"
         autoComplete="off"
         autoCorrect="off"
@@ -76,21 +105,21 @@ export const NumberForm = ({order, onSave, onClose}: NumberFormProps) => {
           aria-label="Postcode it goes to"
         />
       )}
-      <button type="submit" className="save" disabled={!typed}>
-        Save
+      <button type="submit" className="save" disabled={!canSave}>
+        {forReturn && !order.returned ? 'Sent back' : 'Save'}
       </button>
       <button type="button" onClick={onClose}>
         Cancel
       </button>
-      {yours && (
+      {(forReturn ? order.returned : yours) && (
         <button
           type="button"
           onClick={() => {
-            onSave(null);
+            props.onSave(null);
             onClose();
           }}
         >
-          Remove
+          {forReturn ? 'Not sent back' : 'Remove'}
         </button>
       )}
       {typed?.link && <p>Number {typed.number}</p>}

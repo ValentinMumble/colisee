@@ -100,11 +100,41 @@ const amazonItems = (html: string): Line[] =>
     });
 
 /**
+ * Amazon's refund, once the item sent back reached it: "Votre remboursement pour <item>", the order number and
+ * "Remboursement total" (or "Refund total") over the amount. One per item sent back: they add up on the order.
+ */
+const amazonRefund = (mail: Mail): Fact[] => {
+  const lines = linesOf(mail);
+  const number = lines.join(' ').match(/\b\d{3}-\d{7}-\d{7}\b/)?.[0];
+  const said = lines.findIndex(line => /^(remboursement|refund) total\b/i.test(line));
+  const amount = lines.slice(said + 1, said + 3).find(line => PRICE_LINE.test(line));
+  const at = mail.date ? new Date(mail.date).toISOString() : undefined;
+  if (!number || -1 === said || !amount || !at) return [];
+  const {price} = moneyOf(amount, 'EUR');
+  if (undefined === price) return [];
+  const what = mail.subject
+    .replace(/^(votre remboursement pour|your refund for)\s*/i, '')
+    .replace(/[.…]+$/, '')
+    .trim();
+
+  return [
+    {
+      ...siteOrder(mail, 'amazon', {number, stage: 'paid'}),
+      // No stage: a refund leaves it where it is, unless it pays all of it back (applyFact).
+      stage: undefined,
+      timeline: [{at, label: 'Refunded', detail: what}],
+      refunds: [{at, amount: price, ...(what ? {what} : {})}],
+    },
+  ];
+};
+
+/**
  * Amazon (its 2025 layout): "Commandé" with the order number, each item and the total; "Expédié", "Livré" and the
  * others only move the order on. A mail that names several orders gives each its stage only. "Expédié" links each
  * parcel to Amazon's tracking page, through a link that counts clicks (its `U`).
  */
 const amazon = (mail: Mail): Fact[] => {
+  if (/^(votre remboursement|your refund)\b/i.test(mail.subject.trim())) return amazonRefund(mail);
   const stage = amazonStage(mail.subject);
   if (!stage) return [];
   const lines = linesOf(mail);

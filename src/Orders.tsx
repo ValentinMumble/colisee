@@ -8,8 +8,8 @@ import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
 import {matches} from './items.ts';
 import {ProblemNotice, SiteNotices, staleSites, StillOnSale} from './Notices.tsx';
-import type {GivenNumber} from './NumberForm.tsx';
-import {OPEN, ORDER_SORTS, rowId, sorted, type Filter} from './order.ts';
+import type {GivenNumber, GivenReturn} from './NumberForm.tsx';
+import {isUnderWay, ORDER_SORTS, rowId, sorted, type Filter} from './order.ts';
 import {refreshNow} from './refresh.ts';
 import type {Actions} from './Row.tsx';
 import {Section} from './Section.tsx';
@@ -111,11 +111,33 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       given ? {number: given.text, carrier: given.carrier, postcode: given.postcode} : {number: null},
     );
 
+  // Sent back: open again until it is refunded, with the return parcel's Track link if you gave its number.
+  const sendBack = (key: string, sent: GivenReturn | null) => {
+    const given = sent?.given;
+
+    return say(
+      key,
+      order =>
+        sent
+          ? {
+              ...order,
+              returned: {
+                at: order.returned?.at ?? new Date().toISOString(),
+                ...(given ? trackingOf(given.typed, given.carrier, given.postcode) : {}),
+              },
+            }
+          : {...order, returned: undefined},
+      sent
+        ? {returned: true, ...(given ? {number: given.text, carrier: given.carrier, postcode: given.postcode} : {})}
+        : {returned: false},
+    );
+  };
+
   // The rows' actions: one object for every draw (so opening a row redraws only that row and the one it closes), which
   // calls what this draw made.
-  const latest = useRef({onSelect, unmark, ignore, markDone, giveNumber});
+  const latest = useRef({onSelect, unmark, ignore, markDone, giveNumber, sendBack});
   useLayoutEffect(() => {
-    latest.current = {onSelect, unmark, ignore, markDone, giveNumber};
+    latest.current = {onSelect, unmark, ignore, markDone, giveNumber, sendBack};
   });
   const actions = useMemo<Actions>(
     () => ({
@@ -125,6 +147,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       onIgnore: (key, ignored) => void latest.current.ignore(key, ignored),
       onDone: (key, done) => void latest.current.markDone(key, done),
       onNumber: (key, given) => void latest.current.giveNumber(key, given),
+      onReturn: (key, sent) => void latest.current.sendBack(key, sent),
     }),
     [],
   );
@@ -164,9 +187,9 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
 
     return {
       shown,
-      open: shown.filter(order => order.stage && OPEN.includes(order.stage)),
+      open: shown.filter(isUnderWay),
       unopened: shown.filter(order => !order.stage),
-      finished: shown.filter(order => 'done' === order.stage || 'cancelled' === order.stage),
+      finished: shown.filter(order => ('done' === order.stage || 'cancelled' === order.stage) && !isUnderWay(order)),
     };
   }, [onTab, chosen, query, sort]);
 

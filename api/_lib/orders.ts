@@ -112,6 +112,16 @@ export type Stage = 'ongoing' | 'paid' | 'shipped' | 'pickup' | 'delivered' | 'd
 /** The stages in the order a parcel goes through them. An order never moves back, except to be cancelled. */
 export const STAGES: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered', 'done', 'cancelled'];
 
+/** Money a shop paid back (a return): when, how much in cents of the order's currency, and for what. */
+export type Refund = {at: string; amount: number; what?: string};
+
+/** A purchase you sent back: when you said so, and the return parcel's number and Track link if you gave one. */
+export type Returned = {at: string; trackingNumber?: string; carrier?: string; trackingUrl?: string};
+
+/** What was paid back for an order, in cents of its currency. */
+export const refundedOf = (order: Pick<Order, 'refunds'>): number =>
+  (order.refunds ?? []).reduce((sum, refund) => sum + refund.amount, 0);
+
 /** One step of an order's timeline, in English. */
 export type ScanSource = 'extension' | '17track' | 'mail' | 'text';
 
@@ -169,6 +179,10 @@ export type Order = {
   earlierParcels?: string[];
   /** The code to collect it with, from the carrier's mail or text, while it waits at a pick-up point. */
   pickupCode?: string;
+  /** What the shop paid back (a refund mail): taken off the totals; all of it ends the order as cancelled. */
+  refunds?: Refund[];
+  /** You sent it back (POST /api/orders {key, returned}): it stays among the open orders until it is refunded. */
+  returned?: Returned;
   url?: string;
   /** The shop's own name, for an order from a shop Colisée has no site for. */
   shop?: string;
@@ -317,7 +331,7 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   }
   if (fact.partSent && (!next.trackingNumber || next.trackingNumber === fact.trackingNumber)) next.partSent = true;
   for (const [field, value] of Object.entries(fact)) {
-    if (LINKS.includes(field) || undefined === value || null === value || '' === value) continue;
+    if (LINKS.includes(field) || 'refunds' === field || undefined === value || null === value || '' === value) continue;
     // The number you gave goes with its carrier and Track link, until the site gives a number of its own.
     if (order?.numberByYou && !fact.trackingNumber && ('carrier' === field || 'trackingUrl' === field)) continue;
     const had = isNextParcel && PARCEL.includes(field) ? undefined : (order as Json | undefined)?.[field];
@@ -331,6 +345,15 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
     if (!fact.trackingUrl && fact.trackingNumber !== order?.trackingNumber) delete next.trackingUrl;
   }
   if (fact.untitled && !next.title) next.title = fact.untitled;
+  // Refunds add up (one per item sent back), each told once: the same amount within a day is the same refund.
+  if (fact.refunds?.length) {
+    const kept = next.refunds ?? [];
+    const isKept = (refund: Refund) =>
+      kept.some(
+        one => one.amount === refund.amount && Math.abs(Date.parse(one.at) - Date.parse(refund.at)) < 24 * 60 * 60_000,
+      );
+    next.refunds = [...kept, ...fact.refunds.filter(refund => !isKept(refund))];
+  }
   // A page that names the items with no prices (a list) keeps the name a page with their prices chose.
   const priced = (items: Item[] | undefined) => items?.some(item => undefined !== item.price);
   if (order && fact.items && priced(order.items) && !priced(fact.items)) {
@@ -352,6 +375,8 @@ export function applyFact(order: Order | undefined, key: string, fact: Fact): Or
   const steps = fact.timeline?.filter(step => !told(step));
   if (steps) next.timeline = mergeTimelines(next.timeline, steps);
   if (fact.stage && (!next.stage || STAGES.indexOf(next.stage) < STAGES.indexOf(fact.stage))) next.stage = fact.stage;
+  // All of it paid back: the order is over, cancelled.
+  if (next.refunds?.length && undefined !== next.price && next.price <= refundedOf(next)) next.stage = 'cancelled';
   const first = [order?.createdAt, fact.createdAt, next.timeline[0]?.at]
     .filter((at): at is string => Boolean(at))
     .map(isoOf)

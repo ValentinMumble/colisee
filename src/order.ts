@@ -1,4 +1,12 @@
-import type {Order, ScanSource, Side, Site, Stage, Step} from '../api/_lib/orders.ts';
+import {
+  refundedOf,
+  type Order,
+  type ScanSource,
+  type Side,
+  type Site,
+  type Stage,
+  type Step,
+} from '../api/_lib/orders.ts';
 import {day, rounded, weekday} from './format.ts';
 import {dayAfter} from './items.ts';
 import {SITES} from './sites.ts';
@@ -8,10 +16,18 @@ export type Filter = 'all' | Side;
 
 /** The stages of a parcel still travelling. */
 export const OPEN: Stage[] = ['ongoing', 'paid', 'shipped', 'pickup', 'delivered'];
+/** Sent back and not refunded in full yet, nor marked done: still under way, so among the open orders. */
+const isSentBack = (order: Order) => Boolean(order.returned) && 'cancelled' !== order.stage && !order.markedDone;
+
+/** An order still under way: its parcel travelling, or on its way back to the seller. */
+export const isUnderWay = (order: Order): boolean =>
+  (undefined !== order.stage && OPEN.includes(order.stage)) || isSentBack(order);
+
 /** The steps the status bar shows. An order only known as "ongoing" has none. */
 export const STEPS: Stage[] = ['paid', 'shipped', 'pickup', 'delivered'];
 
 export const stageLabel = (order: Order): string => {
+  if (isSentBack(order)) return 'Sent back';
   switch (order.stage) {
     case 'ongoing':
       return 'In progress';
@@ -26,7 +42,7 @@ export const stageLabel = (order: Order): string => {
     case 'done':
       return 'Done';
     case 'cancelled':
-      return 'Cancelled';
+      return order.returned || order.refunds?.length ? 'Refunded' : 'Cancelled';
     default:
       return 'Not opened yet';
   }
@@ -132,6 +148,10 @@ export const canGiveNumber = (order: Order) =>
   ['ongoing', 'paid', 'shipped', 'pickup'].includes(order.stage ?? '') &&
   (Boolean(order.numberByYou) || !order.trackingNumber);
 
+/** A purchase you can say you sent back: one that came (or is coming), not already refunded in full. */
+export const canSendBack = (order: Order) =>
+  'purchase' === order.side && !order.adKeys && ['shipped', 'pickup', 'delivered', 'done'].includes(order.stage ?? '');
+
 /** An order you can mark done yourself: sent, and not over yet for its site. */
 export const canMarkDone = (order: Order) => ['shipped', 'pickup', 'delivered'].includes(order.stage ?? '');
 
@@ -155,9 +175,17 @@ export const labelOf = (order: Order, now = Date.now()): string | undefined => {
   }
 };
 
-/** An order's price in euro cents: its own, or the converted one for another currency (undefined if no rate yet). */
-export const eurosOf = (order: Order): number | undefined =>
-  !order.currency || 'EUR' === order.currency ? order.price : order.euros;
+/**
+ * An order's price in euro cents, less what was paid back: its own, or the converted one for another currency
+ * (undefined if no rate yet).
+ */
+export const eurosOf = (order: Order): number | undefined => {
+  const paid = !order.currency || 'EUR' === order.currency ? order.price : order.euros;
+  const back = refundedOf(order);
+  if (undefined === paid || !back || !order.price) return paid;
+
+  return Math.max(0, paid - Math.round((back * paid) / order.price));
+};
 
 /**
  * What the totals count, in the title bar and on Stats alike: an order not ignored, not cancelled, with a price in euros

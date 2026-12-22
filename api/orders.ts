@@ -12,6 +12,7 @@ import {
   readStatus,
   removeByHand,
   setNumber,
+  setReturned,
   type ByHand,
 } from './_lib/store.js';
 
@@ -57,6 +58,8 @@ const isByHand = (entry: unknown): entry is ByHand => {
  * - `{key, done}`: marks an order done, or leaves it to its site again;
  * - `{key, number, carrier, postcode}`: gives an order the tracking number you typed (or the one in a link), or takes it
  *   away (`number: null`);
+ * - `{key, returned, number?, carrier?, postcode?}`: marks a purchase sent back (`returned: true`), with the return
+ *   parcel's number or link if given, or takes the mark away (`returned: false`);
  * - `{add: {side, title, price, day}}`: adds a sale or purchase made in person (price in cents, day YYYY-MM-DD);
  * - `{key, remove: true}`: takes back one added by hand;
  * - `{key, pair, same}`: says whether the sale `key` resells the purchase `pair` (a pair Colisée was unsure of).
@@ -64,7 +67,7 @@ const isByHand = (entry: unknown): entry is ByHand => {
 export function POST(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {key, ignore, done, add, remove, pair, same, number, carrier, postcode} = await readJson(request);
+    const {key, ignore, done, add, remove, pair, same, number, carrier, postcode, returned} = await readJson(request);
     const validKey = 'string' === typeof key && 0 < key.length && key.length < 200;
     if (undefined !== add) {
       if (!isByHand(add)) throw new HttpError(400, 'Expected {add: {side, title, price, day}}');
@@ -75,6 +78,13 @@ export function POST(request: Request) {
       await ignoreOrder(key, ignore);
     } else if (validKey && 'boolean' === typeof done) {
       await markDone(key, done);
+    } else if (validKey && 'boolean' === typeof returned) {
+      const text = 'string' === typeof number && number.length <= 2000 ? number.trim() : '';
+      const typed = text ? readTypedNumber(text) : null;
+      if (undefined === typed) throw new HttpError(422, 'No tracking number in it');
+      const area = 'string' === typeof postcode && /^[A-Z0-9 -]{3,10}$/i.test(postcode) ? postcode.trim() : undefined;
+      const given = typed ? trackingOf(typed, isNumberCarrier(carrier) ? carrier : undefined, area) : undefined;
+      if (!(await setReturned(key, returned ? given : null))) throw new HttpError(404, 'No order with that key');
     } else if (validKey && (null === number || ('string' === typeof number && number.length <= 2000))) {
       const typed = null === number ? null : readTypedNumber(number);
       if (undefined === typed) throw new HttpError(422, 'No tracking number in it');
@@ -93,7 +103,7 @@ export function POST(request: Request) {
     } else {
       throw new HttpError(
         400,
-        'Expected {key, ignore}, {key, done}, {key, number}, {add}, {key, remove: true} or {key, pair, same}',
+        'Expected {key, ignore}, {key, done}, {key, number}, {key, returned}, {add}, {key, remove: true} or {key, pair, same}',
       );
     }
     const version = await listVersion();

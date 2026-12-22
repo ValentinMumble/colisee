@@ -1,12 +1,13 @@
 import {memo, useState} from 'react';
-import type {Order, PickupPoint, ScanSource, Stage, Step} from '../api/_lib/orders.ts';
+import {refundedOf, type Order, type PickupPoint, type ScanSource, type Stage, type Step} from '../api/_lib/orders.ts';
 import {carrierMark} from './carriers.ts';
 import {clock, day, moment, moneyText, rounded, unshouted} from './format.ts';
 import {foldRepeats, type Flip} from './items.ts';
 import {Amount, Away, CarrierBadge} from './marks.tsx';
-import {NumberForm, type GivenNumber} from './NumberForm.tsx';
+import {NumberForm, type GivenNumber, type GivenReturn} from './NumberForm.tsx';
 import {
   canGiveNumber,
+  canSendBack,
   canMarkDone,
   eurosOf,
   isFollowable,
@@ -177,6 +178,8 @@ export type Actions = {
   onDone?: (key: string, done: boolean) => void;
   /** Gives an order a tracking number, or takes away the one you gave. */
   onNumber?: (key: string, given: GivenNumber | null) => void;
+  /** Marks a purchase sent back (with the return parcel's number, if given), or takes the mark away. */
+  onReturn?: (key: string, sent: GivenReturn | null) => void;
 };
 
 type RowProps = {
@@ -259,8 +262,10 @@ const Carrier = ({carrier, url}: {carrier?: string; url?: string}) => {
  * point, the parcel, the links and what you can do (side by side in the board's panel). Drawn only while open.
  */
 export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek' | 'apart'> & {note: string}) => {
-  const {onFollow, onUnmark, onIgnore, onDone, onNumber} = actions;
+  const {onFollow, onUnmark, onIgnore, onDone, onNumber, onReturn} = actions;
   const [typing, setTyping] = useState(false);
+  const [sendingBack, setSendingBack] = useState(false);
+  const refunded = refundedOf(order);
   const label = labelOf(order);
   const scanned = 0 < (order.scans?.length ?? 0);
   const steps = shownSteps(order, note);
@@ -295,8 +300,28 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
             <CopyNumber number={lastMile.number} />
           </p>
         )}
+        {order.returned && (
+          <p className="parcel">
+            Sent back {day(order.returned.at)}
+            <Carrier carrier={order.returned.carrier} url={order.returned.trackingUrl} />
+            {order.returned.trackingNumber && <CopyNumber number={order.returned.trackingNumber} />}
+          </p>
+        )}
+        {0 < refunded && (
+          <p className="parcel">
+            Refunded <Amount cents={refunded} currency={order.currency} />
+          </p>
+        )}
         {typing && onNumber && (
           <NumberForm order={order} onSave={given => onNumber(order.key, given)} onClose={() => setTyping(false)} />
+        )}
+        {sendingBack && onReturn && (
+          <NumberForm
+            order={order}
+            forReturn
+            onSave={sent => onReturn(order.key, sent)}
+            onClose={() => setSendingBack(false)}
+          />
         )}
         {/* The links first (the label, the site's page), then what you can do here, in grey. */}
         <p className="links">
@@ -315,6 +340,11 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
           {onNumber && !typing && canGiveNumber(order) && (
             <button type="button" onClick={() => setTyping(true)}>
               {order.numberByYou ? 'Change number' : 'Add tracking number'}
+            </button>
+          )}
+          {onReturn && !sendingBack && (order.returned || canSendBack(order)) && (
+            <button type="button" onClick={() => setSendingBack(true)}>
+              {order.returned ? 'Change return' : 'Sent back'}
             </button>
           )}
           {onFollow && isFollowable(order) && (

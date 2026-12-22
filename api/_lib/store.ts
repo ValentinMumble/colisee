@@ -562,6 +562,23 @@ export function setNumber(key: string, given: ReturnType<typeof trackingOf> | nu
   });
 }
 
+/**
+ * Marks a purchase sent back, with the return parcel's number and Track link if you gave one, or takes the mark away
+ * (null). Says whether the order is there.
+ */
+export function setReturned(key: string, given: ReturnType<typeof trackingOf> | undefined | null): Promise<boolean> {
+  return alone(async () => {
+    const [order] = await ordersAt([key]);
+    if (!order) return false;
+    const {returned, ...rest} = order;
+    await writeOrders([
+      null === given ? rest : {...rest, returned: {at: returned?.at ?? new Date().toISOString(), ...given}},
+    ]);
+
+    return true;
+  });
+}
+
 /** Says whether a sale resells a purchase, for a pair Colisée was unsure of (or any other). */
 export async function answerPair(sale: string, purchase: string, same: boolean): Promise<void> {
   await redis().hset(PAIRS, {[`${sale} ${purchase}`]: same ? 'same' : 'different'});
