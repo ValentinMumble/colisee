@@ -218,7 +218,7 @@ const CHANGES_KEPT = 200;
 const MANY = 200;
 /** How long PACKED serves: each day all the orders are read once, whatever the count says. */
 const PACKED_FOR = 24 * 60 * 60 * 1000;
-/** PACKED is made again once this many orders changed since: reading them costs more than the new copy saves. */
+/** PACKED is made again once this many orders (or changes) came since: reading them costs more than a new copy. */
 const REPACK_AFTER = 60;
 /** The orders as this server last read or wrote them, kept between calls. */
 let held: Held | null = null;
@@ -265,7 +265,9 @@ async function fromPacked({orders: version = 0, packed, packedAt = 0}: Versions)
   const started: Held = {version: kept.version, logged: kept.logged, readAt: Date.now(), orders};
   const caughtUp = started.version === version ? started : await withChanges(started, version);
   if (!caughtUp) return null;
-  if (!near && REPACK_AFTER < changedBetween(orders, caughtUp.orders)) await pack(caughtUp, packedAt);
+  // PACKED follows too, even while the cache answers: Tillroll starts from it.
+  const behind = near ? version - packed : changedBetween(orders, caughtUp.orders);
+  if (REPACK_AFTER < behind) await pack(caughtUp, packedAt);
   else if (!near || caughtUp !== started) await remember(NEAR_ORDERS, {...packedOf(caughtUp), packedAt}, NEAR_FOR);
 
   return caughtUp;

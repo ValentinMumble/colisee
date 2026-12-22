@@ -340,6 +340,19 @@ describe("A server that starts on Vercel, with Vercel's cache", () => {
     expect(wholeReads).toBe(0);
   });
 
+  it('keeps the copy in Redis near too, as Tillroll reads it', async () => {
+    await (await start()).allOrders();
+    for (let count = 0; count < 61; count++) {
+      await writeOrders([{...bell, price: count}]);
+      if (59 === count) await (await start()).allOrders();
+      if (59 === count) expect(hashes[VERSIONS].packed).toBe(1);
+    }
+    await (await start()).allOrders();
+
+    expect(hashes[VERSIONS].packed).toBe(hashes[VERSIONS].orders);
+    expect(values[PACKED]).toMatchObject({version: hashes[VERSIONS].orders});
+  });
+
   it('reads them all once a day', async () => {
     await (await start()).allOrders();
     hashes[VERSIONS].packedAt = Date.now() - 25 * 60 * 60 * 1000;
