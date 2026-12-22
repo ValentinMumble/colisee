@@ -2,6 +2,7 @@ import {gunzipSync, gzipSync} from 'node:zlib';
 import {isDeepStrictEqual} from 'node:util';
 import {Redis} from '@upstash/redis';
 import type {Ad, AdsPage} from './ads.js';
+import {recall, remember} from './cache.js';
 import {readablePage, sameNumber, trackPageOf, type Scans} from './carriers.js';
 import {HttpError} from './http.js';
 import {
@@ -223,26 +224,49 @@ const REPACK_AFTER = 60;
 let held: Held | null = null;
 
 type Packed = {version: number; logged: number; orders: string};
+/** The copy in Vercel's cache, later than PACKED: good while PACKED is still the one it was made from (`packedAt`). */
+type Near = Packed & {packedAt: number};
+
+/** The names of the copies in Vercel's cache (cache.ts), and how long they stay there, in seconds. */
+const NEAR_ORDERS = 'orders';
+const NEAR_OTHERS = 'others';
+const NEAR_FOR = 24 * 60 * 60;
+
+const packedOf = ({version, logged, orders}: Held): Packed => ({
+  version,
+  logged,
+  orders: gzipSync(JSON.stringify(orders)).toString('base64'),
+});
 
 /** Keeps the orders compressed for the servers that start later. Failing only costs them a longer read. */
-async function pack({version, logged, orders}: Held, packedAt: number): Promise<void> {
-  const packed: Packed = {version, logged, orders: gzipSync(JSON.stringify(orders)).toString('base64')};
+async function pack(from: Held, packedAt: number): Promise<void> {
+  const packed = packedOf(from);
   try {
-    await redis().multi().set(PACKED, packed).hset(VERSIONS, {packed: version, packedAt}).exec();
+    await redis().multi().set(PACKED, packed).hset(VERSIONS, {packed: from.version, packedAt}).exec();
   } catch {
     // The next server to start tries again.
+    return;
   }
+  await remember(NEAR_ORDERS, {...packed, packedAt}, NEAR_FOR);
 }
 
-/** The orders from PACKED and the changes since; null when it is too old, or not there. */
+/**
+ * The orders from the copy in Vercel's cache, else from PACKED, and the changes since; null when it is too old, or not
+ * there. The copy in the cache follows, so the next server to start has only later changes to read.
+ */
 async function fromPacked({orders: version = 0, packed, packedAt = 0}: Versions): Promise<Held | null> {
-  if (undefined === packed || CHANGES_KEPT < version - packed || PACKED_FOR < Date.now() - packedAt) return null;
-  const kept = await redis().get<Packed>(PACKED);
+  if (undefined === packed || PACKED_FOR < Date.now() - packedAt) return null;
+  const found = await recall<Near>(NEAR_ORDERS);
+  const near = found && packedAt === found.packedAt && version - found.version <= CHANGES_KEPT ? found : null;
+  if (!near && CHANGES_KEPT < version - packed) return null;
+  const kept = near ?? (await redis().get<Packed>(PACKED));
   if (!kept) return null;
   const orders = JSON.parse(gunzipSync(Buffer.from(kept.orders, 'base64')).toString()) as Record<string, Order>;
   const started: Held = {version: kept.version, logged: kept.logged, readAt: Date.now(), orders};
   const caughtUp = started.version === version ? started : await withChanges(started, version);
-  if (caughtUp && REPACK_AFTER < changedBetween(orders, caughtUp.orders)) await pack(caughtUp, packedAt);
+  if (!caughtUp) return null;
+  if (!near && REPACK_AFTER < changedBetween(orders, caughtUp.orders)) await pack(caughtUp, packedAt);
+  else if (!near || caughtUp !== started) await remember(NEAR_ORDERS, {...packedOf(caughtUp), packedAt}, NEAR_FOR);
 
   return caughtUp;
 }
@@ -333,10 +357,14 @@ type Others = {
 };
 let heldOthers: {version: number; others: Others} | null = null;
 
-/** Those, from this server's memory while nothing counted a change to them. Not to be changed in place. */
+/**
+ * Those, from this server's memory or Vercel's cache while nothing counted a change to them. Not to be changed in place.
+ */
 async function allOthers(): Promise<Others> {
   const version = (await readVersions())?.others;
   if (undefined !== version && heldOthers?.version === version) return heldOthers.others;
+  const near = undefined === version ? null : await recall<NonNullable<typeof heldOthers>>(NEAR_OTHERS);
+  if (near && near.version === version) return (heldOthers = near).others;
   const read = async <Value>(key: string) => (await redis().hgetall<Record<string, Value>>(key)) ?? {};
   const [conversations, ads, soldInPerson, ignored, markedDone, pairs] = await Promise.all([
     read<string>(LEBONCOIN_CONVERSATIONS),
@@ -348,6 +376,7 @@ async function allOthers(): Promise<Others> {
   ]);
   const others = {conversations, ads, soldInPerson, ignored, markedDone, pairs};
   heldOthers = undefined === version ? null : {version, others};
+  if (heldOthers) await remember(NEAR_OTHERS, heldOthers, NEAR_FOR);
 
   return others;
 }

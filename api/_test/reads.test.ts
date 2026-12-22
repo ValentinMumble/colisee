@@ -86,6 +86,15 @@ vi.mock('@upstash/redis', () => {
   return {Redis};
 });
 
+/** A stand-in for Vercel's cache, which only answers on Vercel. */
+const near = new Map<string, string>();
+vi.mock('@vercel/functions', () => ({
+  getCache: () => ({
+    get: async (name: string) => (near.has(name) ? JSON.parse(near.get(name)!) : null),
+    set: async (name: string, value: unknown) => void near.set(name, JSON.stringify(value)),
+  }),
+}));
+
 process.env.KV_REST_API_URL = 'https://example.com';
 process.env.KV_REST_API_TOKEN = 'made-up';
 process.env.COLISEE_LOCAL = '1';
@@ -286,6 +295,68 @@ describe('A server that starts', () => {
     hashes[ORDERS] = {...hashes[ORDERS], [bell.key]: {...bell, title: 'Written by older code'}};
     hashes[VERSIONS].orders = Number(hashes[VERSIONS].orders) + 1;
     expect(await whole()).toBe(1);
+  });
+});
+
+describe("A server that starts on Vercel, with Vercel's cache", () => {
+  const start = async () => {
+    vi.resetModules();
+    keysRead = [];
+    ordersRead = [];
+    wholeReads = 0;
+
+    return await import('../_lib/store.js');
+  };
+  const PACKED = 'colisee:orders-packed';
+
+  beforeEach(() => {
+    near.clear();
+    vi.stubEnv('VERCEL', '1');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('reads from Redis only the orders changed since the last one started', async () => {
+    await (await start()).allOrders();
+    delete values[PACKED];
+    await writeOrders([{...bell, title: 'Changed'}]);
+
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect([ordersRead, wholeReads]).toEqual([[bell.key], 0]);
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect([ordersRead, wholeReads]).toEqual([[], 0]);
+  });
+
+  it('reads the copy in Redis when the cache forgot its own, or holds that of another day', async () => {
+    await (await start()).allOrders();
+    near.clear();
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect(wholeReads).toBe(0);
+    expect(near.has('orders')).toBe(true);
+
+    near.set('orders', JSON.stringify({...JSON.parse(near.get('orders')!), packedAt: 1, orders: 'not to be read'}));
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect(wholeReads).toBe(0);
+  });
+
+  it('reads them all once a day', async () => {
+    await (await start()).allOrders();
+    hashes[VERSIONS].packedAt = Date.now() - 25 * 60 * 60 * 1000;
+
+    expect(await (await start()).allOrders()).toEqual(hashes[ORDERS]);
+    expect(wholeReads).toBe(1);
+  });
+
+  it('reads the ads and your answers again only once one of them changed', async () => {
+    await (await start()).readOrders();
+    await (await start()).readOrders();
+    expect(keysRead).not.toContain('colisee:ignored');
+
+    await ignoreOrder(lamp.key, true);
+    const orders = await (await start()).readOrders();
+    expect(orders.find(order => lamp.key === order.key)?.ignored).toBe(true);
+    expect(keysRead).toContain('colisee:ignored');
   });
 });
 
