@@ -151,6 +151,49 @@ describe('Big Cartel', () => {
   });
 });
 
+describe('Magento', () => {
+  const html = `
+    <p>Votre commande #1000054321</p>
+    <table class="email-items">
+      <thead><tr><th class="item-info">Articles</th><th class="item-qty">Qté</th><th class="item-price">Prix</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="item-info"><p class="product-name">Hélice 5 pouces</p><p class="sku">SKU: HEL-5</p></td>
+          <td class="item-qty">4</td>
+          <td class="item-price"><span class="label">HT:</span> <span class="price">8,00 €</span>
+            <br><span class="label">TTC:</span> <span class="price">9,60 €</span></td>
+        </tr>
+        <tr>
+          <td class="item-info"><p class="product-name">Batterie 4S</p><p class="sku">SKU: BAT-4S</p></td>
+          <td class="item-qty">1</td>
+          <td class="item-price"><span class="price">25,00 €</span></td>
+        </tr>
+      </tbody>
+      <tfoot class="order-totals">
+        <tr class="subtotal"><th>Sous-total</th><td><span class="price">34,60 €</span></td></tr>
+        <tr class="grand_total"><th><strong>Total (HT)</strong></th><td><strong><span class="price">33,00 €</span></strong></td></tr>
+        <tr class="grand_total_incl"><th><strong>Total (TTC)</strong></th><td><strong><span class="price">39,60 €</span></strong></td></tr>
+      </tfoot>
+    </table>`;
+
+  it('reads an order: its number, each item at its price with tax, and the total with tax', () => {
+    const [fact] = readMailOf('boutique@example-drones.fr', {
+      name: 'Example Drones',
+      subject: 'Confirmation de votre commande Example Drones',
+      html,
+    });
+
+    expect(fact).toMatchObject({
+      site: 'shop',
+      side: 'purchase',
+      id: 'example-drones.fr/1000054321',
+      shop: 'Example Drones',
+      title: 'Batterie 4S + 1 more',
+      price: 3960,
+    });
+  });
+});
+
 describe('Shopify themes', () => {
   it("reads a parcel's mail: its carrier from the plain text's link, and no item, as it gives no price", () => {
     const [fact] = readMailOf('orders@example-vases.com', {

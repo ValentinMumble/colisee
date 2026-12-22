@@ -15,7 +15,7 @@ one-off; reads are free).
 
 Your mail fills in the rest: the same machine sends Colisée each new mail of a Gmail label (🛒, where order mails go),
 Amazon's and Fnac's recent mails, the tracking mails of Vinted, Leboncoin and the carriers, and the parcel mails of shops you labelled a mail of lately. Readers in `api/_lib/mail/` (one
-per shop, plus the Shopify, PrestaShop and WooCommerce layouts many shops share) turn a shop's mail into its order, and
+per shop, plus the Shopify, PrestaShop, WooCommerce and Magento layouts many shops share) turn a shop's mail into its order, and
 a pick-up point's mail into a step of the parcel's order. Leboncoin's and Vinted's move their orders on: sold, handed to
 the carrier, delivered, finished; Vinted Go's "we have your parcel" also gives the sale its number. A mail in words no reader knows still moves on the order or parcel whose number it names (`api/_lib/mail/unknown.ts`), and one Colisée got nothing from is sent again after each deploy. A mail from a site Colisée also reads (Amazon, Vinted,
 Decathlon...) lands on that site's order and only fills in what its pages did not give. An order needs an item and a

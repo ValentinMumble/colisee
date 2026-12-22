@@ -1,7 +1,7 @@
-// The layouts several shops share, other than Shopify's own (shopify.ts): PrestaShop's and WooCommerce's order mails,
-// Big Cartel's, and the mails of Shopify and Wix shops with a theme of their own. PayPal's receipts are left out (PAYPAL
-// says why). A mail gives an order only when it names at least one item and the price paid: one that does not (a
-// payment notice, a "sent" mail, a receipt) gives nothing, rather than a guess.
+// The layouts several shops share, other than Shopify's own (shopify.ts): PrestaShop's, WooCommerce's and Magento's
+// order mails, Big Cartel's, and the mails of Shopify and Wix shops with a theme of their own. PayPal's receipts are left
+// out (PAYPAL says why). A mail gives an order only when it names at least one item and the price paid: one that does
+// not (a payment notice, a "sent" mail, a receipt) gives nothing, rather than a guess.
 
 import {decodeEntities} from '../entities.js';
 import {named, type Fact, type Stage} from '../orders.js';
@@ -326,6 +326,45 @@ const readBigCartel = (mail: Mail, url: URL): Fact[] => {
   });
 };
 
+/** The text of the first element of a class inside some HTML: "Antenne" for `<p class="product-name">Antenne</p>`. */
+const classText = (html: string, name: string): string | undefined =>
+  html.match(new RegExp(`class="${name}"[^>]*>([\\s\\S]*?)</`, 'i'))?.[1];
+
+/** The last price (`<span class="price">`) in some HTML: the price with tax when a line shows it without, then with. */
+const lastPrice = (html: string | undefined): string | undefined =>
+  [...(html ?? '').matchAll(/class="price"[^>]*>([^<]+)</gi)].at(-1)?.[1];
+
+/**
+ * Magento's order mail ("Votre commande #1000012345", "Your Order #000012345"): its `email-items` table, a row per
+ * item (`product-name`, then `item-price`, without tax then with), and its totals, with tax (`grand_total_incl`) when
+ * it shows both. Its shipment mail names no price, and gives nothing.
+ */
+const readMagento = (mail: Mail, url: URL): Fact[] => {
+  const html = mail.html ?? '';
+  const number = `${mail.subject}\n${textLines(mail).join('\n')}`.match(
+    /\b(?:commande|order|bestellung)\s*(?:n[°o]\.?)?\s*#\s*(\d{5,})/i,
+  )?.[1];
+  if (!number) return [];
+  const body = html.match(/class="email-items"[^>]*>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/i)?.[1] ?? '';
+  const items = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].flatMap(([, row]) => {
+    const name = textOf(classText(row, 'product-name') ?? '');
+    const cell = row.match(/class="item-price"[^>]*>([\s\S]*?)<\/td>/i)?.[1];
+
+    return name ? [{name, ...moneyOf(textOf(lastPrice(cell) ?? ''))}] : [];
+  });
+  const totalRow = (name: string) => html.match(new RegExp(`<tr class="${name}"[^>]*>([\\s\\S]*?)</tr>`, 'i'))?.[1];
+  const total = lastPrice(totalRow('grand_total_incl') ?? totalRow('grand_total'));
+  const domain = senderDomain(mail, url) ?? linkedDomains(mail)[0] ?? siteDomain(url.hostname);
+
+  return orderOf(mail, {
+    domain,
+    number,
+    shop: shopNameOf(mail.name, domain),
+    items,
+    total: total ? textOf(total) : undefined,
+  });
+};
+
 /** A quantity on a line of its own: "x 1", "× 2", "Quantity: 1", "Qty: 1", "Quantité : 2". */
 const QUANTITY = /^(?:[x×]\s*\d{1,3}|(?:quantity|quantité|qty|qté|menge|anzahl)\s*:?\s*\d{1,3})$/i;
 
@@ -431,6 +470,11 @@ export const LAYOUTS: MailReader[] = [
   },
   {name: 'WooCommerce', test: mail => /woocommerce/i.test(mail.html ?? ''), read: readWooCommerce},
   {name: 'Big Cartel', from: /(^|\.)bigcartel\.(com|email)$/, read: readBigCartel},
+  {
+    name: 'Magento',
+    test: mail => /class="email-items"/i.test(mail.html ?? '') && /class="product-name"/i.test(mail.html ?? ''),
+    read: readMagento,
+  },
   {name: 'Shopify themes', test: mail => /shopify/i.test(mail.html ?? ''), read: readTheme},
   {name: 'Wix', test: mail => /wixstatic\.com/i.test(mail.html ?? ''), read: readTheme},
 ];
