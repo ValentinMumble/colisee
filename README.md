@@ -17,7 +17,7 @@ Your mail fills in the rest: the same machine sends Colisée each new mail of a 
 Amazon's and Fnac's recent mails, the tracking mails of Vinted, Leboncoin and the carriers, and the parcel mails of shops you labelled a mail of lately. Readers in `api/_lib/mail/` (one
 per shop, plus the Shopify, PrestaShop, WooCommerce and Magento layouts many shops share) turn a shop's mail into its order, and
 a pick-up point's mail into a step of the parcel's order. Leboncoin's and Vinted's move their orders on: sold, handed to
-the carrier, delivered, finished; Vinted Go's "we have your parcel" also gives the sale its number. A mail in words no reader knows still moves on the order or parcel whose number it names (`api/_lib/mail/unknown.ts`), and one Colisée got nothing from is sent again after each deploy. A mail from a site Colisée also reads (Amazon, Vinted,
+the carrier, delivered, finished; Vinted Go's "we have your parcel" also gives the sale its number, and its "arrives today" sets the day on a purchase. A mail in words no reader knows still moves on the order or parcel whose number it names (`api/_lib/mail/unknown.ts`), and one Colisée got nothing from is sent again after each deploy. A mail from a site Colisée also reads (Amazon, Vinted,
 Decathlon...) lands on that site's order and only fills in what its pages did not give. An order needs an item and a
 price; apps, downloads and bills are left out. Nothing is sent anywhere else.
 
@@ -76,7 +76,7 @@ are not read from there: they need a browser signed in to them (Vinted answers o
 `scripts/mail-watch.py` (Python 3.7+, standard library only) runs there the same way, every 30 minutes by day (08:00 to 22:00), then at 00:00, 02:00 and 06:00, each time fetching the script from this repo first. How often each watcher checks is chosen on Usage's Watchers card
 (Redis `colisee:watch-every`, minutes, 0 for never): one started too early ends at once. Its "run now" starts the Mac's. `scripts/mail-idle.py` also runs on the Pi, always: it keeps two connections open to Gmail (IMAP IDLE), on All Mail and on the 🛒 label, and starts the watcher 30 seconds after a mail comes in or is moved into 🛒 (once for a mail both see). It reads Gmail
 over IMAP with an app password (the mails stay unread) and posts each new mail to `/api/capture` as site `mail`. It keeps
-the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Each run ends with
+the Gmail ids it sent; a tracking mail whose order Colisée doesn't have yet is sent again later. Its log says of each mail whether it went to the Trash or why it stays. Each run ends with
 `{site: "mail", checked: true}`, the time the app shows as "Mails". `--trash` also moves
 the tracking mails Colisée used to Gmail's Trash, and Vinted's and Leboncoin's notices (ad online, changed or removed,
 money on its way to your bank), never the label's nor one you must act on, and labels each mail Colisée took something from `colisee/pi` or `colisee/mac`, by the machine that sent it. Vinted's "Confirmation requise" marks the purchase delivered, then goes. A mail with your pick-up code (Mondial Relay, Chronopost Pickup) becomes a

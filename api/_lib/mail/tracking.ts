@@ -556,6 +556,25 @@ const readVintedDropOff = (mail: Mail): Scans[] => {
   ];
 };
 
+/**
+ * Vinted Go's "Ton colis arrive aujourd'hui !": a parcel you bought, by its tracking number, out for delivery to its
+ * pick-up point. Another mail says when it is there.
+ */
+const readVintedArrivesToday = (mail: Mail): Scans[] => {
+  const number = mail.subject.match(/^ton colis arrive aujourd.hui\s*!?\s*#([A-Z0-9]{8,30})$/i)?.[1];
+  const sent = sentAt(mail);
+  if (!number || !sent) return [];
+
+  return [
+    {
+      trackingNumber: number.toUpperCase(),
+      stage: 'shipped',
+      steps: [{at: sent, label: 'Out for delivery'}],
+      expected: {day: parisClock(Date.parse(sent)).until},
+    },
+  ];
+};
+
 /** Leboncoin's mails with nothing to keep or do: your ad is online, changed or removed, money on its way to your bank. */
 const LEBONCOIN_NOTICES = [
   /^(la modification de )?votre annonce .+ est en ligne$/i,
@@ -613,7 +632,7 @@ export const TRACKING: MailReader[] = [
     name: 'Vinted',
     from: /(^|\.)vinted\.(fr|com)$/,
     read: readVinted,
-    scans: readVintedDropOff,
+    scans: mail => [...readVintedDropOff(mail), ...readVintedArrivesToday(mail)],
     notice: oneOf(VINTED_NOTICES),
     toSend: vintedToSend,
   },

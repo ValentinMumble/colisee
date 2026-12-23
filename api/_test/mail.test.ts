@@ -490,6 +490,25 @@ describe('Tracking mails', () => {
     ]);
   });
 
+  it("read Vinted Go's mail that a parcel arrives today as out for delivery, expected that day", () => {
+    const read = readMailPage('no-reply@vinted.com', {
+      subject: "Ton colis arrive aujourd'hui ! #1234567890123456",
+      html:
+        '<p>Date de livraison estimée</p><p>02/03/2026</p><p>Numéro de suivi :</p><p>1234567890123456</p>' +
+        '<p>Détails de la commande</p><p>An example brass bell</p><p>25.00 €</p>',
+    });
+
+    expect(read.facts).toEqual([]);
+    expect(read.scans).toEqual([
+      {
+        trackingNumber: '1234567890123456',
+        stage: 'shipped',
+        steps: [{at: '2026-03-02T09:00:00.000Z', label: 'Out for delivery'}],
+        expected: {day: '2026-03-02'},
+      },
+    ]);
+  });
+
   it('tell the notices, done with as they are, from the mails you still have to act on', () => {
     const notice = (sender: string, subject: string) =>
       isNotice(new URL(`mail://${sender}/1`), {source: 'tracking', subject, html: '<p>Bonjour</p>'});

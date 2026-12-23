@@ -514,6 +514,17 @@ describe('A mail that leaves you something to do', () => {
     expect(collected.collect).toBeUndefined();
   });
 
+  it("moves a parcel on by Vinted Go's mail that it arrives today, which may then go", async () => {
+    const arrives = (number: string) =>
+      send(`Ton colis arrive aujourd'hui ! #${number}`, 'Date de livraison estimée\n04/03/2026', 'vinted.com');
+
+    const answer = await arrives('10203040');
+    expect(answer).toMatchObject({read: 1, waiting: false});
+    expect(answer).not.toHaveProperty('keep');
+    expect((await allOrders())[parcel.key]).toMatchObject({stage: 'shipped', expected: {day: '2026-03-04'}});
+    expect(await arrives('99999999')).toMatchObject({read: 0, waiting: true});
+  });
+
   it('gives the code of a parcel of no order it knows too', async () => {
     hashes[ORDERS] = {};
 

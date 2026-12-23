@@ -288,6 +288,11 @@ def has_come():
     return os.path.exists(CAME) and time.time() - os.path.getmtime(CAME) < CAME_LASTS
 
 
+# Why a mail stays, for the log.
+NO_ORDER = 'Colisée has no order for it yet, tried again when its orders change'
+NOT_UNDERSTOOD = 'not understood, tried again after the next update of Colisée'
+
+
 def is_waiting(sent, of, version):
     """
     Whether that mail or text already got "waiting" with Colisée's orders as they are: sending it again would get the same
@@ -356,6 +361,44 @@ def told_of(answer):
     """What Colisée made of a mail or a text, for the log: " [new order]", " [shipped]", or nothing."""
     told = 'new order' if answer.get('added') else 'refunded' if answer.get('refunded') else answer.get('stage')
     return ' [%s]' % told if told else ''
+
+
+def why_stays(answer, source, trash):
+    """Why a mail Colisée read is not moved to the Trash, for the log; None when it is."""
+    # Amazon's, Fnac's or a shop's mail of an order stays, and so does the one with a locker's code; their other parcel
+    # mails go, and their refunds once kept on the order.
+    # One read only by a number in it stays when it may hold more (a code, a carrier's question).
+    is_step = (
+        source not in ('recent', 'shop')
+        or answer.get('stage') in ('shipped', 'delivered', 'done')
+        or answer.get('refunded')
+    )
+    if 'label' == source:
+        return "%s mails are never moved" % LABEL
+    if not is_step:
+        return 'an order mail, only parcel mails and refunds go'
+    if answer.get('keep'):
+        return 'it may hold something for you (a code, a question)'
+    return None if trash else 'this check was run without --trash'
+
+
+def tell_left(imap, uids, ids, sent):
+    """Names the mails left from earlier checks, outside the label, each with why it is still there."""
+    if not uids:
+        return
+    _, lines = imap.uid('FETCH', b','.join(uids), '(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])')
+    for line in lines:
+        if not isinstance(line, tuple):
+            continue
+        of = ids[re.search(rb'UID (\d+)', line[0]).group(1)]
+        header = email.message_from_bytes(line[1], policy=email.policy.default)
+        address = email.utils.parseaddr(str(header['from'] or ''))[1]
+        why = sent.get('why:' + of) or (
+            # Mails handled before the reasons were noted.
+            NO_ORDER if of not in sent else 'read before' if sent[of] else NOT_UNDERSTOOD
+        )
+        say('  left %s: %s' % (address, str(header['subject'] or '')[:70]))
+        say('    stays: %s' % why)
 
 
 def reminder_of(answer):
@@ -494,8 +537,20 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
         and ids[uid] not in skip
         and (again or not is_settled(sent, ids[uid], source, version))
     ]
-    say('%s: %d mails, %d to send' % (source, len(uids), len(todo)))
+    under_label = sum(1 for uid in uids if ids.get(uid) in skip)
+    told = ', %d under %s' % (under_label, LABEL) if under_label else ''
+    say('%s: %d mails, %d to send%s' % (source, len(uids), len(todo), told))
+    if 'label' != source:
+        left = [uid for uid in uids if uid in ids and ids[uid] not in skip and uid not in todo]
+        tell_left(imap, left, ids, sent)
     to_trash, handled = [], []
+
+    def stays(uid, why):
+        # Kept for the next checks, which do not send the mail again but still say why it is there.
+        if 'label' != source:
+            sent['why:' + ids[uid]] = why
+        say('    stays: %s' % why)
+
     for start in range(0, len(todo), BATCH):
         _, lines = imap.uid('FETCH', b','.join(todo[start : start + BATCH]), '(UID BODY.PEEK[])')
         for line in lines:
@@ -509,6 +564,7 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 say('  %s refused (%d): %s' % (capture['url'], error.code, error.read()[:200]))
                 if 401 == error.code:
                     sys.exit('Problem: Colisée refused the key.')
+                say('    stays: tried again at the next check')
                 continue
             # A parcel to collect, a sale to confirm or send: once its reminder is made, its mail has nothing more to
             # say, unless it holds the code to send it with: that one stays, and is sent again until the parcel is.
@@ -518,13 +574,18 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             if remind(answer, target, auth):
                 if not answer.get('read'):
                     handled.append(uid)
+                # The sender only: a subject may give the code.
+                say('    asked for by a mail of %s' % capture['body']['from'])
                 if (answer.get('send') or {}).get('keep'):
                     wait(sent, ids[uid], version)
+                    stays(uid, 'it holds the code to send the parcel with, until it is sent')
                     continue
                 if trash:
                     to_trash.append(uid)
+                    say('    to the Trash')
                 else:
                     sent[ids[uid]] = 1
+                    stays(uid, why_stays(answer, source, trash) or 'its reminder is made')
                 continue
             # A tracking or Amazon mail whose order Colisée does not have yet (the site not read since it was bought), or
             # whose parcel you have to collect or send, is sent again when Colisée's orders changed, until the order is
@@ -533,25 +594,23 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
             if 'label' != source and answer.get('waiting'):
                 if reminder_of(answer):
                     say('  no reminder yet for %s' % mail)
+                    stays(uid, 'its reminder could not be made, tried again at the next check')
                 else:
                     wait(sent, ids[uid], version)
                     say('  no order yet for %s' % mail)
+                    stays(uid, NO_ORDER)
                 continue
             if answer.get('read'):
                 say('  read %s%s' % (mail, told_of(answer)))
-                # Amazon's, Fnac's or a shop's mail of an order stays, and so does the one with a locker's code; their other
-                # parcel mails go, and their refunds once kept on the order.
-                # One read only by a number in it stays when it may hold more (a code, a carrier's question).
-                is_step = (
-                    source not in ('recent', 'shop')
-                    or answer.get('stage') in ('shipped', 'delivered', 'done')
-                    or answer.get('refunded')
-                )
-                if trash and is_step and not answer.get('keep'):
+                why = why_stays(answer, source, trash)
+                if not why:
                     to_trash.append(uid)
+                    say('    to the Trash%s' % (', a notice with nothing to do' if answer.get('notice') else ''))
                     continue
+                stays(uid, why)
             else:
                 say('  nothing in %s' % mail)
+                stays(uid, 'no order Colisée can read in it' if 'label' == source else NOT_UNDERSTOOD)
                 if 'label' != source and version is not None:
                     sent['unread:' + ids[uid]] = deployment(version)
             sent[ids[uid]] = answer.get('read', 0)
@@ -565,6 +624,8 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
         imap.uid('MOVE', b','.join(to_trash), quoted(trash_folder))
         # Noted only now: when the connection drops before this, the next check sends them again and moves them.
         sent.update((ids[uid], 1) for uid in to_trash)
+        for uid in to_trash:
+            sent.pop('why:' + ids[uid], None)
         say('  %d moved to the Trash' % len(to_trash))
     return set(ids.values())
 
