@@ -23,6 +23,9 @@ describe('readTypedNumber', () => {
     expect(carrierOf('12345678')).toBe('Mondial Relay');
     expect(carrierOf('00AB1234')).toBe('GLS');
     expect(carrierOf('1Z00000000000000AA')).toBe('UPS');
+    expect(carrierOf('87000000000000A')).toBe('La Poste');
+    expect(carrierOf('87000000000000')).toBe('La Poste');
+    expect(carrierOf('12345678901234')).toBe('DPD');
     expect(carrierOf('123456789012345678')).toBeUndefined();
   });
 

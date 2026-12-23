@@ -23,7 +23,7 @@ import {
   tiesOf,
   withShipmentOrders,
 } from './orders.js';
-import {pageOfNumber, type trackingOf} from './numbers.js';
+import {carrierOfNumber, pageOfNumber, type trackingOf} from './numbers.js';
 import {withShopPhoto} from './photos.js';
 import {settledToday} from './shops.js';
 import {countTraffic} from './traffic.js';
@@ -429,9 +429,16 @@ const salesInPerson = (ads: Record<string, Ad>, marks: Record<string, string>, o
 /**
  * Track ↗ goes to the carrier that has the parcel now: the Track page the extension last read with the latest scan, or,
  * for a Shop2Shop by Chronopost parcel that Vinted links to DPD Germany (its first leg), Chronopost's page, which shows
- * both legs.
+ * both legs. A number that came with no carrier and no link (Discogs' mails) gets those its shape tells.
  */
 const withTrackLink = (order: Order): Order => {
+  const {trackingNumber: number, carrier, trackingUrl} = order;
+  const told = number && !carrier && !trackingUrl ? carrierOfNumber(number.replace(/\s+/g, '')) : undefined;
+  if (told && number) {
+    const link = order.trackPage ?? pageOfNumber(told, number.replace(/\s+/g, ''));
+
+    return {...order, carrier: told, ...(link ? {trackingUrl: link} : {})};
+  }
   const shop2shop =
     order.trackingNumber && /chronopost/i.test(order.carrier ?? '') && /dpd\.de/i.test(order.trackingUrl ?? '')
       ? trackPageOf('www.chronopost.fr', order.trackingNumber.replace(/\s+/g, ''))

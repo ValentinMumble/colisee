@@ -750,6 +750,8 @@ it('gives the extension the Track pages of the parcels on their way, not read la
   });
   const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
   const page = (number: number) => `https://vintedgo.com/fr/tracking/${number}`;
+  hashes[ORDERS] = {};
+  hashes[VERSIONS] = {orders: 100, others: 1};
   await writeOrders([
     on('ebay:21', {trackingUrl: page(21), scansRead: {extension: daysAgo(1)}}),
     on('ebay:22', {trackingUrl: page(22)}),
@@ -924,6 +926,29 @@ describe('a tracking number you give', () => {
   it('refuses a text with no number, and an order it does not know', async () => {
     expect((await says({number: 'soon'})).status).toBe(422);
     expect((await says({key: 'shop:nowhere/1', number})).status).toBe(404);
+  });
+});
+
+describe('a tracking number that came with no carrier', () => {
+  it('gets the carrier its shape tells, whose page is then read', async () => {
+    const number = '87000000000000A';
+    const page = `https://www.laposte.fr/outils/suivre-vos-envois?code=${number}`;
+    const letter: Order = {
+      key: 'shop:example.com/1',
+      site: 'shop',
+      side: 'purchase',
+      title: 'A brass record',
+      stage: 'shipped',
+      trackingNumber: number,
+      timeline: [],
+    };
+    const strange: Order = {...letter, key: 'shop:example.com/2', trackingNumber: '123456789012345678'};
+    await writeOrders([letter, strange]);
+
+    const orders = await readOrders();
+    expect(orders.find(order => letter.key === order.key)).toMatchObject({carrier: 'La Poste', trackingUrl: page});
+    expect(orders.find(order => strange.key === order.key)?.carrier).toBeUndefined();
+    expect(await trackPagesToRead()).toContain(page);
   });
 });
 

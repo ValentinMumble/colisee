@@ -48,6 +48,8 @@ const SHAPES: [RegExp, NumberCarrier][] = [
   [/^[A-Z]{2}\d{9}[A-Z]{2}$/, 'La Poste'],
   [/^\d[A-Z]\d{11}$/, 'Colissimo'],
   [/^179\d{13}$/, 'Vinted Go'],
+  // Tracked letters: 14 digits, sometimes with a check letter.
+  [/^87\d{12}[A-Z]?$/, 'La Poste'],
   [/^\d{14}$/, 'DPD'],
   [/^\d{8}$/, 'Mondial Relay'],
   [/^(?=.*[A-Z])[A-Z0-9]{8}$/, 'GLS'],

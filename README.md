@@ -133,7 +133,7 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   Usage's Watchers card can make these reads, and the Track pages' below, less frequent or turn them off.
 - On a carrier's Track page (Mondial Relay, Vinted Go, La Poste and Colissimo, Chronopost and Shop2Shop, DPD,
   Relais Colis, GLS, Orange Connex) it copies the page, and its scans join the timeline of the order with that tracking
-  number (`api/_lib/carriers.ts`; an order with no number takes one from you, typed or from a link, by "Add tracking number"; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, GLS, Orange Connex, and Amazon's own page). Every 3 hours it opens
+  number (`api/_lib/carriers.ts`; an order with no number takes one from you, typed or from a link, by "Add tracking number"; one that came with no carrier gets the one its shape tells; read so far: Chronopost and Shop2Shop, Mondial Relay, Vinted Go, La Poste, GLS, Orange Connex, and Amazon's own page). Every 3 hours it opens
   the pages of the parcels on their way itself, Amazon's too, one at a time in a background tab that closes once read. Where the site and the carrier tell the same moment, the
   carrier's scan, with its place, is the one shown. La Poste's planned day and time window, or Fnac's estimated
   days, show as the order's "Expected" line. When Orange Connex (eBay) or 17TRACK names the carrier that takes the parcel for its last stretch,
