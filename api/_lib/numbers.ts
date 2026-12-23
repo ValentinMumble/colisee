@@ -41,6 +41,10 @@ const PAGES: Partial<Record<NumberCarrier, (code: string, postcode?: string) => 
 export const pageOfNumber = (carrier: NumberCarrier, number: string, postcode?: string): string | undefined =>
   PAGES[carrier]?.(encodeURIComponent(number), postcode);
 
+/** The postcode a Track link holds (Mondial Relay's). */
+export const postcodeIn = (link: string | undefined): string | undefined =>
+  link && URL.canParse(link) ? (new URL(link).searchParams.get('CodePostal') ?? undefined) : undefined;
+
 /** The carrier a number's shape tells. One from a foreign post (UA000000000NL) is La Poste's once in France. */
 const SHAPES: [RegExp, NumberCarrier][] = [
   [/^1Z[A-Z0-9]{16}$/, 'UPS'],

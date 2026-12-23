@@ -2,6 +2,7 @@ import {useState, type FormEvent} from 'react';
 import {
   isNumberCarrier,
   NUMBER_CARRIERS,
+  postcodeIn,
   readTypedNumber,
   type NumberCarrier,
   type TypedNumber,
@@ -32,7 +33,8 @@ type NumberFormProps = {
 
 /**
  * A parcel's tracking number, typed or pasted, or the link a shop gives: the number in it shows under the field, with
- * its carrier chosen from its shape, for you to change. Mondial Relay's page opens only with the postcode it goes to.
+ * its carrier chosen from its shape, for you to change. Mondial Relay's page opens only with the postcode of the point
+ * the parcel goes to: with your home's, it finds nothing.
  */
 export const NumberForm = (props: NumberFormProps) => {
   const {order, onClose, forReturn} = props;
@@ -45,7 +47,9 @@ export const NumberForm = (props: NumberFormProps) => {
   const [picked, setPicked] = useState<string>(
     yours ? ((forReturn ? order.returned?.carrier : order.carrier) ?? 'other') : '',
   );
-  const [postcode, setPostcode] = useState('');
+  const [postcode, setPostcode] = useState(
+    yours ? (postcodeIn((forReturn ? order.returned : order)?.trackingUrl) ?? '') : '',
+  );
   const typed = readTypedNumber(text);
   const choice = picked || typed?.carrier || 'other';
   const carrier = isNumberCarrier(choice) ? choice : undefined;
@@ -101,8 +105,8 @@ export const NumberForm = (props: NumberFormProps) => {
           inputMode="numeric"
           value={postcode}
           onChange={event => setPostcode(event.target.value)}
-          placeholder="Postcode"
-          aria-label="Postcode it goes to"
+          placeholder="Pick-up postcode"
+          aria-label="Postcode of the pick-up point it goes to"
         />
       )}
       <button type="submit" className="save" disabled={!canSave}>

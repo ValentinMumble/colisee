@@ -1,7 +1,7 @@
 // The tracking numbers you type or paste on an order, all made up.
 import {describe, expect, it} from 'vitest';
 import {readablePage} from '../_lib/carriers.js';
-import {readTypedNumber, trackingOf} from '../_lib/numbers.js';
+import {postcodeIn, readTypedNumber, trackingOf} from '../_lib/numbers.js';
 
 describe('readTypedNumber', () => {
   it("takes the number out of a seller's link, and names La Poste for a foreign post's number", () => {
@@ -27,6 +27,12 @@ describe('readTypedNumber', () => {
     expect(carrierOf('87000000000000')).toBe('La Poste');
     expect(carrierOf('12345678901234')).toBe('DPD');
     expect(carrierOf('123456789012345678')).toBeUndefined();
+  });
+
+  it("finds the postcode again in Mondial Relay's link", () => {
+    expect(postcodeIn(trackingOf({number: '12345678'}, 'Mondial Relay', '75001').trackingUrl)).toBe('75001');
+    expect(postcodeIn(trackingOf({number: '12345678'}, 'Mondial Relay').trackingUrl)).toBeUndefined();
+    expect(postcodeIn(undefined)).toBeUndefined();
   });
 
   it('finds no number in words, or in a link that holds none', () => {
