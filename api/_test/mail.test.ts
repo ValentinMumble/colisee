@@ -2,7 +2,7 @@
 // through the readers' table as api/capture.ts sends a mail from scripts/mail-watch.py.
 import {describe, expect, it} from 'vitest';
 import {isKept, isNotice, readMailDriver, readMailPickup, readMailToSend} from '../_lib/mail.js';
-import type {Order} from '../_lib/orders.js';
+import {applyFact, type Order} from '../_lib/orders.js';
 import {tieFacts} from '../_lib/store.js';
 import {readMailOf, readMailPage} from './mails.js';
 
@@ -210,6 +210,44 @@ describe('Tracking mails', () => {
       stage: 'delivered',
       timeline: [{at: '2026-03-02T09:00:00.000Z', label: 'Delivered'}],
     });
+  });
+
+  it("read Leboncoin's refund once the seller has back what you sent, which ends the order", () => {
+    const at = '2026-03-02T09:00:00.000Z';
+    const subject = 'Votre commande Brass bell a été annulée par le vendeur';
+    const html = `<p>Le vendeur a annulé votre commande</p><p>Nous procédons au remboursement intégral*.</p>
+      <table><tr><td>Brass bell</td><td>40&nbsp;€</td></tr><tr><td>Frais de livraison</td><td>5,99 €</td></tr>
+      <tr><td>Total remboursé</td><td> 45,99 € </td></tr></table>`;
+    const facts = readMailOf('no.reply@leboncoin.fr', {subject, html});
+    expect(facts).toEqual([
+      {
+        site: 'leboncoin',
+        side: 'purchase',
+        title: 'Brass bell',
+        stage: 'cancelled',
+        timeline: [{at, label: 'Refunded'}],
+        refunds: [{at, amount: 4599}],
+      },
+    ]);
+    const came: Order = {
+      key: 'leboncoin:900',
+      site: 'leboncoin',
+      side: 'purchase',
+      title: 'Brass bell',
+      price: 4599,
+      stage: 'done',
+      createdAt: '2026-02-20T09:00:00.000Z',
+      timeline: [],
+      returned: {at: '2026-02-26T09:00:00.000Z', stage: 'delivered'},
+    };
+    const [tied] = tieFacts(facts, [came]);
+    expect(tied.id).toBe('900');
+    expect(applyFact(came, came.key, tied)).toMatchObject({stage: 'cancelled', refunds: [{amount: 4599}]});
+
+    // Called off with no amount named: cancelled, nothing said to be paid back.
+    const [cancelled] = readMailOf('no.reply@leboncoin.fr', {subject, html: '<p>Votre commande est annulée</p>'});
+    expect(cancelled).toMatchObject({stage: 'cancelled', timeline: [{label: 'Cancelled'}]});
+    expect(cancelled.refunds).toBeUndefined();
   });
 
   it('read the price your buyer paid, so the mail stands for a sale Colisée never read on Leboncoin', () => {

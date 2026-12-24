@@ -316,12 +316,39 @@ const readLeboncoinSale = (mail: Mail): Fact[] => {
 };
 
 /**
- * Leboncoin's mails: an order's summary, or a step of its parcel (the seller sent yours, the carrier has the one you
- * sent, your buyer got it). They name no order number: the ad they link to, else the title, ties them when saved.
+ * Leboncoin's "Votre commande <title> a été annulée par le vendeur": a purchase called off, or one you sent back once
+ * the seller has it, with what is paid back ("Total remboursé", fees included).
+ */
+const LEBONCOIN_CANCELLED = /^votre commande (.+) a été annulée(?: par .+)?$/i;
+const readLeboncoinCancelled = (mail: Mail): Fact[] => {
+  const title = mail.subject.trim().match(LEBONCOIN_CANCELLED)?.[1];
+  const at = sentAt(mail);
+  if (!title || !at) return [];
+  const lines = linesOf(mail);
+  const said = lines.findIndex(line => /^total remboursé/i.test(line));
+  const amount = said < 0 ? undefined : lines.slice(said, said + 3).find(line => /\d\s*€$/.test(line));
+  const price = amount ? moneyOf(amount.replace(/^\D+/, ''), 'EUR').price : undefined;
+
+  return [
+    {
+      site: 'leboncoin',
+      side: 'purchase',
+      title,
+      stage: 'cancelled',
+      timeline: [{at, label: price ? 'Refunded' : 'Cancelled'}],
+      ...(price ? {refunds: [{at, amount: price}]} : {}),
+    },
+  ];
+};
+
+/**
+ * Leboncoin's mails: an order's summary, its refund, or a step of its parcel (the seller sent yours, the carrier has the
+ * one you sent, your buyer got it). They name no order number: the ad they link to, else the title, ties them when saved.
  */
 const readLeboncoin = (mail: Mail, url: URL): Fact[] => {
   if (/^r[ée]capitulatif de votre commande/i.test(mail.subject)) return readLeboncoinSummary(mail, url);
   if (leboncoinToSend(mail)) return readLeboncoinSale(mail);
+  if (LEBONCOIN_CANCELLED.test(mail.subject.trim())) return readLeboncoinCancelled(mail);
   const step = LEBONCOIN_STEPS.find(one => one.subject.test(mail.subject));
   const title = step && mail.subject.match(step.subject)?.[1];
   const sent = sentAt(mail);
