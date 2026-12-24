@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {Ad} from '../_lib/ads.js';
-import type {Order} from '../_lib/orders.js';
+import type {Fact, Order} from '../_lib/orders.js';
 
 /** A stand-in for the shared Redis: each hash as a plain object, by its key, and each plain value. */
 const hashes: Record<string, Record<string, unknown>> = {};
@@ -12,7 +12,7 @@ vi.mock('@upstash/redis', () => ({
   },
 }));
 
-const {readOrders, tieToStored, mergeScans, ORDERS, ADS, SOLD_IN_PERSON, PAIRS, IGNORED} =
+const {readOrders, tieFacts, tieToStored, mergeScans, ORDERS, ADS, SOLD_IN_PERSON, PAIRS, IGNORED} =
   await import('../_lib/store.js');
 
 describe('readOrders', () => {
@@ -158,6 +158,35 @@ describe('A mail', () => {
     expect(await tieToStored([{...shipped, id: 'example-bikes.com/900000001'}])).toEqual([
       {...shipped, id: 'example-bikes.com/900000001'},
     ]);
+  });
+
+  it('goes to the shop order kept with nearly the same total, when they share an item and are numbered two ways', () => {
+    const kept: Order = {
+      key: 'shop:example-bikes.com/900000001',
+      site: 'shop',
+      side: 'purchase',
+      title: 'City Bike Two - Grey 58 cm + 1 more',
+      items: [{name: 'City Bike Two - Grey 58 cm'}, {name: 'Free mudguard'}],
+      price: 100500,
+      createdAt: '2026-03-01T00:00:00Z',
+      timeline: [],
+    };
+    const told = (id: string, price: number, name: string): Fact => ({
+      site: 'shop',
+      side: 'purchase',
+      id: `example-bikes.de/${id}`,
+      title: name,
+      items: [{name, price}],
+      price,
+      createdAt: '2026-03-01T17:00:00Z',
+    });
+    const idOf = (fact: Fact) => tieFacts([fact], [kept])[0].id;
+
+    expect(idOf(told('1001', 100000, 'Example City Bike Two - Grey 58 cm'))).toBe('example-bikes.com/900000001');
+    // Another item, another total, or a number written the same way: another order.
+    expect(idOf(told('1001', 100000, 'Example City Bike Three - Red'))).toBe('example-bikes.de/1001');
+    expect(idOf(told('1001', 90000, 'Example City Bike Two - Grey 58 cm'))).toBe('example-bikes.de/1001');
+    expect(idOf(told('900000002', 100000, 'Example City Bike Two - Grey 58 cm'))).toBe('example-bikes.de/900000002');
   });
 
   it('goes to the order whose site keys it by another id, when the mail names the number the shop prints', async () => {

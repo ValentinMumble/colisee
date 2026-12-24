@@ -1070,7 +1070,8 @@ const shopNameOf = (key: string): string =>
  * - one that names only its ad or its title (a Leboncoin mail) goes to the latest order on its side with that ad, else
  *   with that title, placed in the two months before the mail;
  * - a shop order already kept under another number (saved from the shop's account page: Shopify numbers an order two
- *   ways), the same shop, price and week, goes to that order;
+ *   ways), the same shop and week, with the same price or nearly (a discount only one of them tells) and an item in
+ *   common, goes to that order;
  * - one under the number a shop prints, where its site keys orders by another id (Fnac, PrestaShop), goes to the order
  *   with that `reference`;
  * - one with no title and no price (a shop's "shipped" mail) only adds to an order already kept.
@@ -1084,6 +1085,29 @@ export async function tieToStored(facts: Fact[]): Promise<Fact[]> {
 
 const sameTitle = (one: string | undefined, other: string): boolean =>
   one?.replace(/\s+/g, ' ').trim().toLowerCase() === other.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** An item both name, one of them maybe with its brand first: three words or more, the shorter name in the longer. */
+const sharesItem = (one: Pick<Order, 'title' | 'items'>, other: Pick<Fact, 'title' | 'items'>): boolean => {
+  const namesOf = ({title, items}: Pick<Fact, 'title' | 'items'>) =>
+    (items?.length ? items.map(item => item.name) : [title ?? '']).map(name =>
+      name.replace(/\s+/g, ' ').trim().toLowerCase(),
+    );
+  const isIn = (short: string, long: string) => 3 <= short.split(' ').length && long.includes(short);
+
+  return namesOf(one).some(name => namesOf(other).some(named => isIn(name, named) || isIn(named, name)));
+};
+
+/**
+ * Whether a shop's order is one kept with another total, a discount or a gift counted in only one of them: at most 2%
+ * apart, an item in common, and numbers of two lengths (its mail's and its account page's). Two numbers alike are two
+ * orders.
+ */
+const isToldTwice = (order: Order, key: string, fact: Fact): boolean =>
+  undefined !== order.price &&
+  undefined !== fact.price &&
+  Math.abs(order.price - fact.price) <= 0.02 * Math.max(order.price, fact.price) &&
+  order.key.split('/').at(-1)?.length !== key.split('/').at(-1)?.length &&
+  sharesItem(order, fact);
 
 /** What `tieToStored` does, over the orders given. */
 export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
@@ -1119,7 +1143,7 @@ export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
       order =>
         order.site === fact.site &&
         shopNameOf(order.key) === shopNameOf(key) &&
-        order.price === fact.price &&
+        (order.price === fact.price || isToldTwice(order, key, fact)) &&
         Math.abs(Date.parse(order.createdAt ?? '') - Date.parse(fact.createdAt ?? '')) < 7 * 86_400_000,
     );
 
