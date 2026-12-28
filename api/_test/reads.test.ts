@@ -20,6 +20,7 @@ vi.mock('@upstash/redis', () => {
       return hashes[key] ? copy(hashes[key]) : null;
     };
     hget = async (key: string, field: string) => hashes[key]?.[field] ?? null;
+    hkeys = async (key: string) => Object.keys(hashes[key] ?? {});
     hexists = async (key: string, field: string) => (hashes[key]?.[field] ? 1 : 0);
     hmget = async (key: string, ...fields: string[]) => {
       if ('colisee:orders' === key) ordersRead.push(...fields);
@@ -66,6 +67,7 @@ vi.mock('@upstash/redis', () => {
         hgetall: (key: string) => queue(() => this.hgetall(key)),
         hset: (key: string, entries: Record<string, unknown>) => queue(() => this.hset(key, entries)),
         hdel: (key: string, ...fields: string[]) => queue(() => this.hdel(key, ...fields)),
+        expire: () => queue(async () => 1),
         hincrby: (key: string, field: string, by: number) => queue(() => this.hincrby(key, field, by)),
         rpush: (key: string, value: unknown) => queue(() => this.rpush(key, value)),
         ltrim: (key: string, start: number) => queue(() => this.ltrim(key, start)),
@@ -1003,5 +1005,39 @@ describe('the parcel of a purchase you sent back', () => {
     expect(stored().returned?.stage).toBe('delivered');
     expect(stored().returned?.scansRead?.extension).toBeUndefined();
     expect(await isAsked()).toBe(false);
+  });
+});
+
+describe('a page from a shop no reader knows', () => {
+  afterEach(() => {
+    process.env.COLISEE_LOCAL = '1';
+    delete process.env.OWNER_KEY;
+  });
+
+  it('is kept by the live site until scripts/unread-pages.mjs takes it', async () => {
+    delete process.env.COLISEE_LOCAL;
+    process.env.OWNER_KEY = 'made-up-key';
+    const headers = {authorization: 'Bearer made-up-key', 'content-type': 'application/json'};
+    const send = async (body: unknown) =>
+      (
+        await capture(
+          new Request('https://colisee.example/api/capture', {method: 'POST', headers, body: JSON.stringify(body)}),
+        )
+      ).json();
+    const waiting = async () =>
+      (await asks(new Request('https://colisee.example/api/capture?open=unread', {headers}))).json();
+    const thanks = {
+      site: 'shop',
+      kind: 'page',
+      url: 'https://boutique.example/merci',
+      status: 200,
+      body: '<p>Merci</p>',
+    };
+
+    expect(await send(thanks)).toMatchObject({read: 0, kept: true});
+    const {page: kept} = await waiting();
+    expect(kept).toMatchObject({site: 'shop', url: thanks.url, body: thanks.body});
+    await send({unreadTaken: [kept.id]});
+    expect(await waiting()).toEqual({page: null});
   });
 });

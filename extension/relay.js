@@ -153,7 +153,7 @@
         background: #0b0b0b; border-left: 4px solid #00c46a; padding: 9px 12px; max-width: 320px;
         box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(0, 0, 0, 0.3); cursor: pointer;
         transition: opacity 300ms, transform 300ms; }
-      .box.held { border-left-color: #ffd400; }
+      .box.kept { border-left-color: #ffd400; }
       .box.paused { border-left-color: #5c5c58; }
       .box.unsaved, .box.missed { border-left-color: #ff2d2d; }
       .box.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
@@ -165,8 +165,8 @@
 
     const STATES = {
       saved: 'saved',
-      unsaved: 'not saved: is npm run dev running?',
-      held: 'kept for npm run dev',
+      unsaved: "not saved: Colisée didn't answer",
+      kept: 'kept, no reader yet',
       paused: 'paused',
     };
 

@@ -105,45 +105,6 @@ const remember = async entry => {
   }
 };
 
-/**
- * Pages Colisée has no reader for yet (a carrier's Track page). The live site reads nothing from
- * them and keeps no copy, so when `npm run dev` is not running they wait here, in the extension's own storage on this
- * Mac, and go to `npm run dev` the next time it answers: it keeps them in captures/ to write their readers from. Drop a
- * line once its reader is written.
- */
-const WANTED = [
-  [
-    'carrier',
-    /^(?!(www\.chronopost\.fr|www\.mondialrelay\.(com|fr)|vintedgo\.com|www\.orangeconnex\.com|www\.laposte\.fr|moncolis\.gls-france\.com)\/)/,
-  ],
-  // An order page from another shop, saved from the popup: kept until a reader for its shop software exists.
-  ['shop', /./],
-];
-const HELD = 'held';
-/** At most this many pages, and about this much in all (Chrome gives an extension 10 MB, Safari less). */
-const HELD_COUNT = 20;
-const HELD_SIZE = 3 * 1024 * 1024;
-
-/** Tested on the address without its scheme: `www.chronopost.fr/tracking-no-cms/...`. */
-const isWanted = capture => {
-  const {hostname, pathname} = new URL(capture.url);
-
-  return WANTED.some(([site, pattern]) => site === capture.site && pattern.test(hostname + pathname));
-};
-
-/** Keeps a page for `npm run dev`, the newest replacing an older copy of the same address; the oldest go first. */
-const hold = async capture => {
-  const {[HELD]: held = []} = await chrome.storage.local.get(HELD);
-  const next = [...held.filter(entry => entry.url !== capture.url), {...capture, heldAt: Date.now()}];
-  while (next.length > HELD_COUNT || (1 < next.length && JSON.stringify(next).length > HELD_SIZE)) next.shift();
-  try {
-    await chrome.storage.local.set({[HELD]: next});
-  } catch (error) {
-    // No room left (Safari's storage is small): the page is not kept.
-    console.warn('Colisée could not keep a page', error);
-  }
-};
-
 const post = async (url, capture, key) => {
   try {
     const response = await fetch(url, {
@@ -163,37 +124,16 @@ const post = async (url, capture, key) => {
   }
 };
 
-/** Hands the held pages to `npm run dev`, oldest first, and lets go of the ones it took. */
-const handOver = async () => {
-  const {[HELD]: held = []} = await chrome.storage.local.get(HELD);
-  if (0 === held.length) return;
-  const left = [];
-  for (const capture of held) if (!(await post(LOCAL_URL, capture))) left.push(capture);
-  // Removing, not writing an empty list: a full storage refuses any write, and the same pages would go again after
-  // every read (a Safari page sent 70 times over).
-  if (0 === left.length) await chrome.storage.local.remove(HELD);
-  else await chrome.storage.local.set({[HELD]: left}).catch(() => chrome.storage.local.remove(HELD));
-};
-
 /**
- * To `npm run dev` when it runs (with any page held for it), otherwise to the live site with the owner's key, holding
- * a page it has no reader for yet. Colisée's answer ({read, orders, added}), {held: true} for a page kept for later,
- * or null when nothing took it.
+ * To `npm run dev` when it runs, otherwise to the live site with the owner's key. Colisée's answer ({read, orders,
+ * added}, and `kept` for a page it has no reader for yet and keeps to write one), or null when nothing took it.
  */
 const send = async capture => {
   const local = await post(LOCAL_URL, capture);
-  if (local) {
-    await handOver();
-    return local;
-  }
+  if (local) return local;
   const {ownerKey} = await chrome.storage.local.get('ownerKey');
-  const live = ownerKey ? await post(LIVE_URL, capture, ownerKey) : null;
-  if (isWanted(capture) && !(0 < (live?.read ?? 0))) {
-    await hold(capture);
-    return {...live, held: true};
-  }
 
-  return live;
+  return ownerKey ? await post(LIVE_URL, capture, ownerKey) : null;
 };
 
 const forward = async ({tabId, capture}) => {
@@ -202,8 +142,8 @@ const forward = async ({tabId, capture}) => {
   let state = 'paused';
   if (recording) {
     const answer = await send(capture);
-    state = answer?.held ? 'held' : answer ? 'saved' : 'unsaved';
-    if (answer && !answer.held) await chrome.storage.local.set({saved: saved + 1});
+    state = answer?.kept ? 'kept' : answer ? 'saved' : 'unsaved';
+    if (answer && !answer.kept) await chrome.storage.local.set({saved: saved + 1});
     // A page that names an order Colisée knows, and gave none: the site changed it, Colisée's reader needs an update.
     if (answer?.missed)
       await remember({site: capture.site, url: capture.url, label: `${label}: not understood`, state: 'unsaved'});
@@ -730,7 +670,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 chrome.runtime.onMessage.addListener((message, sender) => {
   // The popup saw `npm run dev` answer.
-  if ('hand-over' === message?.type) return void queue(handOver);
   const site = sender.tab?.url ? siteOf(sender.tab.url) : null;
   if (!site || undefined === sender.tab.id) return;
   if ('capture' === message?.type) {
@@ -858,7 +797,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const capture = {site: 'shop', kind: 'page', url: message.url, status: 200, body: message.body};
   void queue(async () => {
     const answer = await send(capture).catch(() => null);
-    const state = answer?.held ? 'held' : answer ? 'saved' : 'unsaved';
+    const state = answer?.kept ? 'kept' : answer ? 'saved' : 'unsaved';
     const outcome = {url: capture.url, state, read: answer?.read ?? 0, at: Date.now()};
     reply(outcome);
     // Also in storage, where the popup looks too: Safari may not hand a late reply back to it.

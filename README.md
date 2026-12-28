@@ -158,8 +158,9 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and
   .vercelignored: it holds your orders, messages and buyers' names); otherwise to the live site, with your key pasted
-  in its popup. A page with no reader yet (a carrier's Track page) waits in the extension until
-  `npm run dev` next runs, so its reader can be written from it. `node scripts/replay-captures.mjs` reads all kept copies into Redis again after a reader changes.
+  in its popup. The live site keeps a page it has no reader for yet (an unknown carrier or shop) for a month at most
+  (`colisee:unread`, `api/_lib/unread.ts`); `node scripts/unread-pages.mjs` takes them to `captures/` to write their
+  readers from. `node scripts/replay-captures.mjs` reads all kept copies into Redis again after a reader changes.
 
 ## Orders
 

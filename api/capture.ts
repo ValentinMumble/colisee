@@ -26,6 +26,7 @@ import {
   tieToStored,
   trackPagesToRead,
 } from './_lib/store.js';
+import {keepUnread, oldestUnread, unreadTaken} from './_lib/unread.js';
 import {addFound, refuseAd, saveAdRead, wantedAds} from './_lib/wishes.js';
 
 /**
@@ -63,7 +64,7 @@ export function OPTIONS(request: Request) {
  * the same, a mail or text whose order was missing has nothing new to find; and how often it should check.
  * `?open=reminders` gives the Mac the reminders the Pi's watcher left for it. `?open=wishlist` gives the Vinted and
  * Leboncoin ads on your wishlist (`vinted:<ad>`), whose price the extension reads when you open one, and what you want,
- * for it to tell whether another ad is one of these.
+ * for it to tell whether another ad is one of these. `?open=unread` gives the oldest page kept for want of a reader.
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -75,9 +76,10 @@ export async function GET(request: Request) {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
       if ('carrier' === site) return json({ids: await trackPagesToRead()});
       if ('wishlist' === site) return json(await wantedAds());
+      if ('unread' === site) return json({page: await oldestUnread()});
       if ('reminders' === site) return json({reminders: await queuedReminders()});
       if ('vinted' !== site && 'leboncoin' !== site && 'mail' !== site) {
-        throw new HttpError(400, 'Expected vinted, leboncoin, carrier, wishlist, reminders or mail');
+        throw new HttpError(400, 'Expected vinted, leboncoin, carrier, wishlist, unread, reminders or mail');
       }
 
       const [ids, status, every, version] = await Promise.all([
@@ -94,7 +96,8 @@ export async function GET(request: Request) {
 
 /**
  * POST /api/capture: what the extension copied from one page of a site ({site, url, body}, the body as the page got
- * it). Colisée reads its orders out of it and lays them over the stored ones; the page itself is not kept.
+ * it). Colisée reads its orders out of it and lays them over the stored ones; the page itself is not kept, unless
+ * nothing was read from it and it is worth a reader (unread.ts).
  */
 export async function POST(request: Request) {
   const answer = await read(request);
@@ -131,7 +134,14 @@ const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: 
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {site, url, body, status, request: asked, checked, remind, reminded, wish} = await readJson(request);
+    const input = await readJson(request);
+    const {site, url, kind, body, status, request: asked, checked, remind, reminded, wish} = input;
+    // The pages scripts/unread-pages.mjs saved ({unreadTaken: [id, ...]}): kept no more.
+    if (input.unreadTaken) {
+      await unreadTaken(input.unreadTaken);
+
+      return json({read: 0, orders: 0, added: 0});
+    }
     // A reminder the Pi's mail watcher asks for, which the Mac makes ({site: 'mail', remind}); then the ones it made
     // ({site: 'mail', reminded: [of, ...]}).
     if ('mail' === site && remind) {
@@ -199,7 +209,11 @@ const read = (request: Request) =>
         : undefined;
     const {facts, scans} = unknown ?? {facts: readFacts, scans: readScans};
     // A carrier's Track page: its scans join the order with that tracking number.
-    if ('carrier' === site) return json({read: scans.length, ...(await saveScans(scans, 'extension'))});
+    if ('carrier' === site) {
+      const kept = 0 === scans.length && (await keepUnread({site, url, kind, body}));
+
+      return json({read: scans.length, ...(await saveScans(scans, 'extension')), ...(kept ? {kept} : {})});
+    }
     // A mail (scripts/mail-watch.py): the orders a shop's mail tells, or the scans a carrier's mail tells, which join
     // the order with that tracking number. It is no page of the site it speaks of, so it says nothing of when that site
     // was last read. Read counts what Colisée took from it: the watcher may move such a mail to the Trash. A notice
@@ -287,5 +301,8 @@ const read = (request: Request) =>
     // Amazon's own tracking page gives its scans too: they join the order, which has its parcel's number by now.
     if (0 < scans.length) await saveScans(scans, 'extension');
 
-    return json({read: savedAds + facts.length, ...saved, ...(missed ? {missed} : {})});
+    const read = savedAds + facts.length;
+    const kept = 0 === read && (await keepUnread({site: site as Site, url, kind, body}));
+
+    return json({read, ...saved, ...(missed ? {missed} : {}), ...(kept ? {kept} : {})});
   });

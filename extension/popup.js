@@ -71,7 +71,7 @@ const STATES = {
   unsaved: 'Not saved',
   missed: "Couldn't read",
   paused: 'Paused',
-  held: 'Kept for npm run dev',
+  kept: 'Kept, no reader yet',
 };
 
 const element = (tag, className, text) => {
@@ -143,24 +143,16 @@ const checkServer = async () => {
   const {ownerKey} = await chrome.storage.local.get('ownerKey');
   document.getElementById('key').hidden = Boolean(ownerKey);
   document.getElementById('key-saved').hidden = !ownerKey;
-  const {held = []} = await chrome.storage.local.get('held');
-  const waiting = document.getElementById('held');
-  waiting.hidden = 0 === held.length;
-  waiting.textContent = `${held.length} ${1 === held.length ? 'page waits' : 'pages wait'} for npm run dev (no reader yet).`;
   if (await answers(LOCAL_URL)) {
     server.textContent = 'Saving to Colisée on this Mac (npm run dev).';
     server.className = 'server ok';
-    if (0 < held.length) {
-      chrome.runtime.sendMessage({type: 'hand-over'}).catch(() => {});
-      waiting.textContent = `Handing ${held.length} kept ${1 === held.length ? 'page' : 'pages'} to npm run dev.`;
-    }
   } else if (ownerKey && (await answers(LIVE_URL))) {
     server.textContent = 'Saving to colisee.vumble.dev.';
     server.className = 'server ok';
   } else {
     server.textContent = ownerKey
       ? "colisee.vumble.dev doesn't answer: check your connection."
-      : 'Nowhere to save: paste your Colisée key below, or start npm run dev.';
+      : 'Nowhere to save: paste your Colisée key below.';
     server.className = 'server bad';
   }
 };
@@ -170,7 +162,6 @@ const checkServer = async () => {
 const SAVED_NOTES = {
   read: 'Saved: Colisée read this order.',
   kept: "Saved, but Colisée can't read this shop's pages yet: the page is kept so a reader can be written.",
-  held: "Kept until npm run dev runs: Colisée can't read this shop's pages yet.",
   unsaved: "Colisée didn't answer. Is the key saved?",
 };
 
@@ -211,8 +202,7 @@ document.getElementById('save-shop').addEventListener('click', async () => {
     const timeout = new Promise((_resolve, reject) => setTimeout(() => reject(new Error('No answer')), 60000));
     const sent = chrome.runtime.sendMessage({type: 'save-shop-page', url: tab.url, body});
     const answer = await Promise.race([sent.then(reply => reply ?? stored), stored, timeout]);
-    const outcome =
-      'unsaved' === answer?.state ? 'unsaved' : 'held' === answer?.state ? 'held' : 0 < answer?.read ? 'read' : 'kept';
+    const outcome = 'unsaved' === answer?.state ? 'unsaved' : 0 < answer?.read ? 'read' : 'kept';
     note.className = `server ${'read' === outcome ? 'ok' : 'unsaved' === outcome ? 'bad' : ''}`;
     note.textContent = SAVED_NOTES[outcome];
   } catch (error) {

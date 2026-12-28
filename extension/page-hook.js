@@ -139,7 +139,11 @@
     },
     {host: /^vintedgo\.com$/, pages: /^\/[a-z]{2}\/tracking\//, data: /(^|\.)vintedgo\.com$/},
     {host: /^www\.laposte\.fr$/, pages: /^\/outils\/suivre-vos-envois/, data: /(^|\.)laposte\.fr$/},
-    {host: /^www\.chronopost\.fr$/, pages: /^\/(tracking-no-cms|fr\/chrono_suivi)/, data: /(^|\.)chronopost\.fr$/},
+    {
+      host: /^www\.chronopost\.fr$/,
+      pages: /^\/(tracking-no-cms|fr\/chrono_suivi)/,
+      data: /^(?!chatbot\.)([\w-]+\.)*chronopost\.fr$/,
+    },
     {host: /^www\.chronoshop2shop\.fr$/, pages: /^\/tracking/, data: /(^|\.)chronoshop2shop\.fr$/},
     {host: /^tracking\.dpd\.de$/, pages: /^\/status\//, data: /(^|\.)dpd\.de$/},
     {host: /^service\.relaiscolis\.com$/, pages: /^\/wssuivicoliscritere\//i, data: /(^|\.)relaiscolis\.com$/},

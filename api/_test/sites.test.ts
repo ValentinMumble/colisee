@@ -2,7 +2,6 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {SITES} from '../_lib/orders.js';
-import {READERS} from '../_lib/readers.js';
 
 // The extension is plain JavaScript with no imports, so it keeps its own lists of the sites and their addresses. These
 // checks read them out of its files and hold them to the server's list, so a site added on one side is not forgotten on
@@ -59,19 +58,6 @@ describe("the extension's sites", () => {
     );
 
     expect(shopHosts.filter(pattern => !pageHosts.some(host => pattern.test(host))).map(String)).toEqual([]);
-  });
-});
-
-describe("carriers' Track pages", () => {
-  it('wait for the dev server in the extension only while the server has no reader for them', () => {
-    const [, held] = listIn<[string, RegExp]>('background.js', 'WANTED').find(([site]) => 'carrier' === site)!;
-    const read = (host: string) =>
-      READERS.some(
-        reader => 'carrier' === reader.site && reader.page instanceof RegExp && reader.page.test(`${host}/`),
-      );
-    const carriers = pageHosts.filter(host => 'carrier' === siteOfHost(host));
-
-    expect(carriers.filter(host => held.test(`${host}/`) === read(host))).toEqual([]);
   });
 });
 
