@@ -1,5 +1,5 @@
-// Two things on an ad's page: the price of an ad on your wishlist goes to Colisée (at the end), and one of your own ads
-// can be copied to the other site.
+// Two things on an ad's page: the price of an ad on your wishlist, or of one that is something you want
+// (wish-match.js), goes to Colisée (at the end), and one of your own ads can be copied to the other site.
 //
 // Copies one of your ads to the other site. On your own ad on Vinted or Leboncoin (the page shows "Modifier
 // l'annonce"), a button opens the other site's new ad form in a new tab, and this script there fills in the title,
@@ -81,7 +81,7 @@
     };
 
     return {
-      show({title, text, action, onAction, closable = true}) {
+      show({title, text, action, onAction, onClose, closable = true}) {
         ensure();
         const parts = [element('div', 'title', title)];
         if (text) parts.push(element('div', 'text', text));
@@ -95,7 +95,10 @@
           const close = element('button', 'close', '×');
           close.type = 'button';
           close.title = 'Hide';
-          close.addEventListener('click', () => panel.hide());
+          close.addEventListener('click', () => {
+            panel.hide();
+            onClose?.();
+          });
           parts.push(close);
         }
         box.replaceChildren(...parts);
@@ -139,6 +142,7 @@
       price: ad.price_cents ?? (Array.isArray(ad.price) ? ad.price[0] * 100 : undefined),
       photos: ad.images?.urls_large ?? ad.images?.urls ?? [],
       condition: attribute('condition'),
+      details: [ad.body, ...(ad.attributes ?? []).map(entry => entry.value_label)].join(' '),
       gone: 'string' === typeof ad.status && 'active' !== ad.status,
     };
   };
@@ -221,6 +225,10 @@
     return {
       title: item?.title ?? product?.name,
       description: product?.description,
+      brand: product?.brand?.name,
+      details: [product?.description, product?.color, document.querySelector('[itemprop="size"]')?.textContent].join(
+        ' ',
+      ),
       price: undefined !== product?.offers?.price ? Math.round(Number(product.offers.price) * 100) : undefined,
       photos:
         item?.photos?.map(photo => photo.full_size_url ?? photo.url).filter(Boolean) ?? (image ? [image].flat() : []),
@@ -349,12 +357,79 @@
     return;
   }
 
+  /** The page's own parts are drawn by then: its title, and the button that tells one of your own ads. */
+  const DRAWN_AFTER_MS = 1500;
+  /** The ad the panel about your wishlist is shown for. */
+  let foundFor = null;
+
+  const adIdNow = () => location.pathname.match(AD_PATH)?.[1] ?? null;
+
+  /**
+   * Whether an ad is something you want (wish-match.js). Sure: it goes on the list with its price, and a panel says so,
+   * with Undo. Likely: the panel asks. Otherwise nothing of the ad leaves the page. Its title as shown is tried first,
+   * so only an ad that may be one is read whole.
+   */
+  const findWish = async (id, wishes) => {
+    const ad = `${SITE}:${id}`;
+    const wanted = wishes.filter(wish => !wish.refused?.includes(ad));
+    if (0 === wanted.length) return;
+    await new Promise(resolve => setTimeout(resolve, DRAWN_AFTER_MS));
+    if (adIdNow() !== id || isOwnAd()) return;
+    const brand = document.querySelector('[data-testid="item-attributes-brand"]')?.textContent ?? '';
+    const shown = document.querySelector('h1')?.textContent || document.title;
+    if (!coliseeWishMatch(wanted, {title: `${shown} ${brand}`})) return;
+    const read = await ('vinted' === SITE ? readVinted(id) : readLeboncoin(id)).catch(() => null);
+    if (!read?.price || read.gone || adIdNow() !== id) return;
+    const match = coliseeWishMatch(wanted, {...read, title: `${read.title} ${read.brand ?? ''}`});
+    if (!match) return;
+
+    const {wish} = match;
+    const url = location.origin + location.pathname;
+    const tell = async change =>
+      true ===
+      (await ask({type: 'wish-found', url, wish: {price: read.price, photo: read.photos?.[0], ...change}}))?.ok;
+    const refuse = () => tell({not: wish.id});
+    const price = `${priceText(read.price)} €`;
+    const say = message => {
+      if (adIdNow() !== id) return;
+      foundFor = id;
+      panel.show(message);
+    };
+    const added = () =>
+      say({
+        title: 'Added to your wishlist',
+        text: `${wish.title}: ${price} here.`,
+        action: 'Undo',
+        onAction: async button => {
+          button.disabled = true;
+          if (await refuse()) panel.hide();
+          else button.disabled = false;
+        },
+      });
+    if (match.sure) {
+      if (await tell({found: wish.id})) added();
+      return;
+    }
+    say({
+      title: 'Is this on your wishlist?',
+      text: `It looks like ${wish.title}. Add this ad to it, at ${price}?`,
+      action: 'Add it',
+      onAction: async button => {
+        button.disabled = true;
+        if (await tell({found: wish.id})) added();
+        else say({title: "Couldn't add it", text: 'Colisée did not answer, or this item has too many links.'});
+      },
+      onClose: () => void refuse(),
+    });
+  };
+
   /**
    * An ad on your wishlist: its price, its first photo and whether it is sold go to Colisée. Colisée is asked first
-   * whether it is on the list (background.js); any other ad is not read, and nothing of it leaves the page.
+   * whether it is on the list (background.js). Another ad is compared, here in the page, with what you want.
    */
   const noteWished = async id => {
-    if (true !== (await ask({type: 'wish-ask', ad: `${SITE}:${id}`}))?.wanted) return;
+    const answer = await ask({type: 'wish-ask', ad: `${SITE}:${id}`});
+    if (true !== answer?.wanted) return findWish(id, answer?.wishes ?? []);
     try {
       const ad = await ('vinted' === SITE ? readVinted(id) : readLeboncoin(id));
       if (!ad || (undefined === ad.price && !ad.gone)) return;
@@ -368,7 +443,11 @@
   let shownFor = null;
   let notedFor = null;
   const check = () => {
-    const id = location.pathname.match(AD_PATH)?.[1] ?? null;
+    const id = adIdNow();
+    if (foundFor && foundFor !== id) {
+      panel.hide();
+      foundFor = null;
+    }
     if (id && notedFor !== id) void noteWished(id);
     notedFor = id;
     if (!id) {

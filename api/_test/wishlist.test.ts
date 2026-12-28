@@ -28,6 +28,7 @@ vi.mock('@upstash/redis', () => ({
 }));
 
 const {
+  addFound,
   addOffer,
   addWish,
   arrangeWishes,
@@ -35,6 +36,7 @@ const {
   editWish,
   priceOffer,
   readWishes,
+  refuseAd,
   removeOffer,
   removeWish,
   saveAdRead,
@@ -182,13 +184,38 @@ describe('the wishlist', () => {
 
   it('takes the price of an ad you opened, from any address of that ad', async () => {
     await addWish('https://www.vinted.fr/items/123-lamp?size=2');
-    expect(await wantedAds()).toEqual(['vinted:123']);
+    expect((await wantedAds()).ids).toEqual(['vinted:123']);
     const photo = 'https://images1.vinted.net/lamp.jpg';
 
     expect(await saveAdRead('https://www.vinted.fr/items/123', {price: 1500, photo})).toBe(1);
     expect((await only()).offers[0]).toMatchObject({price: 1500, currency: 'EUR', photo});
     expect(await saveAdRead('https://www.vinted.fr/items/123', {price: 1500, gone: true})).toBe(1);
     expect((await only()).offers[0]).toMatchObject({price: 1500, gone: true});
+  });
+
+  it('adds an ad the extension found, once, and not again after you take it off', async () => {
+    await addWish('Lava lamp');
+    const {id} = await only();
+    const url = 'https://www.vinted.fr/items/123';
+    expect(await addFound(id, url, {price: 4500})).toBe(true);
+    expect(await addFound(id, `${url}-lava-lamp`, {price: 4500})).toBe(true);
+    const {offers} = await only();
+    expect(offers).toMatchObject([{url, price: 4500, found: true}]);
+    expect((await wantedAds()).wishes).toMatchObject([{id, title: 'Lava lamp', near: 4500}]);
+    await removeOffer(id, offers[0].id);
+
+    expect((await wantedAds()).wishes[0].refused).toEqual(['vinted:123']);
+  });
+
+  it('does not add a sold ad, and remembers one you said is not it', async () => {
+    await addWish('Lava lamp');
+    const {id} = await only();
+    const url = 'https://www.leboncoin.fr/ad/lamps/42';
+    expect(await addFound(id, url, {price: 4500, gone: true})).toBe(false);
+    await addFound(id, url, {price: 4500});
+    await refuseAd(id, url);
+
+    expect(await only()).toMatchObject({offers: [], refused: ['leboncoin:42']});
   });
 
   it('leaves alone an ad that is not on the list, or read with nothing in it', async () => {

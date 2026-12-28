@@ -16,6 +16,8 @@ export type Offer = {
   seenAt?: string;
   /** You typed the price: the page gave none. */
   byYou?: boolean;
+  /** The extension found it: an ad you opened that is this. */
+  found?: boolean;
   photo?: string;
   /** Sold, out of stock, or its page is no longer there. */
   gone?: boolean;
@@ -23,7 +25,8 @@ export type Offer = {
 
 /**
  * Something you want to buy. `want`: the price you would buy it at, in cents. `giftFor`: who it is for, if not you.
- * `photo`: a picture you gave, over the shops' and the one found by its name.
+ * `photo`: a picture you gave, over the shops' and the one found by its name. `refused`: the ads you took off it
+ * (`adOf`), which the extension does not put back.
  */
 export type Wish = {
   id: string;
@@ -31,6 +34,7 @@ export type Wish = {
   want?: number;
   giftFor?: string;
   photo?: string;
+  refused?: string[];
   addedAt: string;
   offers: Offer[];
 };

@@ -194,7 +194,9 @@ const OfferLine = ({wish, offer, best}: {wish: Wish; offer: Offer; best: boolean
   const euros = eurosOfOffer(offer);
   // These two answer only a browser: the extension reads the ad when you open it on the Mac.
   const unread = 'vinted' === offer.site || 'leboncoin' === offer.site ? 'open it on your Mac' : 'no price on its page';
-  const seen = offer.seenAt && `${offer.gone ? 'gone' : offer.byYou ? 'you saw it' : 'seen'} ${day(offer.seenAt)}`;
+  const seen =
+    offer.seenAt &&
+    `${offer.gone ? 'gone' : offer.byYou ? 'you saw it' : offer.found ? 'found' : 'seen'} ${day(offer.seenAt)}`;
 
   return (
     <li className={best ? 'offer best' : offer.gone ? 'offer gone' : 'offer'}>

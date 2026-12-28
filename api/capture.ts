@@ -2,6 +2,7 @@ import {handle, HttpError, json, readJson} from './_lib/http.js';
 import {isKept, isNotice, readByNumber, readMailDriver, readMailPickup, readMailToSend} from './_lib/mail.js';
 import {SITES, type Fact, type Site} from './_lib/orders.js';
 import {isOwner} from './_lib/owner.js';
+import {isObject} from './_lib/parse.js';
 import {readPage} from './_lib/readers.js';
 import {
   allOrders,
@@ -25,7 +26,7 @@ import {
   tieToStored,
   trackPagesToRead,
 } from './_lib/store.js';
-import {saveAdRead, wantedAds} from './_lib/wishes.js';
+import {addFound, refuseAd, saveAdRead, wantedAds} from './_lib/wishes.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -61,7 +62,8 @@ export function OPTIONS(request: Request) {
  * tells the mail watcher when the mails were last checked (by any machine), and the version of the orders: while it is
  * the same, a mail or text whose order was missing has nothing new to find; and how often it should check.
  * `?open=reminders` gives the Mac the reminders the Pi's watcher left for it. `?open=wishlist` gives the Vinted and
- * Leboncoin ads on your wishlist (`vinted:<ad>`), whose price the extension reads when you open one.
+ * Leboncoin ads on your wishlist (`vinted:<ad>`), whose price the extension reads when you open one, and what you want,
+ * for it to tell whether another ad is one of these.
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -72,7 +74,7 @@ export async function GET(request: Request) {
     await handle(async () => {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
       if ('carrier' === site) return json({ids: await trackPagesToRead()});
-      if ('wishlist' === site) return json({ids: await wantedAds()});
+      if ('wishlist' === site) return json(await wantedAds());
       if ('reminders' === site) return json({reminders: await queuedReminders()});
       if ('vinted' !== site && 'leboncoin' !== site && 'mail' !== site) {
         throw new HttpError(400, 'Expected vinted, leboncoin, carrier, wishlist, reminders or mail');
@@ -152,7 +154,15 @@ const read = (request: Request) =>
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
     // An ad on your wishlist, as you opened it ({site, url, wish: {price, photo, gone}}).
-    if (wish) return json({read: await saveAdRead(url, wish), orders: 0, added: 0});
+    // With `found`, one it was not on yet: the ad goes on that item; with `not`, the ad is not that item.
+    if (isObject(wish)) {
+      const {found, not} = wish;
+      if ('string' === typeof not) await refuseAd(not, url);
+      const read =
+        'string' === typeof found ? Number(await addFound(found, url, wish)) : not ? 1 : await saveAdRead(url, wish);
+
+      return json({read, orders: 0, added: 0});
+    }
     // A refusal or an error (an expired session, too many calls) is no page of the order: nothing to read, and no sign
     // that the reader needs an update.
     if ('number' === typeof status && (status < 200 || 300 <= status)) return json({read: 0, orders: 0, added: 0});

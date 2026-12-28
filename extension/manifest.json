@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Colisée",
   "description": "Reads your orders and parcels on Vinted, Leboncoin, eBay and the shops you buy from, for Colisée, reads the price of the ads on your wishlist, and copies your ads between Vinted and Leboncoin.",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -127,7 +127,7 @@
     },
     {
       "matches": ["https://www.vinted.fr/*", "https://www.leboncoin.fr/*"],
-      "js": ["copy.js"],
+      "js": ["wish-match.js", "copy.js"],
       "run_at": "document_idle"
     }
   ]

@@ -799,16 +799,21 @@ const AD_PAGES = {
   vinted: id => `https://www.vinted.fr/items/${id}`,
   leboncoin: id => `https://www.leboncoin.fr/ad/ad/${id}`,
 };
-let wished = {at: 0, ids: []};
+let wished = {at: 0, ids: [], wishes: []};
 
-// An ad you opened on Vinted or Leboncoin (copy.js): whether it is on your wishlist, then its price for Colisée.
+// An ad you opened on Vinted or Leboncoin (copy.js): whether it is on your wishlist, or else what you want, for the page
+// to compare it with; then its price for Colisée.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if ('wish-ask' !== message?.type) return false;
   void (async () => {
     const {recording = true} = await chrome.storage.local.get('recording');
     if (!recording) return reply({wanted: false});
-    if (WISHED_FOR < Date.now() - wished.at) wished = {at: Date.now(), ids: (await openOrders('wishlist')) ?? []};
-    reply({wanted: wished.ids.includes(message.ad)});
+    if (WISHED_FOR < Date.now() - wished.at) {
+      const {ids = [], wishes = []} = (await askOpen('wishlist')) ?? {};
+      wished = {at: Date.now(), ids, wishes};
+    }
+    const wanted = wished.ids.includes(message.ad);
+    reply(wanted ? {wanted} : {wanted, wishes: wished.wishes});
   })();
 
   return true;
@@ -828,6 +833,23 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   });
 
   return false;
+});
+
+// The page found that an ad is something you want (`found`), or you said it is not (`not`): Colisée's list changes.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if ('wish-found' !== message?.type || !sender.tab?.url) return false;
+  const site = siteOf(sender.tab.url);
+  // The ad's own address, for the link on your list.
+  const {url} = message;
+  if (!AD_PAGES[site] || !URL.canParse(url) || siteOf(url) !== site) return false;
+  void queue(async () => {
+    const answer = await send({site, url, wish: message.wish}).catch(() => null);
+    wished.at = 0;
+    reply({ok: 0 < (answer?.read ?? 0)});
+    await remember({site, url, label: WISH_LABEL, state: answer ? 'saved' : 'unsaved'});
+  });
+
+  return true;
 });
 
 // "Save this order" in the popup: an order page from a shop Colisée has no site for, sent like any copied page.

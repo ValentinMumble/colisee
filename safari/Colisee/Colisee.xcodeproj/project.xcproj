@@ -63,6 +63,7 @@
           "name": "Resources",
           "children": [
             { "path": "../../../extension/popup.js", "target-membership": [ "Colisee Extension/resources" ] },
+            { "path": "../../../extension/wish-match.js", "target-membership": [ "Colisee Extension/resources" ] },
             { "path": "../../../extension/copy.js", "target-membership": [ "Colisee Extension/resources" ] },
             { "path": "../../../extension/background.js", "target-membership": [ "Colisee Extension/resources" ] },
             { "path": "../../../extension/popup.html", "target-membership": [ "Colisee Extension/resources" ] },

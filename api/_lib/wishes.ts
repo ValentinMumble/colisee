@@ -11,6 +11,7 @@ export type WishesAnswer = {wishes?: Wish[]; version: string};
 /** The most things on the list, and links on each: a page reads them all in one go. */
 const MOST_WISHES = 200;
 const MOST_OFFERS = 12;
+const MOST_REFUSED = 100;
 
 const listWishes = async (): Promise<Wish[]> =>
   Object.values((await redis().hgetall<Record<string, Wish>>(WISHLIST)) ?? {}).sort((one, other) =>
@@ -129,15 +130,24 @@ export async function addOffer(id: string, link: string): Promise<void> {
   await saved({...wish, offers: [...wish.offers, offer]});
 }
 
-const changeOffer = async (id: string, offerId: string, change: (offer: Offer) => Offer | null) => {
+const changeOffer = async (id: string, offerId: string, change: (offer: Offer) => Offer) => {
   const wish = await wishAt(id);
-  await saved({
-    ...wish,
-    offers: wish.offers.flatMap(offer => (offer.id === offerId ? (change(offer) ?? []) : offer)),
-  });
+  await saved({...wish, offers: wish.offers.map(offer => (offer.id === offerId ? change(offer) : offer))});
 };
 
-export const removeOffer = (id: string, offerId: string) => changeOffer(id, offerId, () => null);
+/** Without these offers; the ads among them are remembered, so the extension does not find them again. */
+const without = (wish: Wish, isOut: (offer: Offer) => boolean, ads: string[] = []): Wish => {
+  const refused = [...wish.offers.filter(isOut).flatMap(offer => adOf(offer.url) ?? []), ...ads];
+
+  return {
+    ...wish,
+    offers: wish.offers.filter(offer => !isOut(offer)),
+    ...(0 < refused.length ? {refused: [...new Set([...(wish.refused ?? []), ...refused])].slice(-MOST_REFUSED)} : {}),
+  };
+};
+
+export const removeOffer = async (id: string, offerId: string) =>
+  saved(without(await wishAt(id), offer => offer.id === offerId));
 
 /** The price you saw yourself, in euros, for a shop whose page gives Colisée none. */
 export const priceOffer = (id: string, offerId: string, price: number) =>
@@ -162,10 +172,52 @@ export async function checkPrices(id: string): Promise<void> {
   });
 }
 
-/** The Vinted and Leboncoin ads on the list, for the extension: these sites answer only a browser, so it reads them. */
-export const wantedAds = async (): Promise<string[]> => [
-  ...new Set((await listWishes()).flatMap(wish => wish.offers.flatMap(offer => adOf(offer.url) ?? []))),
-];
+/** What the extension compares an ad you open with: a name, the price to expect, and the ads you said are not it. */
+export type Wanted = {id: string; title: string; near?: number; refused?: string[]};
+
+const nearOf = ({want, offers}: Wish): number | undefined => {
+  const prices = offers.flatMap(({price, currency, euros}) => euros ?? ('EUR' === currency ? price : undefined) ?? []);
+
+  return want ?? (0 < prices.length ? Math.min(...prices) : undefined);
+};
+
+/**
+ * For the extension: the Vinted and Leboncoin ads on the list (these sites answer only a browser, so it reads them), and
+ * what you want, for it to tell on your Mac whether another ad you open is one of these.
+ */
+export const wantedAds = async (): Promise<{ids: string[]; wishes: Wanted[]}> => {
+  const wishes = await listWishes();
+
+  return {
+    ids: [...new Set(wishes.flatMap(wish => wish.offers.flatMap(offer => adOf(offer.url) ?? [])))],
+    wishes: wishes.map(wish => ({id: wish.id, title: wish.title, near: nearOf(wish), refused: wish.refused})),
+  };
+};
+
+/**
+ * An ad the extension found for something you want: added with its price. A full list lets go of an ad that is gone for
+ * it, and else takes no more. Says whether it is on the list.
+ */
+export async function addFound(id: string, url: string, value: unknown): Promise<boolean> {
+  const read = adRead(value);
+  const ad = adOf(url);
+  if (!ad || undefined === read.price || read.gone) return false;
+  const wish = await wishAt(id);
+  if (wish.offers.some(offer => adOf(offer.url) === ad)) return true;
+  const spare = MOST_OFFERS <= wish.offers.length ? wish.offers.find(offer => offer.gone) : undefined;
+  const offers = wish.offers.filter(offer => offer !== spare);
+  if (MOST_OFFERS <= offers.length) return false;
+  const offer = await withRead({id: randomUUID().slice(0, 8), url, ...shopOf(url), found: true}, read);
+  await saved({...wish, offers: [...offers, offer], refused: wish.refused?.filter(each => each !== ad)});
+
+  return true;
+}
+
+/** Not it after all, you said on the ad: off the list if it was there, and not found again. */
+export async function refuseAd(id: string, url: string): Promise<void> {
+  const ad = adOf(url);
+  if (ad) await saved(without(await wishAt(id), offer => adOf(offer.url) === ad, [ad]));
+}
 
 /** What the extension read on an ad you opened. */
 const adRead = (value: unknown): PageRead => {
