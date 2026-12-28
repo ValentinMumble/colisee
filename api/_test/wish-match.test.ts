@@ -1,5 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import '../../extension/wish-match.js';
+
+// By a name the type check does not follow: Vercel builds without extension/ (.vercelignore).
+const script = new URL('../../extension/wish-match.js', import.meta.url).href;
+await import(script);
 
 type Ad = {title: string; details?: string; price?: number};
 type Match = {wish: {title: string}; sure: boolean} | null;
