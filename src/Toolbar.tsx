@@ -1,7 +1,8 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import type {Site} from '../api/_lib/orders.ts';
 import {ago, clock, moment} from './format.ts';
 import {outside, READ_PAGE, SITES} from './sites.ts';
+import {useDrawer} from './useDrawer.ts';
 
 type SitePickerProps = {
   options: {site: Site; count: number; readAt?: string}[];
@@ -9,7 +10,7 @@ type SitePickerProps = {
   onChange: (sites: Site[]) => void;
 };
 
-/** The sites menu: tick one or more sites, or none for all of them. */
+/** The sites menu, a drawer on phones: tick one or more sites, or none for all of them. */
 export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -40,7 +41,7 @@ export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
         {label}
       </button>
       {open && (
-        <div className="picker-menu" role="group" aria-label="Sites">
+        <PickerMenu onClose={() => setOpen(false)}>
           <label className="picker-option">
             <input type="checkbox" checked={0 === chosen.length} onChange={() => onChange([])} />
             <span className="picker-name">All sites</span>
@@ -58,9 +59,24 @@ export const SitePicker = ({options, chosen, onChange}: SitePickerProps) => {
               <span className="picker-count">{entry.count}</span>
             </label>
           ))}
-        </div>
+        </PickerMenu>
       )}
     </div>
+  );
+};
+
+/** Its own component, so each opening gets a fresh drawer. */
+const PickerMenu = ({onClose, children}: {onClose: () => void; children: ReactNode}) => {
+  const {drawerRef, close} = useDrawer<HTMLDivElement>(onClose);
+
+  return (
+    <>
+      <div className="drawer-backdrop" onClick={close} />
+      <div ref={drawerRef} className="picker-menu" role="group" aria-label="Sites">
+        <div className="drawer-bar" />
+        {children}
+      </div>
+    </>
   );
 };
 
