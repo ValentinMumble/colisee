@@ -1,0 +1,187 @@
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {linkIn, readShopPage, shopOf, type Wish} from '../_lib/wishlist.js';
+
+/** A stand-in for the shared Redis: hashes only, as plain objects. */
+const hashes: Record<string, Record<string, unknown>> = {};
+vi.mock('@upstash/redis', () => ({
+  Redis: class {
+    hget = async (key: string, field: string) => hashes[key]?.[field] ?? null;
+    hgetall = async (key: string) => hashes[key] ?? null;
+    hlen = async (key: string) => Object.keys(hashes[key] ?? {}).length;
+    multi = () => {
+      const work: (() => void)[] = [];
+      const chain = {
+        hset: (key: string, values: object) => (work.push(() => Object.assign((hashes[key] ??= {}), values)), chain),
+        hdel: (key: string, field: string) => (work.push(() => delete hashes[key]?.[field]), chain),
+        hincrby: (key: string, field: string, by: number) => (
+          work.push(() => ((hashes[key] ??= {})[field] = Number(hashes[key][field] ?? 0) + by)),
+          chain
+        ),
+        exec: async () => work.forEach(run => run()),
+      };
+
+      return chain;
+    };
+  },
+}));
+
+const {addOffer, addWish, checkPrices, editWish, priceOffer, readWishes, removeOffer, removeWish} =
+  await import('../_lib/wishes.js');
+
+const page = (product: object, head = '') =>
+  `<html><head>${head}<script type="application/ld+json">${JSON.stringify(product)}</script></head></html>`;
+
+const LAMP = {
+  '@type': 'Product',
+  name: 'Desk lamp',
+  image: ['/lamp.jpg'],
+  offers: {'@type': 'Offer', price: '49.90', priceCurrency: 'EUR', availability: 'https://schema.org/InStock'},
+};
+
+describe('readShopPage', () => {
+  const url = 'https://www.example.com/lamp';
+
+  it("reads a product's price, picture and name from its data", () => {
+    expect(readShopPage(page(LAMP), url)).toEqual({
+      price: 4990,
+      currency: 'EUR',
+      photo: 'https://www.example.com/lamp.jpg',
+      title: 'Desk lamp',
+    });
+  });
+
+  it('finds the product among other things, and takes its cheapest offer still to be had', () => {
+    const offer = (price: number, stock: string) => ({
+      price,
+      priceCurrency: 'GBP',
+      availability: `schema.org/${stock}`,
+    });
+    const graph = {
+      '@graph': [
+        {'@type': 'WebPage'},
+        {...LAMP, offers: [offer(30, 'OutOfStock'), offer(45, 'InStock'), offer(60, 'InStock')]},
+      ],
+    };
+
+    expect(readShopPage(page(graph), url)).toMatchObject({price: 4500, currency: 'GBP'});
+  });
+
+  it('says a product is gone when nothing is in stock', () => {
+    const sold = {...LAMP, offers: {...LAMP.offers, availability: 'https://schema.org/SoldOut'}};
+
+    expect(readShopPage(page(sold), url)).toMatchObject({price: 4990, gone: true});
+  });
+
+  it("falls back on the tags for shared links, and drops the shop's name from the title", () => {
+    const html =
+      '<meta property="og:title" content="Desk lamp | Example"><meta content="12,50" property="product:price:amount">';
+
+    expect(readShopPage(html, url)).toEqual({price: 1250, currency: 'EUR', title: 'Desk lamp'});
+  });
+
+  it('gives nothing for a page that says nothing', () => {
+    expect(readShopPage('<html><title>Are you a robot?</title></html>', url)).toEqual({});
+  });
+});
+
+describe('linkIn and shopOf', () => {
+  it('takes the link out of shared words, without its trackers', () => {
+    expect(linkIn('Look: http://www.vinted.fr/items/1-lamp?utm_source=x&size=2 !')).toBe(
+      'https://www.vinted.fr/items/1-lamp?size=2',
+    );
+  });
+
+  it('refuses an address that is not a public page', () => {
+    for (const text of [
+      'a lamp',
+      'http://127.0.0.1/x',
+      'http://[::1]/',
+      'http://localhost:3000',
+      'https://pi.local/x',
+    ]) {
+      expect(linkIn(text)).toBeUndefined();
+    }
+  });
+
+  it('names the shop', () => {
+    expect(shopOf('https://www.amazon.co.uk/dp/1')).toEqual({shop: 'amazon.co.uk', site: 'amazon'});
+    expect(shopOf('https://shop.example.com/1')).toEqual({shop: 'shop.example.com'});
+  });
+});
+
+describe('the wishlist', () => {
+  const answers: Record<string, () => Response> = {};
+  const only = async (): Promise<Wish> => ((await readWishes()).wishes ?? [])[0];
+
+  beforeEach(() => {
+    process.env.KV_REST_API_URL = 'https://example.com';
+    process.env.KV_REST_API_TOKEN = 'made-up';
+    for (const key of Object.keys(hashes)) delete hashes[key];
+    for (const key of Object.keys(answers)) delete answers[key];
+    vi.stubGlobal('fetch', async (url: string) => answers[url]?.() ?? new Response('', {status: 403}));
+  });
+
+  it('adds something by its name, then a link with its price', async () => {
+    answers['https://www.example.com/lamp'] = () => new Response(page(LAMP));
+    await addWish('💡 Lamp');
+    const {id} = await only();
+    await addOffer(id, 'https://www.example.com/lamp');
+    await editWish(id, '💡 Lamp', 4000, null);
+
+    expect(await only()).toMatchObject({title: '💡 Lamp', want: 4000, offers: [{shop: 'example.com', price: 4990}]});
+  });
+
+  it('keeps who a gift is for, until you say it is yours', async () => {
+    await addWish('Puzzle', 'Sam');
+    const {id} = await only();
+    expect(await only()).toMatchObject({title: 'Puzzle', giftFor: 'Sam'});
+    await editWish(id, 'Puzzle', null, null);
+
+    expect((await only()).giftFor).toBeUndefined();
+  });
+
+  it("names something added by its link after the shop's page", async () => {
+    answers['https://www.example.com/lamp'] = () => new Response(page(LAMP));
+    await addWish('https://www.example.com/lamp');
+
+    expect(await only()).toMatchObject({title: 'Desk lamp', offers: [{price: 4990}]});
+  });
+
+  it('keeps the price you typed when the shop refuses to be read', async () => {
+    await addWish('https://www.leboncoin.fr/ad/lamps/1');
+    const {id, offers} = await only();
+    expect(offers[0]).toMatchObject({site: 'leboncoin'});
+    expect(offers[0].price).toBeUndefined();
+    await priceOffer(id, offers[0].id, 2500);
+    await checkPrices(id);
+
+    expect((await only()).offers[0]).toMatchObject({price: 2500, byYou: true});
+  });
+
+  it('marks an offer gone when its page is no longer there', async () => {
+    const link = 'https://www.example.com/lamp';
+    answers[link] = () => new Response(page(LAMP));
+    await addWish(link);
+    answers[link] = () => new Response('', {status: 404});
+    await checkPrices((await only()).id);
+
+    expect((await only()).offers[0]).toMatchObject({price: 4990, gone: true});
+  });
+
+  it('moves its version with each change, and leaves the list out for a page that has it', async () => {
+    await addWish('Lamp');
+    const {version} = await readWishes();
+    expect(await readWishes(version)).toEqual({version});
+    await removeWish((await only()).id);
+
+    expect(await readWishes(version)).toEqual({version: String(Number(version) + 1), wishes: []});
+  });
+
+  it('takes a link away', async () => {
+    await addWish('https://www.example.com/lamp');
+    const {id, offers} = await only();
+    await removeOffer(id, offers[0].id);
+
+    expect((await only()).offers).toEqual([]);
+  });
+});

@@ -1,0 +1,65 @@
+import {handle, HttpError, json, readJson} from './_lib/http.js';
+import {isOwner} from './_lib/owner.js';
+import {
+  addOffer,
+  addWish,
+  checkPrices,
+  editWish,
+  priceOffer,
+  readWishes,
+  removeOffer,
+  removeWish,
+} from './_lib/wishes.js';
+
+/** GET /api/wishlist: `{wishes, version}`, the newest first; with `?since=<version>`, no `wishes` when it is still that. */
+export function GET(request: Request) {
+  return handle(async () => {
+    if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
+
+    return json(await readWishes(new URL(request.url).searchParams.get('since')));
+  });
+}
+
+const isText = (value: unknown, longest: number): value is string =>
+  'string' === typeof value && 0 < value.trim().length && value.length <= longest;
+
+const isPrice = (value: unknown): value is number =>
+  Number.isInteger(value) && 0 < (value as number) && (value as number) < 100_000_000;
+
+/**
+ * POST /api/wishlist, one of (prices in cents); it answers the list anew:
+ * - `{add, giftFor}`: something to want, by its name or a shop's link, and who it is a gift for, if anyone;
+ * - `{id, title, want, giftFor}`: its name, the price you would buy it at (null: none), who it is for (null: you);
+ * - `{id, link}`: a shop's page for it;
+ * - `{id, offer, price}`: the price you saw on one of its links; `{id, offer, remove: true}`: that link goes;
+ * - `{id, check: true}`: reads its links again;
+ * - `{id, remove: true}`: it leaves the list.
+ */
+export function POST(request: Request) {
+  return handle(async () => {
+    if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
+    const {add, id, title, want, giftFor, link, offer, price, remove, check} = await readJson(request);
+    const person = isText(giftFor, 40) ? giftFor.trim() : null;
+    if (isText(add, 2000)) {
+      await addWish(add.trim(), person ?? undefined);
+    } else if (!isText(id, 60)) {
+      throw new HttpError(400, 'Expected {add} or {id, ...}');
+    } else if (isText(offer, 60) && true === remove) {
+      await removeOffer(id, offer);
+    } else if (isText(offer, 60) && isPrice(price)) {
+      await priceOffer(id, offer, price);
+    } else if (undefined === offer && true === remove) {
+      await removeWish(id);
+    } else if (isText(link, 2000)) {
+      await addOffer(id, link);
+    } else if (true === check) {
+      await checkPrices(id);
+    } else if (isText(title, 200) && (null === want || isPrice(want))) {
+      await editWish(id, title.trim(), want, person);
+    } else {
+      throw new HttpError(400, 'Nothing to change in that');
+    }
+
+    return json(await readWishes());
+  });
+}

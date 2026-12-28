@@ -1,5 +1,6 @@
 import type {Ad} from '../api/_lib/ads.ts';
 import type {Order, ReadStatus} from '../api/_lib/orders.ts';
+import type {Wish} from '../api/_lib/wishlist.ts';
 import {keep} from './cache.ts';
 import {authHeaders} from './owner.ts';
 import {markLoaded} from './refresh.ts';
@@ -11,6 +12,8 @@ export type Problem = 'offline' | 'signed-out' | 'failed' | 'unsaved';
 export const KEPT = 'orders';
 /** IndexedDB key of the last list of ads (the Ads tab, and the orders' reminder to take down an ad sold elsewhere). */
 export const KEPT_ADS = 'ads';
+/** IndexedDB key of the last wishlist. */
+export const KEPT_WISHES = 'wishlist';
 
 /**
  * The server's answer: your orders and their version, when each site was last read, and the sites whose pages it no
@@ -20,6 +23,9 @@ export type Answer = {orders: Order[]; version?: string | null} & Partial<ReadSt
 
 /** Your ads and the version of their list. */
 export type AdsAnswer = {ads: Ad[]; version?: string | null};
+
+/** What you want to buy, and the version of the list. */
+export type WishesAnswer = {wishes: Wish[]; version?: string};
 
 /** An answer as kept: an older Colisée kept the bare list. */
 export const answerOf = (kept: Order[] | Answer): Answer => (Array.isArray(kept) ? {orders: kept} : kept);
@@ -83,6 +89,13 @@ export const fetchChangedAt = async (): Promise<string | null | undefined> => {
 /** Your ads (kept for the next visit), or why the server could not give them. `held`: those on screen. */
 export const fetchAds = async (held: AdsAnswer | null): Promise<AdsAnswer | {problem: Problem}> => {
   const loaded = await fetchKept<AdsAnswer>('/api/ads', KEPT_ADS, held);
+
+  return 'value' in loaded ? loaded.value : loaded;
+};
+
+/** Your wishlist (kept for the next visit), or why the server could not give it. `held`: the one on screen. */
+export const fetchWishes = async (held: WishesAnswer | null): Promise<WishesAnswer | {problem: Problem}> => {
+  const loaded = await fetchKept<WishesAnswer>('/api/wishlist', KEPT_WISHES, held);
 
   return 'value' in loaded ? loaded.value : loaded;
 };

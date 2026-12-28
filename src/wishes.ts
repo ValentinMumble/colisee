@@ -1,0 +1,143 @@
+import {useSyncExternalStore} from 'react';
+import type {Offer, Wish} from '../api/_lib/wishlist.ts';
+import {fetchWishes, KEPT_WISHES, postJson, type Problem, type WishesAnswer} from './api.ts';
+import {cached, keep} from './cache.ts';
+
+/** The wishlist, loaded the first time its tab opens: kept from the last visit (IndexedDB) first, then the server's. */
+type Held = {wishes: Wish[] | null; version?: string; problem: Problem | null};
+
+let held: Held = {wishes: null, problem: null};
+const listeners = new Set<() => void>();
+
+const update = (change: Partial<Held>) => {
+  held = {...held, ...change};
+  for (const listener of listeners) listener();
+};
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+export const useWishes = (): Held => useSyncExternalStore(subscribe, () => held);
+
+/** The server's list again; it only travels when it changed. */
+export const reloadWishes = async () => {
+  const {wishes, version} = held;
+  const loaded = await fetchWishes(wishes && version ? {wishes, version} : null);
+  if ('problem' in loaded) return update({problem: loaded.problem, wishes: held.wishes ?? []});
+  update({...loaded, problem: null});
+};
+
+export const loadWishes = async () => {
+  if (!held.wishes) {
+    const kept = await cached<WishesAnswer>(KEPT_WISHES);
+    if (kept && !held.wishes) update(kept);
+  }
+  await reloadWishes();
+};
+
+/** Saves a change (api/wishlist.ts) and shows the list it gives back; says whether it was saved. */
+export const changeWishes = async (body: Record<string, unknown>): Promise<boolean> => {
+  const saved = await postJson<WishesAnswer>('/api/wishlist', body);
+  if ('problem' in saved) {
+    update({problem: saved.problem});
+
+    return false;
+  }
+  await keep(KEPT_WISHES, saved.value);
+  update({...saved.value, problem: null});
+
+  return true;
+};
+
+/** Signed out: nothing shown until a key is given again. */
+export const clearWishes = () => update({wishes: null, version: undefined, problem: null});
+
+/** An offer's price in euros, when it has one Colisée can compare. */
+export const eurosOfOffer = ({price, currency = 'EUR', euros}: Offer): number | undefined =>
+  euros ?? ('EUR' === currency ? price : undefined);
+
+/** Its shops, the cheapest first, then those with no price yet, then those where it is gone. */
+export const rankedOffers = (wish: Wish): Offer[] => {
+  const rank = (offer: Offer) => (offer.gone ? 2 : undefined === eurosOfOffer(offer) ? 1 : 0);
+
+  return [...wish.offers].sort(
+    (one, other) => rank(one) - rank(other) || (eurosOfOffer(one) ?? 0) - (eurosOfOffer(other) ?? 0),
+  );
+};
+
+/** The cheapest offer you can still buy, if any has a price. */
+export const bestOf = (wish: Wish): Offer | undefined => {
+  const [first] = rankedOffers(wish);
+
+  return first && !first.gone && undefined !== eurosOfOffer(first) ? first : undefined;
+};
+
+/**
+ * What to do about it: buy (its best price is at or under yours), wait (too dear), say your price (a shop has one, you
+ * did not give yours), or find a price first.
+ */
+export type WishState = 'buy' | 'wait' | 'target' | 'none';
+
+export const stateOfWish = (wish: Wish): WishState => {
+  const best = bestOf(wish);
+  if (!best) return 'none';
+  if (undefined === wish.want) return 'target';
+
+  return (eurosOfOffer(best) ?? Infinity) <= wish.want ? 'buy' : 'wait';
+};
+
+/** What to do about each, the best news first. */
+export const WISH_STATES: WishState[] = ['buy', 'target', 'wait', 'none'];
+
+/** The gifts, by the person they are for (names in order), each person's by what to do about them. */
+export const giftsOf = (wishes: Wish[]): {person: string; gifts: Wish[]}[] => {
+  const rank = (wish: Wish) => WISH_STATES.indexOf(stateOfWish(wish));
+  const people = [...new Set(wishes.flatMap(wish => (wish.giftFor ? [wish.giftFor] : [])))].sort((one, other) =>
+    one.localeCompare(other),
+  );
+
+  return people.map(person => ({
+    person,
+    gifts: wishes.filter(wish => wish.giftFor === person).sort((one, other) => rank(one) - rank(other)),
+  }));
+};
+
+const EMOJI = /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*/u;
+
+/** A name's leading emoji (it stands for the photo until a shop gives one), and the name without it. */
+export const namedOf = (title: string): {emoji?: string; name: string} => {
+  const emoji = title.match(EMOJI)?.[0];
+  const name = title.slice(emoji?.length ?? 0).trim();
+
+  return emoji && name ? {emoji, name} : {name: title};
+};
+
+/** Where to look for it: used on Leboncoin and Vinted (up to your price), then the shops through Google. */
+export const searchesFor = (wish: Wish): {name: string; url: string}[] => {
+  const words = namedOf(wish.title)
+    .name.replace(/[|+/]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  const most = undefined === wish.want ? undefined : String(Math.ceil(wish.want / 100));
+  const link = (address: string, query: Record<string, string>) => `${address}?${new URLSearchParams(query)}`;
+
+  return [
+    {
+      name: 'Leboncoin',
+      url: link('https://www.leboncoin.fr/recherche', {text: words, ...(most ? {price: `min-${most}`} : {})}),
+    },
+    {
+      name: 'Vinted',
+      url: link('https://www.vinted.fr/catalog', {
+        search_text: words,
+        order: 'newest_first',
+        ...(most ? {price_to: most, currency: 'EUR'} : {}),
+      }),
+    },
+    {name: 'Shops', url: link('https://www.google.com/search', {udm: '28', q: words})},
+  ];
+};

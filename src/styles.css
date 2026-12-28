@@ -410,7 +410,7 @@ code {
 }
 
 /* Wide screens: the tabs sit in the top bar, on the right, as poster type: bold words in a row, no glass or icons,
-   the chosen one reversed out of white (from 1000px: four tabs, the name and the totals need the room). The bar keeps
+   the chosen one reversed out of white (from 1000px: the tabs, the name and the totals need the room). The bar keeps
    the tabs' own width free on its right (--dock-width, measured in App.tsx), so the totals end 40px before them. Each
    tab runs the bar's whole height, from its top edge down to the rule under it, so the chosen one's white meets both,
    with its word centred in it: on the name's line, as the totals are. */
@@ -469,6 +469,17 @@ code {
 
   .dock-tab:hover {
     color: var(--ink);
+  }
+
+  @media (max-width: 1199px) {
+    .dock-tab {
+      padding: 0 13px;
+    }
+
+    /* The wallets' discs and amounts say it alone. */
+    .totals .wallet > .count {
+      display: none;
+    }
   }
 
   .dock-tab:active {

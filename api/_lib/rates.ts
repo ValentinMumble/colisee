@@ -8,7 +8,7 @@ const known = new Map<string, number>();
  * rates through Frankfurter (free, no key; it sends only the currency and the day). A weekend or holiday gives the last
  * working day's rate. Undefined when the service does not answer: the order keeps its own currency until the next read.
  */
-async function euroRate(currency: string, day: string): Promise<number | undefined> {
+export async function euroRate(currency: string, day: string): Promise<number | undefined> {
   if (!/^[A-Z]{3}$/.test(currency) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
   const key = `${currency} ${day}`;
   if (known.has(key)) return known.get(key);

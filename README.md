@@ -21,6 +21,11 @@ the carrier, delivered, finished, refunded (Leboncoin's); Vinted Go's "we have y
 Decathlon...) lands on that site's order and only fills in what its pages did not give. An order needs an item and a
 price; apps, downloads and bills are left out. Nothing is sent anywhere else.
 
+The Wishlist tab holds what you want to buy: a name, the price you would pay, and links to shops. Colisée reads each
+page's price when you add the link or tap "Check prices" (most shops give it; Leboncoin and some others refuse, so you
+type it), and sorts the list into Buy now, Set your price, Too dear and No price yet; gifts have a section per person. Each item has searches ready for
+Leboncoin, Vinted and Google Shopping.
+
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
 <p>

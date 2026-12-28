@@ -1,0 +1,237 @@
+/* The wishlist: the orders' rows (row.css), grouped by what to do. The bar on the left is green when the best price is
+   at or under yours, white when it is too dear, grey with no price yet. A row opens onto each shop's price. */
+.order.wish[data-state='buy'] {
+  --tone: var(--money-in);
+}
+
+.order.wish[data-state='wait'] {
+  --tone: var(--ink);
+}
+
+.order.wish[data-state='target'] {
+  --tone: var(--pickup);
+}
+
+.order.wish[data-state='none'] {
+  --tone: var(--unread);
+}
+
+.order.wish[data-state='buy'] :is(.price > .amount, .offer.best .offer-price) {
+  color: var(--money-in);
+}
+
+/* Until a shop gives a photo: the name's emoji, or its first letter. */
+.order .no-photo.letter {
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--photo) * 0.45);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.wishlist .compact .order :is(img, .no-photo) {
+  filter: none;
+  opacity: 1;
+}
+
+.order.wish .price .to-find {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+/* The field at the top, and under a person's heading: something to add, on one line with its button. */
+:is(.wishlist, .wishlist > .section) > .wish-form {
+  flex-wrap: nowrap;
+  margin: 0 0 28px;
+  padding: 0;
+  border: 0;
+}
+
+.wishlist > .section > .wish-form {
+  margin: 14px 0;
+}
+
+/* A gift added to a person's section, at the end of its heading. */
+.wishlist .add-gift {
+  margin: -14px 0 -14px auto;
+  padding: 14px 0 14px 16px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.wish-form .typed {
+  flex: 1 1 200px;
+}
+
+.wish-form.edit .typed {
+  flex-basis: 100%;
+}
+
+.wish-form :is(.money, .gift-for) {
+  flex: 1 1 110px;
+  min-width: 0;
+  max-width: 180px;
+}
+
+/* On a phone, the price and the person share a line, Save and Cancel under them. */
+@media (max-width: 480px) {
+  .wish-form.edit :is(.money, .gift-for) {
+    flex-basis: calc(50% - 4px);
+    max-width: none;
+  }
+}
+
+/* Each shop, the cheapest first: its disc and name (a link to its page), when its price was seen, the price. */
+.offers {
+  margin: 0;
+  padding: 0 var(--row-x) 0 var(--detail-x);
+  list-style: none;
+  font-size: 14px;
+}
+
+.offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+
+.offer > a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 0;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.order .offer .badge {
+  position: static;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.offer-shop {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.offer-seen {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* On a phone, when it was seen goes under the shop, so the name has the width. */
+@media (max-width: 480px) {
+  .offer > a {
+    padding-bottom: 0;
+  }
+
+  .offer-seen {
+    grid-area: 2 / 1;
+    padding: 0 0 9px 32px;
+  }
+
+  .offer :is(.offer-price, .offer-remove) {
+    grid-row: 1 / span 2;
+  }
+
+  .offer .offer-price {
+    grid-column: 3;
+  }
+
+  .offer .offer-remove {
+    grid-column: 4;
+  }
+}
+
+.offer :is(.offer-price, .offer-remove) {
+  padding: 8px 0;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.offer .offer-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 56px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.offer .offer-price small {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.offer.best .offer-price {
+  color: var(--ink);
+}
+
+.offer.gone .offer-price {
+  text-decoration: line-through;
+}
+
+.offer .offer-remove {
+  width: 36px;
+  height: 44px;
+  margin-right: -10px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.offer .wish-form {
+  grid-column: 1 / -1;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.order.wish .search-word {
+  color: var(--muted);
+}
+
+/* The narrowest phones: the three searches on one line. */
+@media (max-width: 360px) {
+  .order.wish .links {
+    column-gap: 14px;
+  }
+
+  .order.wish .search-word {
+    display: none;
+  }
+}
+
+.order.wish .links + .links {
+  margin-top: -6px;
+}
+
+.order.wish .links button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

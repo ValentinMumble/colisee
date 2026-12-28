@@ -94,6 +94,18 @@ export const moneyText = (cents: number, currency = 'EUR', whole = false): strin
   return `${figure} ${symbol}`;
 };
 
+/** An amount typed in euros, "12,50", "12.5" or "1 200 €", in cents; undefined for anything else. */
+export const centsTyped = (text: string): number | undefined => {
+  const typed = text.replace(/[\s€]/g, '').replace(',', '.');
+  if (!/^\d{1,6}(\.\d{0,2})?$/.test(typed)) return undefined;
+  const cents = Math.round(Number(typed) * 100);
+
+  return 0 < cents ? cents : undefined;
+};
+
+/** Cents as you would type them back in a field: "12.50", or "12". */
+export const typedOf = (cents: number): string => (0 === cents % 100 ? String(cents / 100) : (cents / 100).toFixed(2));
+
 /** An amount rounded to the unit, as text: "1 234 €". */
 export const rounded = (cents: number, currency = 'EUR'): string => moneyText(cents, currency, true);
 

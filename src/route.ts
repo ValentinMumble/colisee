@@ -1,12 +1,12 @@
 import {SITES} from './sites.ts';
 
-export type Tab = 'all' | 'sales' | 'purchases' | 'ads' | 'stats' | 'setup';
+export type Tab = 'all' | 'sales' | 'purchases' | 'ads' | 'wishlist' | 'stats' | 'setup';
 
-const TABS: Tab[] = ['sales', 'purchases', 'ads', 'stats', 'setup'];
+const TABS: Tab[] = ['sales', 'purchases', 'ads', 'wishlist', 'stats', 'setup'];
 
 /**
- * Where Colisée is, as its address says: `/` for all orders, `/sales`, `/purchases`, `/ads` (your own ads), `/stats`,
- * `/setup`, and
+ * Where Colisée is, as its address says: `/` for all orders, `/sales`, `/purchases`, `/ads` (your own ads), `/wishlist`
+ * (what you want to buy), `/stats`, `/setup`, and
  * `/<site>/<order id>` for the orders with that one open (`/ebay/12-34567-89012`). Vercel and the service worker serve
  * the app at every address.
  */

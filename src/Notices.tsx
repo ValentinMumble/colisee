@@ -9,12 +9,12 @@ import {OPEN} from './order.ts';
 import {outside, SITES} from './sites.ts';
 
 /** Why the list on screen may be old, or a change was not saved; with a link to Setup when the browser has no key. */
-export const ProblemNotice = ({problem, what}: {problem: Problem | null; what: 'orders' | 'ads'}) => {
+export const ProblemNotice = ({problem, what}: {problem: Problem | null; what: 'orders' | 'ads' | 'wishlist'}) => {
   if (!problem) return null;
   const text = {
-    offline: `No connection. These are your ${what} from your last visit.`,
+    offline: `No connection. ${'wishlist' === what ? 'This is' : 'These are'} your ${what} from your last visit.`,
     'signed-out': 'This browser is not signed in.',
-    failed: `Couldn't load your ${what}. These are the ones from your last visit.`,
+    failed: `Couldn't load your ${what}. ${'wishlist' === what ? 'This is the one' : 'These are the ones'} from your last visit.`,
     unsaved: "Couldn't save that. Try again in a moment.",
   }[problem];
 

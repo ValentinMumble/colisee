@@ -40,6 +40,8 @@ export const VINTED_SHIPMENTS = 'colisee:vinted-shipments';
 export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
 /** Your own ads, by key (`leboncoin:<ad id>`). */
 export const ADS = 'colisee:ads';
+/** What you want to buy, by its id, each with the shops you linked (wishlist.ts, wishes.ts). */
+export const WISHLIST = 'colisee:wishlist';
 /** The purchases' tracking numbers you follow on 17TRACK, each with when you chose to (track17.ts). */
 export const FOLLOWED = 'colisee:track17';
 /** Which orders have each followed number (a list of their keys), so the hourly read takes those and not all 900. */
@@ -64,7 +66,8 @@ export const WALLETS = 'colisee:wallets';
  * How many times the orders (`orders`) and everything else the lists are made of (`others`: ads, conversations, your
  * answers) were changed. A page or a server holding a list asks for these two numbers rather than for the list: the
  * orders alone are 0.7 MB, and the shared Redis has 10 GB of reads a month for every app. `logged`: how many of the
- * changes to the orders CHANGES names. `packed`, `packedAt`: the version PACKED holds, and when it was read.
+ * changes to the orders CHANGES names. `packed`, `packedAt`: the version PACKED holds, and when it was read. `wishes`:
+ * how many times the wishlist changed, which touches no other list.
  */
 export const VERSIONS = 'colisee:versions';
 /** The keys each change to the orders wrote or removed, the latest last: a server reads those, not all the orders. */

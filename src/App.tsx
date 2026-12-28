@@ -11,6 +11,8 @@ import {pathOf, routeOf, type Route, type Tab} from './route.ts';
 import {Stats} from './Stats.tsx';
 import {Totals, WalletTotal} from './Totals.tsx';
 import {scrollToTop} from './tuck.ts';
+import {clearWishes} from './wishes.ts';
+import {Wishlist, WishlistTotals} from './Wishlist.tsx';
 
 captureOwnerKey();
 
@@ -72,15 +74,20 @@ const TABS: {id: Tab; label: string; icon: ReactNode}[] = [
       </>,
     ),
   },
+  {
+    id: 'wishlist',
+    label: 'Wishlist',
+    icon: icon(<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z" />),
+  },
 ];
 
-/** The last of All, Sales, Purchases and Ads you picked, opened again when Colisée opens at `/`. */
+/** The last of the dock's tabs you picked, opened again when Colisée opens at `/`. */
 const TAB_KEY = 'colisee.tab';
 
 const savedTab = (): Tab | null => {
   try {
     const value = localStorage.getItem(TAB_KEY);
-    return 'sales' === value || 'purchases' === value || 'ads' === value ? value : null;
+    return TABS.find(entry => 'all' !== entry.id && entry.id === value)?.id ?? null;
   } catch {
     return null;
   }
@@ -112,7 +119,9 @@ const OwnerKey = () => {
     setOwnerKey(null);
     await forget('orders');
     await forget('ads');
+    await forget('wishlist');
     clearData();
+    clearWishes();
     setSignedIn(false);
   };
 
@@ -233,11 +242,13 @@ export function App() {
   };
 
   const totals =
-    'setup' === tab
-      ? null
-      : 'ads' === tab
-        ? 0 < (ads?.length ?? 0) && <AdsTotals ads={ads ?? []} />
-        : 0 < (counted?.length ?? 0) && <Totals orders={counted ?? []} toCheck={toCheck} />;
+    'setup' === tab ? null : 'ads' === tab ? (
+      0 < (ads?.length ?? 0) && <AdsTotals ads={ads ?? []} />
+    ) : 'wishlist' === tab ? (
+      <WishlistTotals />
+    ) : (
+      0 < (counted?.length ?? 0) && <Totals orders={counted ?? []} toCheck={toCheck} />
+    );
 
   return (
     <div className="shell">
@@ -252,7 +263,8 @@ export function App() {
         >
           <h1>colisée</h1>
         </a>
-        {/* Your wallets' money, each opening your balance on its site, then the totals (on Ads, what your ads ask for);
+        {/* Your wallets' money, each opening your balance on its site, then the totals (on Ads, what your ads ask for; on
+            Wishlist, the best prices);
             a tap on these opens Stats, or scrolls it to the top. None on Setup. */}
         <div className="totals">
           {'setup' !== tab && <WalletTotal wallets={status.wallets} />}
@@ -268,7 +280,8 @@ export function App() {
       <PullToRefresh />
       <main className="page">
         {'ads' === tab && <Ads />}
-        {'setup' !== tab && 'ads' !== tab && 'stats' !== tab && (
+        {'wishlist' === tab && <Wishlist />}
+        {('all' === tab || 'sales' === tab || 'purchases' === tab) && (
           <Orders
             side={'sales' === tab ? 'sale' : 'purchases' === tab ? 'purchase' : 'all'}
             selected={route.order}

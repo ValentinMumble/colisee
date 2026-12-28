@@ -1,0 +1,132 @@
+import {randomUUID} from 'node:crypto';
+import {HttpError} from './http.js';
+import {euroRate} from './rates.js';
+import {redis, VERSIONS, WISHLIST} from './store.js';
+import {linkIn, readShop, shopOf, type Offer, type PageRead, type Wish} from './wishlist.js';
+
+/** The wishlist and its version, which moves with each change. */
+export type WishesAnswer = {wishes?: Wish[]; version: string};
+
+/** The most things on the list, and links on each: a page reads them all in one go. */
+const MOST_WISHES = 200;
+const MOST_OFFERS = 12;
+
+const listWishes = async (): Promise<Wish[]> =>
+  Object.values((await redis().hgetall<Record<string, Wish>>(WISHLIST)) ?? {}).sort((one, other) =>
+    other.addedAt.localeCompare(one.addedAt),
+  );
+
+/** The list, left out when the page holds this version already: one small number is then all that is read. */
+export async function readWishes(since?: string | null): Promise<WishesAnswer> {
+  const version = String((await redis().hget<number>(VERSIONS, 'wishes')) ?? 0);
+
+  return since === version ? {version} : {version, wishes: await listWishes()};
+}
+
+const saved = async (wish: Wish): Promise<void> => {
+  await redis()
+    .multi()
+    .hset(WISHLIST, {[wish.id]: wish})
+    .hincrby(VERSIONS, 'wishes', 1)
+    .exec();
+};
+
+const wishAt = async (id: string): Promise<Wish> => {
+  const wish = await redis().hget<Wish>(WISHLIST, id);
+  if (!wish) throw new HttpError(404, 'This is no longer on your wishlist');
+
+  return wish;
+};
+
+/** The offer with what its page said; with no price there, the one it had stays, with the day it was seen. */
+export async function withRead(offer: Offer, {price, currency, photo, gone}: PageRead): Promise<Offer> {
+  const next: Offer = {...offer, ...(photo ? {photo} : {})};
+  const now = new Date().toISOString();
+  if (undefined === price) return gone ? {...next, gone: true, seenAt: now} : next;
+  delete next.byYou;
+  delete next.gone;
+  delete next.euros;
+  const rate = currency && 'EUR' !== currency ? await euroRate(currency, now.slice(0, 10)) : undefined;
+
+  return {
+    ...next,
+    price,
+    currency,
+    seenAt: now,
+    ...(undefined === rate ? {} : {euros: Math.round(price * rate)}),
+    ...(gone ? {gone: true} : {}),
+  };
+}
+
+const readOffer = async (url: string): Promise<{offer: Offer; title?: string}> => {
+  const read = await readShop(url);
+
+  return {offer: await withRead({id: randomUUID().slice(0, 8), url, ...shopOf(url)}, read), title: read.title};
+};
+
+/** Adds something to want, by its name or by a shop's link (its page then gives the name); for someone, if named. */
+export async function addWish(text: string, giftFor?: string): Promise<void> {
+  if (MOST_WISHES <= (await redis().hlen(WISHLIST))) throw new HttpError(400, 'Your wishlist is full');
+  const url = linkIn(text);
+  const read = url ? await readOffer(url) : undefined;
+  const words = text.replace(/https?:\/\/\S+/gi, '').trim();
+  const title = (words || read?.title || read?.offer.shop || '').slice(0, 200);
+  if (!title) throw new HttpError(400, 'Expected a name or a link');
+  const addedAt = new Date().toISOString();
+  await saved({id: randomUUID(), title, ...(giftFor ? {giftFor} : {}), addedAt, offers: read ? [read.offer] : []});
+}
+
+/** Its name, the price you would buy it at (null: none) and who it is for (null: you). */
+export async function editWish(id: string, title: string, want: number | null, giftFor: string | null): Promise<void> {
+  const {want: _, giftFor: __, ...wish} = await wishAt(id);
+  await saved({...wish, title, ...(null === want ? {} : {want}), ...(giftFor ? {giftFor} : {})});
+}
+
+export async function removeWish(id: string): Promise<void> {
+  await redis().multi().hdel(WISHLIST, id).hincrby(VERSIONS, 'wishes', 1).exec();
+}
+
+/** Adds a shop's page to something you want. The page is read first: the wish may change meanwhile. */
+export async function addOffer(id: string, link: string): Promise<void> {
+  const url = linkIn(link);
+  if (!url) throw new HttpError(400, 'Expected a link to a web page');
+  const before = await wishAt(id);
+  if (before.offers.some(offer => offer.url === url)) return;
+  if (MOST_OFFERS <= before.offers.length) throw new HttpError(400, 'Too many links on this one');
+  const {offer} = await readOffer(url);
+  const wish = await wishAt(id);
+  await saved({...wish, offers: [...wish.offers, offer]});
+}
+
+const changeOffer = async (id: string, offerId: string, change: (offer: Offer) => Offer | null) => {
+  const wish = await wishAt(id);
+  await saved({
+    ...wish,
+    offers: wish.offers.flatMap(offer => (offer.id === offerId ? (change(offer) ?? []) : offer)),
+  });
+};
+
+export const removeOffer = (id: string, offerId: string) => changeOffer(id, offerId, () => null);
+
+/** The price you saw yourself, in euros, for a shop whose page gives Colisée none. */
+export const priceOffer = (id: string, offerId: string, price: number) =>
+  changeOffer(id, offerId, ({gone: _, euros: __, ...offer}) => ({
+    ...offer,
+    price,
+    currency: 'EUR',
+    byYou: true,
+    seenAt: new Date().toISOString(),
+  }));
+
+/** Reads each linked page again. */
+export async function checkPrices(id: string): Promise<void> {
+  const {offers} = await wishAt(id);
+  const reads = new Map(
+    await Promise.all(offers.map(async offer => [offer.id, await readShop(offer.url)] as [string, PageRead])),
+  );
+  const wish = await wishAt(id);
+  await saved({
+    ...wish,
+    offers: await Promise.all(wish.offers.map(offer => withRead(offer, reads.get(offer.id) ?? {}))),
+  });
+}
