@@ -51,6 +51,19 @@ describe('coliseeWishMatch', () => {
     expect(verdict('Brewster Select', {title: 'Brewster Select', price: 12000}, 25000)).toBe('sure');
   });
 
+  it('reads the text when the title is plain, sure when it opens with the name', () => {
+    const plainAd = (details: string, price = 12000) => ({title: 'Headphones Sonora', details, price});
+    const name = 'Sonora Edition XS';
+    expect(verdict(name, plainAd('SONORA Edition XS planar headphones. Headphones and cable only.'), 15000)).toBe(
+      'sure',
+    );
+    expect(verdict(name, plainAd('Casque Sonora Edition XS, très bon état'), 15000)).toBe('sure');
+    expect(verdict(name, plainAd('Très bon casque ouvert, peu servi. Modèle Sonora Edition XS'), 15000)).toBe('likely');
+    expect(verdict(name, plainAd('Bon état, coussinets pour Sonora Edition XS'), 15000)).toBe('no');
+    expect(verdict(name, plainAd('Sonora Edition XS', 1000), 15000)).toBe('no');
+    expect(verdict(name, plainAd('Sonora Ananda, première édition, taille XS'), 15000)).toBe('no');
+  });
+
   it('is sure of neither when two things fit as well', () => {
     const wishes = [{title: 'Volt One'}, {title: 'Volt Two'}];
     expect(match(wishes, {title: 'Volt One et Volt Two'})?.sure).toBe(false);

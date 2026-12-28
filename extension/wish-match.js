@@ -1,5 +1,5 @@
 // Whether an ad you opened on Vinted or Leboncoin (copy.js) is something on your wishlist, told on this Mac from the
-// ad's title, so no ad leaves the page unless it is. "sure": its price goes on the list by itself. "likely": you are
+// ad's title and text, so no ad leaves the page unless it is. "sure": its price goes on the list by itself. "likely": you are
 // asked. Anything else: nothing.
 //
 // Tested in api/_test/wish-match.test.ts.
@@ -46,6 +46,7 @@ globalThis.coliseeWishMatch = (() => {
       .toLowerCase()
       .normalize('NFD')
       .replace(/\p{M}/gu, '')
+      .replace(/\u00ad/g, '')
       .replace(/œ/g, 'oe')
       // A puzzle's size, not spare parts.
       .replace(/\b\d+ ?(pieces?|pcs)\b/g, ' ')
@@ -71,6 +72,31 @@ globalThis.coliseeWishMatch = (() => {
   const isVariant = word => SIZES.has(word) || COLOURS.some(names => names.includes(word));
   const alike = word => COLOURS.find(names => names.includes(word)) ?? [word];
 
+  /** This many words more may stand between those of the name, and before it for the text to open with it. */
+  const APART = 2;
+  /** A doubt this close before the name is about it: "housse pour ...". */
+  const JUST_BEFORE = 4;
+
+  /**
+   * A title can be as plain as "Headphones", and the text name the thing: the words of the wish all together there. Sure
+   * when the text opens with them; further down, it may be about something else the seller has.
+   */
+  const judgeText = (wish, words, text, isDoubt) => {
+    if (words.length < 2) return null;
+    for (let start = 0; start < text.length; start++) {
+      const holdsWord = holds(text.slice(start, start + words.length + APART));
+      if (!words.every(word => (isVariant(word) ? alike(word) : [word]).some(holdsWord))) continue;
+      // The last start that still holds them all is where the name begins.
+      const next = holds(text.slice(start + 1, start + 1 + words.length + APART));
+      if (words.every(word => (isVariant(word) ? alike(word) : [word]).some(next))) continue;
+      if (text.slice(Math.max(0, start - JUST_BEFORE), start).some(isDoubt)) return null;
+
+      return {wish, sure: start <= APART, found: words.length};
+    }
+
+    return null;
+  };
+
   /** One wish ({title, near: the price expected, in cents}) against an ad ({title, details, price}). */
   const judge = (wish, ad) => {
     const words = [...new Set(wordsOf(wish.title))].filter(word => !EMPTY.has(word));
@@ -88,10 +114,12 @@ globalThis.coliseeWishMatch = (() => {
       0 < telling.length &&
       (told.length === telling.length ||
         (0 < numbers.length && numbers.every(isThere) && 0.6 <= told.length / telling.length));
-    if (!isIt || found.length < Math.min(2, words.length)) return null;
-
-    const doubtful = titleWords.some(word => DOUBTS.has(word) && !words.includes(word));
+    const isDoubt = word => DOUBTS.has(word) && !words.includes(word);
+    const doubtful = titleWords.some(isDoubt);
     const cheap = undefined !== wish.near && ad.price < wish.near * TOO_CHEAP;
+    const inText = doubtful || cheap ? null : judgeText(wish, words, wordsOf(ad.details), isDoubt);
+    if (inText?.sure || !isIt || found.length < Math.min(2, words.length)) return inText;
+
     if (doubtful && cheap) return null;
     const isSure = found.length === words.length && 2 <= words.length && !doubtful && !cheap;
 

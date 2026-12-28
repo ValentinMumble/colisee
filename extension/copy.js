@@ -366,7 +366,7 @@
 
   /**
    * Whether an ad is something you want (wish-match.js). Sure: it goes on the list with its price, and a panel says so,
-   * with Undo. Likely: the panel asks. Otherwise nothing of the ad leaves the page. Its title as shown is tried first,
+   * with Undo. Likely: the panel asks. Otherwise nothing of the ad leaves the page. Its title and text as shown are tried first,
    * so only an ad that may be one is read whole.
    */
   const findWish = async (id, wishes) => {
@@ -377,7 +377,8 @@
     if (adIdNow() !== id || isOwnAd()) return;
     const brand = document.querySelector('[data-testid="item-attributes-brand"]')?.textContent ?? '';
     const shown = document.querySelector('h1')?.textContent || document.title;
-    if (!coliseeWishMatch(wanted, {title: `${shown} ${brand}`})) return;
+    const text = document.querySelector('[itemprop="description"], [data-qa-id*="description"]')?.textContent;
+    if (!coliseeWishMatch(wanted, {title: `${shown} ${brand}`, details: text})) return;
     const read = await ('vinted' === SITE ? readVinted(id) : readLeboncoin(id)).catch(() => null);
     if (!read?.price || read.gone || adIdNow() !== id) return;
     const match = coliseeWishMatch(wanted, {...read, title: `${read.title} ${read.brand ?? ''}`});
