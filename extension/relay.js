@@ -135,6 +135,26 @@
     }
   };
 
+  /**
+   * Puts a note in the page's bottom right corner, where all of Colisée's go (copy.js's panel too): the panel at the
+   * bottom, this script's notice above it, so the panel stays in place when the notice fades.
+   */
+  globalThis.coliseeCorner = (note, atBottom = false) => {
+    const COLUMN = 'colisee-notes';
+    let column = document.getElementById(COLUMN);
+    if (!column) {
+      column = document.createElement('div');
+      column.id = COLUMN;
+      // The column lets clicks through to the page: only the notes themselves take them.
+      column.style.cssText =
+        'position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; flex-direction: column; ' +
+        'align-items: flex-end; gap: 8px; pointer-events: none;';
+      (document.body ?? document.documentElement).append(column);
+    }
+    if (atBottom) column.append(note);
+    else column.prepend(note);
+  };
+
   const notice = (() => {
     const reads = new Map();
     const handled = new Set();
@@ -152,7 +172,7 @@
       .box { font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #f4f4f2;
         background: #0b0b0b; border-left: 4px solid #00c46a; padding: 9px 12px; max-width: 320px;
         box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(0, 0, 0, 0.3); cursor: pointer;
-        transition: opacity 300ms, transform 300ms; }
+        transition: opacity 300ms, transform 300ms; pointer-events: auto; }
       .box.kept { border-left-color: #ffd400; }
       .box.paused { border-left-color: #5c5c58; }
       .box.unsaved, .box.missed { border-left-color: #ff2d2d; }
@@ -171,9 +191,8 @@
     };
 
     const ensure = () => {
-      if (host) return;
+      if (host?.isConnected) return;
       host = document.createElement('div');
-      host.style.cssText = 'position: fixed; left: 16px; bottom: 16px; z-index: 2147483647;';
       const shadow = host.attachShadow({mode: 'closed'});
       const style = document.createElement('style');
       style.textContent = STYLE;
@@ -186,7 +205,7 @@
         host.remove();
       });
       shadow.append(style, box);
-      (document.body ?? document.documentElement).append(host);
+      coliseeCorner(host);
     };
 
     const line = (className, text) => {

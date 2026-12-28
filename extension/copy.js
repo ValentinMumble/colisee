@@ -49,7 +49,7 @@
     const STYLE = `
       .box { font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #f4f4f2;
         background: #0b0b0b; border-left: 4px solid #f4f4f2; padding: 10px 12px; max-width: 300px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); pointer-events: auto; }
       .title { font-weight: 800; letter-spacing: -0.01em; }
       .text { margin-top: 4px; color: #c9c9c5; }
       button { margin-top: 8px; font: inherit; font-weight: 700; color: #0b0b0b; background: #f4f4f2; border: 0;
@@ -61,7 +61,6 @@
     const ensure = () => {
       if (host?.isConnected) return;
       host = document.createElement('div');
-      host.style.cssText = 'position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;';
       const shadow = host.attachShadow({mode: 'closed'});
       const style = document.createElement('style');
       style.textContent = STYLE;
@@ -69,7 +68,7 @@
       box.className = 'box';
       box.style.position = 'relative';
       shadow.append(style, box);
-      (document.body ?? document.documentElement).append(host);
+      coliseeCorner(host, true);
     };
 
     const element = (tag, className, text) => {
