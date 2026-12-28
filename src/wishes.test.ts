@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import type {Offer, Wish} from '../api/_lib/wishlist.ts';
 import {centsTyped, typedOf} from './format.ts';
-import {bestOf, giftsOf, namedOf, rankedOffers, searchesFor, stateOfWish} from './wishes.ts';
+import {bestOf, giftsOf, namedOf, picturesOf, rankedOffers, searchesFor, stateOfWish} from './wishes.ts';
 
 const offer = (id: string, rest: Partial<Offer> = {}): Offer => ({
   id,
@@ -10,6 +10,19 @@ const offer = (id: string, rest: Partial<Offer> = {}): Offer => ({
   ...rest,
 });
 const wish = (rest: Partial<Wish> = {}): Wish => ({id: '1', title: 'Lamp', addedAt: '', offers: [], ...rest});
+
+describe('picturesOf', () => {
+  it('falls back on the picture found by its name, without the emoji', () => {
+    const [found, ...others] = picturesOf(wish({title: '💡 Lava lamp'}));
+
+    expect(new URL(found).searchParams.get('q')).toBe('Lava lamp');
+    expect(others).toEqual([]);
+  });
+
+  it('puts the one you gave first', () => {
+    expect(picturesOf(wish({photo: 'https://example.com/lamp.jpg'}))[0]).toBe('https://example.com/lamp.jpg');
+  });
+});
 
 describe('stateOfWish', () => {
   const offers = [

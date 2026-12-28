@@ -57,6 +57,19 @@ export const changeWishes = async (body: Record<string, unknown>): Promise<boole
 /** Signed out: nothing shown until a key is given again. */
 export const clearWishes = () => update({wishes: null, version: undefined, problem: null});
 
+/**
+ * The first picture Bing finds for a name, as a small square: its thumbnail address needs no key, and answers "not
+ * found" when it has none. Nothing is stored, so a new name gives a new picture.
+ */
+const foundPicture = (title: string): string =>
+  `https://tse1.mm.bing.net/th?${new URLSearchParams({q: namedOf(title).name, w: '200', h: '200', c: '7'})}`;
+
+/** Its pictures, the best first: yours, the best offer's, another shop's, then the one found by its name. */
+export const picturesOf = (wish: Wish): string[] =>
+  [wish.photo, bestOf(wish)?.photo, ...wish.offers.map(offer => offer.photo), foundPicture(wish.title)].filter(
+    photo => undefined !== photo,
+  );
+
 /** An offer's price in euros, when it has one Colisée can compare. */
 export const eurosOfOffer = ({price, currency = 'EUR', euros}: Offer): number | undefined =>
   euros ?? ('EUR' === currency ? price : undefined);

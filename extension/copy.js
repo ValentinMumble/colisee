@@ -1,3 +1,6 @@
+// Two things on an ad's page: the price of an ad on your wishlist goes to Colisée (at the end), and one of your own ads
+// can be copied to the other site.
+//
 // Copies one of your ads to the other site. On your own ad on Vinted or Leboncoin (the page shows "Modifier
 // l'annonce"), a button opens the other site's new ad form in a new tab, and this script there fills in the title,
 // description, price and photos as each field appears (Leboncoin asks for them over several steps). You pick the
@@ -136,6 +139,7 @@
       price: ad.price_cents ?? (Array.isArray(ad.price) ? ad.price[0] * 100 : undefined),
       photos: ad.images?.urls_large ?? ad.images?.urls ?? [],
       condition: attribute('condition'),
+      gone: 'string' === typeof ad.status && 'active' !== ad.status,
     };
   };
 
@@ -220,6 +224,7 @@
       price: undefined !== product?.offers?.price ? Math.round(Number(product.offers.price) * 100) : undefined,
       photos:
         item?.photos?.map(photo => photo.full_size_url ?? photo.url).filter(Boolean) ?? (image ? [image].flat() : []),
+      gone: true === item?.is_closed || /(OutOfStock|SoldOut)$/.test(String(product?.offers?.availability ?? '')),
     };
   };
 
@@ -344,10 +349,28 @@
     return;
   }
 
+  /**
+   * An ad on your wishlist: its price, its first photo and whether it is sold go to Colisée. Colisée is asked first
+   * whether it is on the list (background.js); any other ad is not read, and nothing of it leaves the page.
+   */
+  const noteWished = async id => {
+    if (true !== (await ask({type: 'wish-ask', ad: `${SITE}:${id}`}))?.wanted) return;
+    try {
+      const ad = await ('vinted' === SITE ? readVinted(id) : readLeboncoin(id));
+      if (!ad || (undefined === ad.price && !ad.gone)) return;
+      await ask({type: 'wish-seen', id, wish: {price: ad.price, photo: ad.photos?.[0], gone: ad.gone}});
+    } catch {
+      // The page could not be read: its price stays as it was.
+    }
+  };
+
   // The sites move between pages without reloading: look again whenever the address or the page changes.
   let shownFor = null;
+  let notedFor = null;
   const check = () => {
     const id = location.pathname.match(AD_PATH)?.[1] ?? null;
+    if (id && notedFor !== id) void noteWished(id);
+    notedFor = id;
     if (!id) {
       if (shownFor) panel.hide();
       shownFor = null;

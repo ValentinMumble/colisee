@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {linkIn, readShopPage, shopOf, type Wish} from '../_lib/wishlist.js';
+import {adOf, linkIn, readShopPage, shopOf, type Wish} from '../_lib/wishlist.js';
 
 /** A stand-in for the shared Redis: hashes only, as plain objects. */
 const hashes: Record<string, Record<string, unknown>> = {};
@@ -25,8 +25,18 @@ vi.mock('@upstash/redis', () => ({
   },
 }));
 
-const {addOffer, addWish, checkPrices, editWish, priceOffer, readWishes, removeOffer, removeWish} =
-  await import('../_lib/wishes.js');
+const {
+  addOffer,
+  addWish,
+  checkPrices,
+  editWish,
+  priceOffer,
+  readWishes,
+  removeOffer,
+  removeWish,
+  saveAdRead,
+  wantedAds,
+} = await import('../_lib/wishes.js');
 
 const page = (product: object, head = '') =>
   `<html><head>${head}<script type="application/ld+json">${JSON.stringify(product)}</script></head></html>`;
@@ -103,6 +113,13 @@ describe('linkIn and shopOf', () => {
     }
   });
 
+  it('tells an ad by its number', () => {
+    expect(adOf('https://www.leboncoin.fr/ad/lamps/42')).toBe('leboncoin:42');
+    expect(adOf('https://www.leboncoin.fr/vi/42.htm')).toBe('leboncoin:42');
+    expect(adOf('https://www.vinted.fr/catalog?search_text=lamp')).toBeUndefined();
+    expect(adOf('https://www.example.com/items/42')).toBeUndefined();
+  });
+
   it('names the shop', () => {
     expect(shopOf('https://www.amazon.co.uk/dp/1')).toEqual({shop: 'amazon.co.uk', site: 'amazon'});
     expect(shopOf('https://shop.example.com/1')).toEqual({shop: 'shop.example.com'});
@@ -135,6 +152,8 @@ describe('the wishlist', () => {
     await addWish('Puzzle', 'Sam');
     const {id} = await only();
     expect(await only()).toMatchObject({title: 'Puzzle', giftFor: 'Sam'});
+    await editWish(id, 'Puzzle', null, null, 'https://example.com/puzzle.jpg');
+    expect((await only()).photo).toBe('https://example.com/puzzle.jpg');
     await editWish(id, 'Puzzle', null, null);
 
     expect((await only()).giftFor).toBeUndefined();
@@ -156,6 +175,25 @@ describe('the wishlist', () => {
     await checkPrices(id);
 
     expect((await only()).offers[0]).toMatchObject({price: 2500, byYou: true});
+  });
+
+  it('takes the price of an ad you opened, from any address of that ad', async () => {
+    await addWish('https://www.vinted.fr/items/123-lamp?size=2');
+    expect(await wantedAds()).toEqual(['vinted:123']);
+    const photo = 'https://images1.vinted.net/lamp.jpg';
+
+    expect(await saveAdRead('https://www.vinted.fr/items/123', {price: 1500, photo})).toBe(1);
+    expect((await only()).offers[0]).toMatchObject({price: 1500, currency: 'EUR', photo});
+    expect(await saveAdRead('https://www.vinted.fr/items/123', {price: 1500, gone: true})).toBe(1);
+    expect((await only()).offers[0]).toMatchObject({price: 1500, gone: true});
+  });
+
+  it('leaves alone an ad that is not on the list, or read with nothing in it', async () => {
+    await addWish('https://www.leboncoin.fr/ad/lamps/1');
+
+    expect(await saveAdRead('https://www.leboncoin.fr/ad/lamps/2', {price: 1500})).toBe(0);
+    expect(await saveAdRead('https://www.leboncoin.fr/ad/lamps/1', {price: '15'})).toBe(0);
+    expect((await only()).offers[0].price).toBeUndefined();
   });
 
   it('marks an offer gone when its page is no longer there', async () => {

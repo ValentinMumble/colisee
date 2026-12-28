@@ -29,7 +29,8 @@ const isPrice = (value: unknown): value is number =>
 /**
  * POST /api/wishlist, one of (prices in cents); it answers the list anew:
  * - `{add, giftFor}`: something to want, by its name or a shop's link, and who it is a gift for, if anyone;
- * - `{id, title, want, giftFor}`: its name, the price you would buy it at (null: none), who it is for (null: you);
+ * - `{id, title, want, giftFor, photo}`: its name, the price you would buy it at (null: none), who it is for (null:
+ *   you), a picture's address (null: a shop's, or one found by its name);
  * - `{id, link}`: a shop's page for it;
  * - `{id, offer, price}`: the price you saw on one of its links; `{id, offer, remove: true}`: that link goes;
  * - `{id, check: true}`: reads its links again;
@@ -38,7 +39,7 @@ const isPrice = (value: unknown): value is number =>
 export function POST(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {add, id, title, want, giftFor, link, offer, price, remove, check} = await readJson(request);
+    const {add, id, title, want, giftFor, photo, link, offer, price, remove, check} = await readJson(request);
     const person = isText(giftFor, 40) ? giftFor.trim() : null;
     if (isText(add, 2000)) {
       await addWish(add.trim(), person ?? undefined);
@@ -55,7 +56,9 @@ export function POST(request: Request) {
     } else if (true === check) {
       await checkPrices(id);
     } else if (isText(title, 200) && (null === want || isPrice(want))) {
-      await editWish(id, title.trim(), want, person);
+      const picture = isText(photo, 2000) ? photo.trim() : null;
+      if (picture && !/^https:\/\/\S+$/.test(picture)) throw new HttpError(400, 'Expected the address of a picture');
+      await editWish(id, title.trim(), want, person, picture);
     } else {
       throw new HttpError(400, 'Nothing to change in that');
     }

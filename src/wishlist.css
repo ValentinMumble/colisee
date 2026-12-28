@@ -42,6 +42,19 @@
   color: var(--muted);
 }
 
+/* The name of an opened item, a button to change it: a dotted line says so. */
+.order.wish .title.rename {
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 4px;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: text;
+}
+
 /* The field at the top, and under a person's heading: something to add, on one line with its button. */
 :is(.wishlist, .wishlist > .section) > .wish-form {
   flex-wrap: nowrap;

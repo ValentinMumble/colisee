@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {HttpError} from './http.js';
+import {isObject} from './parse.js';
 import {euroRate} from './rates.js';
 import {redis, VERSIONS, WISHLIST} from './store.js';
-import {linkIn, readShop, shopOf, type Offer, type PageRead, type Wish} from './wishlist.js';
+import {adOf, linkIn, readShop, shopOf, type Offer, type PageRead, type Wish} from './wishlist.js';
 
 /** The wishlist and its version, which moves with each change. */
 export type WishesAnswer = {wishes?: Wish[]; version: string};
@@ -76,10 +77,22 @@ export async function addWish(text: string, giftFor?: string): Promise<void> {
   await saved({id: randomUUID(), title, ...(giftFor ? {giftFor} : {}), addedAt, offers: read ? [read.offer] : []});
 }
 
-/** Its name, the price you would buy it at (null: none) and who it is for (null: you). */
-export async function editWish(id: string, title: string, want: number | null, giftFor: string | null): Promise<void> {
-  const {want: _, giftFor: __, ...wish} = await wishAt(id);
-  await saved({...wish, title, ...(null === want ? {} : {want}), ...(giftFor ? {giftFor} : {})});
+/** Its name, the price you would buy it at (null: none), who it is for (null: you) and its picture (null: found). */
+export async function editWish(
+  id: string,
+  title: string,
+  want: number | null,
+  giftFor: string | null,
+  photo: string | null = null,
+): Promise<void> {
+  const {want: _, giftFor: __, photo: ___, ...wish} = await wishAt(id);
+  await saved({
+    ...wish,
+    title,
+    ...(null === want ? {} : {want}),
+    ...(giftFor ? {giftFor} : {}),
+    ...(photo ? {photo} : {}),
+  });
 }
 
 export async function removeWish(id: string): Promise<void> {
@@ -129,4 +142,36 @@ export async function checkPrices(id: string): Promise<void> {
     ...wish,
     offers: await Promise.all(wish.offers.map(offer => withRead(offer, reads.get(offer.id) ?? {}))),
   });
+}
+
+/** The Vinted and Leboncoin ads on the list, for the extension: these sites answer only a browser, so it reads them. */
+export const wantedAds = async (): Promise<string[]> => [
+  ...new Set((await listWishes()).flatMap(wish => wish.offers.flatMap(offer => adOf(offer.url) ?? []))),
+];
+
+/** What the extension read on an ad you opened. */
+const adRead = (value: unknown): PageRead => {
+  const {price, photo, gone} = (isObject(value) ? value : {}) as Record<string, unknown>;
+
+  return {
+    ...(Number.isInteger(price) && 0 < (price as number) && (price as number) < 100_000_000
+      ? {price: price as number, currency: 'EUR'}
+      : {}),
+    ...('string' === typeof photo && /^https:\/\/\S{1,1000}$/.test(photo) ? {photo} : {}),
+    ...(true === gone ? {gone: true} : {}),
+  };
+};
+
+/** Puts what the extension read on an ad on everything you want that links to it; says how many. */
+export async function saveAdRead(url: string, value: unknown): Promise<number> {
+  const ad = adOf(url);
+  const read = adRead(value);
+  if (!ad || (undefined === read.price && !read.gone)) return 0;
+  const wishes = (await listWishes()).filter(wish => wish.offers.some(offer => adOf(offer.url) === ad));
+  for (const wish of wishes) {
+    const offers = wish.offers.map(offer => (adOf(offer.url) === ad ? withRead(offer, read) : offer));
+    await saved({...wish, offers: await Promise.all(offers)});
+  }
+
+  return wishes.length;
 }

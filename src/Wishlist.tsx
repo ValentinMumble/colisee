@@ -12,6 +12,7 @@ import {
   giftsOf,
   loadWishes,
   namedOf,
+  picturesOf,
   rankedOffers,
   reloadWishes,
   searchesFor,
@@ -31,14 +32,14 @@ const ShopBadge = ({offer}: {offer: Offer}) => (
   </span>
 );
 
-/** The photo a shop gave, else the name's emoji or first letter. */
-const Picture = ({wish, best}: {wish: Wish; best?: Offer}) => {
-  const [broken, setBroken] = useState<string>();
-  const photo = [best, ...wish.offers].find(offer => offer?.photo && offer.photo !== broken)?.photo;
+/** Its picture (yours, a shop's or one found by its name), else the name's emoji or first letter. */
+const Picture = ({wish}: {wish: Wish}) => {
+  const [broken, setBroken] = useState<string[]>([]);
+  const photo = picturesOf(wish).find(each => !broken.includes(each));
   const {emoji, name} = namedOf(wish.title);
 
   return photo ? (
-    <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(photo)} />
+    <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken([...broken, photo])} />
   ) : (
     <span className="no-photo letter" aria-hidden="true">
       {emoji ?? name[0]?.toUpperCase()}
@@ -104,17 +105,24 @@ const LineForm = ({label, save, money = false, onSave, onClose}: LineFormProps) 
   );
 };
 
-/** Its name, the price you would buy it at (left empty: none), and who it is a gift for (left empty: you). */
-const EditForm = ({wish, onClose}: {wish: Wish; onClose: () => void}) => {
+/** Its name, your price (left empty: none), who it is a gift for (left empty: you), a picture (left empty: found). */
+const EditForm = ({wish, first, onClose}: {wish: Wish; first: 'name' | 'price'; onClose: () => void}) => {
   const [title, setTitle] = useState(wish.title);
   const [want, setWant] = useState(undefined === wish.want ? '' : typedOf(wish.want));
   const [giftFor, setGiftFor] = useState(wish.giftFor ?? '');
+  const [photo, setPhoto] = useState(wish.photo ?? '');
   const price = centsTyped(want);
   const ready = Boolean(title.trim()) && (!want.trim() || undefined !== price);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
-    const change = {id: wish.id, title: title.trim(), want: price ?? null, giftFor: giftFor.trim() || null};
+    const change = {
+      id: wish.id,
+      title: title.trim(),
+      want: price ?? null,
+      giftFor: giftFor.trim() || null,
+      photo: photo.trim() || null,
+    };
     if (await changeWishes(change)) onClose();
   };
 
@@ -134,6 +142,7 @@ const EditForm = ({wish, onClose}: {wish: Wish; onClose: () => void}) => {
         aria-label="Name"
         maxLength={200}
         autoComplete="off"
+        autoFocus={'name' === first}
       />
       <input
         className="money"
@@ -144,7 +153,7 @@ const EditForm = ({wish, onClose}: {wish: Wish; onClose: () => void}) => {
         placeholder="Your price, €"
         aria-label="The price you would buy it at, in euros"
         autoComplete="off"
-        autoFocus
+        autoFocus={'price' === first}
       />
       <input
         className="gift-for"
@@ -155,6 +164,17 @@ const EditForm = ({wish, onClose}: {wish: Wish; onClose: () => void}) => {
         aria-label="Who it is a gift for, if not for you"
         maxLength={40}
         autoComplete="off"
+      />
+      <input
+        className="typed"
+        type="text"
+        value={photo}
+        onChange={event => setPhoto(event.target.value)}
+        placeholder="Wrong picture? Paste an image address"
+        aria-label="A picture's address"
+        maxLength={2000}
+        autoComplete="off"
+        spellCheck={false}
       />
       <button type="submit" className="save" disabled={!ready}>
         Save
@@ -170,6 +190,8 @@ const EditForm = ({wish, onClose}: {wish: Wish; onClose: () => void}) => {
 const OfferLine = ({wish, offer, best}: {wish: Wish; offer: Offer; best: boolean}) => {
   const [typing, setTyping] = useState(false);
   const euros = eurosOfOffer(offer);
+  // These two answer only a browser: the extension reads the ad when you open it on the Mac.
+  const unread = 'vinted' === offer.site || 'leboncoin' === offer.site ? 'open it on your Mac' : 'no price on its page';
   const seen = offer.seenAt && `${offer.gone ? 'gone' : offer.byYou ? 'you saw it' : 'seen'} ${day(offer.seenAt)}`;
 
   return (
@@ -181,7 +203,7 @@ const OfferLine = ({wish, offer, best}: {wish: Wish; offer: Offer; best: boolean
           <Away />
         </span>
       </a>
-      <span className="offer-seen">{seen ?? 'no price on its page'}</span>
+      <span className="offer-seen">{seen ?? unread}</span>
       <button type="button" className="offer-price" onClick={() => setTyping(!typing)} title="Type the price you saw">
         {undefined !== offer.price ? (
           <>
@@ -221,7 +243,7 @@ type RowProps = {wish: Wish; open: boolean; onToggle: () => void};
 
 /** Something you want: its best price and where, against yours. It opens onto every shop's price, cheapest first. */
 const WishRow = ({wish, open, onToggle}: RowProps) => {
-  const [form, setForm] = useState<'link' | 'edit' | null>(null);
+  const [form, setForm] = useState<'link' | 'name' | 'price' | null>(null);
   const [checking, setChecking] = useState(false);
   const [sure, setSure] = useState(false);
   const best = bestOf(wish);
@@ -243,12 +265,28 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
         }}
       >
         <span className="thumb">
-          <Picture wish={wish} best={best} />
+          <Picture wish={wish} />
           {best && <ShopBadge offer={best} />}
         </span>
         <span className="body">
           <span className="head">
-            <span className="title">{name}</span>
+            {/* Open, its name is what you tap to change it. */}
+            {open ? (
+              <button
+                type="button"
+                className="title rename"
+                title="Change its name"
+                onClick={event => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setForm('name' === form ? null : 'name');
+                }}
+              >
+                {name}
+              </button>
+            ) : (
+              <span className="title">{name}</span>
+            )}
             <span className="price">
               {undefined !== euros ? (
                 <Amount cents={euros} />
@@ -289,7 +327,7 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
               </a>
             ))}
           </p>
-          {('link' === form || (!linked && 'edit' !== form)) && (
+          {('link' === form || (!linked && null === form)) && (
             <LineForm
               label="Paste a shop's link"
               save="Add"
@@ -297,7 +335,9 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
               onClose={linked ? () => setForm(null) : undefined}
             />
           )}
-          {'edit' === form && <EditForm wish={wish} onClose={() => setForm(null)} />}
+          {('name' === form || 'price' === form) && (
+            <EditForm key={form} wish={wish} first={form} onClose={() => setForm(null)} />
+          )}
           <p className="links">
             {linked && (
               <button type="button" onClick={() => setForm('link' === form ? null : 'link')}>
@@ -309,8 +349,13 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
                 {checking ? 'Checking…' : 'Check prices'}
               </button>
             )}
-            <button type="button" onClick={() => setForm('edit' === form ? null : 'edit')}>
-              {undefined === wish.want ? 'Set my price' : 'Edit'}
+            {undefined === wish.want && (
+              <button type="button" onClick={() => setForm('price' === form ? null : 'price')}>
+                Set my price
+              </button>
+            )}
+            <button type="button" onClick={() => setForm('name' === form ? null : 'name')}>
+              Edit
             </button>
             <button
               type="button"

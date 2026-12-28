@@ -21,8 +21,19 @@ export type Offer = {
   gone?: boolean;
 };
 
-/** Something you want to buy. `want`: the price you would buy it at, in cents. `giftFor`: who it is for, if not you. */
-export type Wish = {id: string; title: string; want?: number; giftFor?: string; addedAt: string; offers: Offer[]};
+/**
+ * Something you want to buy. `want`: the price you would buy it at, in cents. `giftFor`: who it is for, if not you.
+ * `photo`: a picture you gave, over the shops' and the one found by its name.
+ */
+export type Wish = {
+  id: string;
+  title: string;
+  want?: number;
+  giftFor?: string;
+  photo?: string;
+  addedAt: string;
+  offers: Offer[];
+};
 
 /** What a shop's page says. */
 export type PageRead = Pick<Offer, 'price' | 'currency' | 'photo' | 'gone'> & {title?: string};
@@ -54,6 +65,20 @@ export const shopOf = (url: string): {shop: string; site?: Site} => {
   const word = shop.split('.').find(part => Object.hasOwn(SITE_WORDS, part));
 
   return word ? {shop, site: SITE_WORDS[word]} : {shop};
+};
+
+/** A Vinted or Leboncoin ad by its number there, whatever the rest of its address: "vinted:123". */
+export const adOf = (url: string): string | undefined => {
+  const {pathname} = new URL(url);
+  const {site} = shopOf(url);
+  const id =
+    'vinted' === site
+      ? pathname.match(/^\/items\/(\d+)/)?.[1]
+      : 'leboncoin' === site
+        ? pathname.match(/^\/(?:ad|vi)\/(?:[^/]+\/)?(\d+)/)?.[1]
+        : undefined;
+
+  return id && `${site}:${id}`;
 };
 
 /** The link in what you pasted (a share sheet adds words around it), if it goes to a public web page. */

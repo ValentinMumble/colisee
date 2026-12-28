@@ -14,6 +14,8 @@ const FRESH = '#008f4e';
 /** How long "+n" stays after the last new order. */
 const FRESH_FOR = 8000;
 const LOG_SIZE = 40;
+/** What the log and the page's notice call the price of an ad on your wishlist. */
+const WISH_LABEL = 'Wishlist price';
 
 /** What a copy holds, guessed from its address: ticks the popup's checklist. The first that matches wins. */
 const CATEGORIES = [
@@ -91,7 +93,9 @@ const showState = async () => {
 /** One log line for the popup: when, which site, what, and whether it was saved. */
 const remember = async entry => {
   const {log = [], found = {}} = await chrome.storage.local.get(['log', 'found']);
-  const category = 'saved' === entry.state || 'unsaved' === entry.state ? categoryOf(entry.url) : null;
+  // Someone else's ad says nothing of the checklist's pages, which are yours.
+  const isPage = WISH_LABEL !== entry.label && ('saved' === entry.state || 'unsaved' === entry.state);
+  const category = isPage ? categoryOf(entry.url) : null;
   if (category) found[`${entry.site}:${category.id}`] = true;
   try {
     await chrome.storage.local.set({log: [{...entry, at: Date.now()}, ...log].slice(0, LOG_SIZE), found});
@@ -788,6 +792,43 @@ const copyTask = async (message, sender) => {
 
   return null;
 };
+
+/** The ads on your wishlist, asked again after this long: one you just added counts almost at once. */
+const WISHED_FOR = 20 * 1000;
+const AD_PAGES = {
+  vinted: id => `https://www.vinted.fr/items/${id}`,
+  leboncoin: id => `https://www.leboncoin.fr/ad/ad/${id}`,
+};
+let wished = {at: 0, ids: []};
+
+// An ad you opened on Vinted or Leboncoin (copy.js): whether it is on your wishlist, then its price for Colisée.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if ('wish-ask' !== message?.type) return false;
+  void (async () => {
+    const {recording = true} = await chrome.storage.local.get('recording');
+    if (!recording) return reply({wanted: false});
+    if (WISHED_FOR < Date.now() - wished.at) wished = {at: Date.now(), ids: (await openOrders('wishlist')) ?? []};
+    reply({wanted: wished.ids.includes(message.ad)});
+  })();
+
+  return true;
+});
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if ('wish-seen' !== message?.type || !sender.tab?.url) return false;
+  const site = siteOf(sender.tab.url);
+  if (!AD_PAGES[site] || !/^\d+$/.test(message.id)) return false;
+  const url = AD_PAGES[site](message.id);
+  void queue(async () => {
+    const answer = await send({site, url, wish: message.wish});
+    const state = answer ? 'saved' : 'unsaved';
+    await remember({site, url, label: WISH_LABEL, state});
+    await chrome.tabs
+      .sendMessage(sender.tab.id, {type: 'read', url, label: WISH_LABEL, state}, {frameId: 0})
+      .catch(() => {});
+  });
+
+  return false;
+});
 
 // "Save this order" in the popup: an order page from a shop Colisée has no site for, sent like any copied page.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

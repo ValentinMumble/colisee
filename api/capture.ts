@@ -25,6 +25,7 @@ import {
   tieToStored,
   trackPagesToRead,
 } from './_lib/store.js';
+import {saveAdRead, wantedAds} from './_lib/wishes.js';
 
 /**
  * The extension's own origin. Safari's extension calls Colisée like any other site would, so its calls need the
@@ -59,7 +60,8 @@ export function OPTIONS(request: Request) {
  * (`?open=carrier`) the Track pages of the parcels on their way, to open and read. `?open=mail`
  * tells the mail watcher when the mails were last checked (by any machine), and the version of the orders: while it is
  * the same, a mail or text whose order was missing has nothing new to find; and how often it should check.
- * `?open=reminders` gives the Mac the reminders the Pi's watcher left for it.
+ * `?open=reminders` gives the Mac the reminders the Pi's watcher left for it. `?open=wishlist` gives the Vinted and
+ * Leboncoin ads on your wishlist (`vinted:<ad>`), whose price the extension reads when you open one.
  */
 export async function GET(request: Request) {
   const site = new URL(request.url).searchParams.get('open');
@@ -70,9 +72,10 @@ export async function GET(request: Request) {
     await handle(async () => {
       if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
       if ('carrier' === site) return json({ids: await trackPagesToRead()});
+      if ('wishlist' === site) return json({ids: await wantedAds()});
       if ('reminders' === site) return json({reminders: await queuedReminders()});
       if ('vinted' !== site && 'leboncoin' !== site && 'mail' !== site) {
-        throw new HttpError(400, 'Expected vinted, leboncoin, carrier or mail');
+        throw new HttpError(400, 'Expected vinted, leboncoin, carrier, wishlist, reminders or mail');
       }
 
       const [ids, status, every, version] = await Promise.all([
@@ -126,7 +129,7 @@ const toSendOf = async (mail: URL, body: unknown, told: Fact | undefined, tied: 
 const read = (request: Request) =>
   handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {site, url, body, status, request: asked, checked, remind, reminded} = await readJson(request);
+    const {site, url, body, status, request: asked, checked, remind, reminded, wish} = await readJson(request);
     // A reminder the Pi's mail watcher asks for, which the Mac makes ({site: 'mail', remind}); then the ones it made
     // ({site: 'mail', reminded: [of, ...]}).
     if ('mail' === site && remind) {
@@ -148,6 +151,8 @@ const read = (request: Request) =>
     if ('string' !== typeof url || (!SITES.includes(site as Site) && 'carrier' !== site && 'mail' !== site)) {
       throw new HttpError(400, 'Expected a site, an address and a body');
     }
+    // An ad on your wishlist, as you opened it ({site, url, wish: {price, photo, gone}}).
+    if (wish) return json({read: await saveAdRead(url, wish), orders: 0, added: 0});
     // A refusal or an error (an expired session, too many calls) is no page of the order: nothing to read, and no sign
     // that the reader needs an update.
     if ('number' === typeof status && (status < 200 || 300 <= status)) return json({read: 0, orders: 0, added: 0});
