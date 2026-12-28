@@ -107,18 +107,47 @@ export const stateOfWish = (wish: Wish): WishState => {
 /** What to do about each, the best news first. */
 export const WISH_STATES: WishState[] = ['buy', 'target', 'wait', 'none'];
 
-/** The gifts, by the person they are for (names in order), each person's by what to do about them. */
+/** The gifts, by the person they are for (names in order), each person's in your order. */
 export const giftsOf = (wishes: Wish[]): {person: string; gifts: Wish[]}[] => {
-  const rank = (wish: Wish) => WISH_STATES.indexOf(stateOfWish(wish));
   const people = [...new Set(wishes.flatMap(wish => (wish.giftFor ? [wish.giftFor] : [])))].sort((one, other) =>
     one.localeCompare(other),
   );
 
   return people.map(person => ({
     person,
-    gifts: wishes.filter(wish => wish.giftFor === person).sort((one, other) => rank(one) - rank(other)),
+    gifts: wishes.filter(wish => wish.giftFor === person),
   }));
 };
+
+/** A line of the list being arranged: something you want, or the heading over yours (no `person`) or someone's. */
+export type ArrangeRow = {key: string; person?: string; wish?: Wish};
+
+/** The whole list as lines to arrange: yours under their heading, then each person's gifts under theirs. */
+export const rowsToArrange = (wishes: Wish[]): ArrangeRow[] =>
+  [{person: undefined, gifts: wishes.filter(wish => !wish.giftFor)}, ...giftsOf(wishes)].flatMap(({person, gifts}) => [
+    {key: `for ${person ?? ''}`, person},
+    ...gifts.map(wish => ({key: wish.id, wish})),
+  ]);
+
+/** The lines with one moved to a place, never over the first heading; the same lines when it is there already. */
+export const moveRow = (rows: ArrangeRow[], key: string, place: number): ArrangeRow[] => {
+  const from = rows.findIndex(row => row.key === key);
+  const to = Math.min(Math.max(place, 1), rows.length - 1);
+  if (from < 0 || from === to) return rows;
+  const others = rows.filter(row => row.key !== key);
+
+  return [...others.slice(0, to), rows[from], ...others.slice(to)];
+};
+
+/** Who a line is a gift for: the name in the heading over it, or none when it is yours. */
+export const personAbove = (rows: ArrangeRow[], key: string): string | undefined =>
+  rows
+    .slice(
+      0,
+      rows.findIndex(row => row.key === key),
+    )
+    .filter(row => !row.wish)
+    .at(-1)?.person;
 
 const EMOJI = /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*/u;
 

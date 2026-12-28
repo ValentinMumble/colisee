@@ -1,7 +1,18 @@
 import {describe, expect, it} from 'vitest';
 import type {Offer, Wish} from '../api/_lib/wishlist.ts';
 import {centsTyped, typedOf} from './format.ts';
-import {bestOf, giftsOf, namedOf, picturesOf, rankedOffers, searchesFor, stateOfWish} from './wishes.ts';
+import {
+  bestOf,
+  giftsOf,
+  moveRow,
+  namedOf,
+  personAbove,
+  picturesOf,
+  rankedOffers,
+  rowsToArrange,
+  searchesFor,
+  stateOfWish,
+} from './wishes.ts';
 
 const offer = (id: string, rest: Partial<Offer> = {}): Offer => ({
   id,
@@ -56,7 +67,7 @@ describe('stateOfWish', () => {
   });
 });
 
-it('puts the gifts under each person, those to buy first', () => {
+it('puts the gifts under each person, in your order', () => {
   const list = [
     wish({id: 'mine'}),
     wish({id: 'later', giftFor: 'Sam'}),
@@ -66,8 +77,21 @@ it('puts the gifts under each person, those to buy first', () => {
 
   expect(giftsOf(list).map(({person, gifts}) => [person, gifts.map(gift => gift.id)])).toEqual([
     ['Alex', ['hers']],
-    ['Sam', ['now', 'later']],
+    ['Sam', ['later', 'now']],
   ]);
+});
+
+it('moves a line, under a name to make it a gift, never over the first heading', () => {
+  const rows = rowsToArrange([wish({id: 'lamp'}), wish({id: 'chair'}), wish({id: 'puzzle', giftFor: 'Sam'})]);
+  const keys = (list: typeof rows) => list.map(row => row.key);
+  expect(keys(rows)).toEqual(['for ', 'lamp', 'chair', 'for Sam', 'puzzle']);
+
+  const given = moveRow(rows, 'lamp', 3);
+  expect(keys(given)).toEqual(['for ', 'chair', 'for Sam', 'lamp', 'puzzle']);
+  expect(personAbove(given, 'lamp')).toBe('Sam');
+  expect(personAbove(given, 'chair')).toBeUndefined();
+  expect(keys(moveRow(rows, 'chair', 0))).toEqual(['for ', 'chair', 'lamp', 'for Sam', 'puzzle']);
+  expect(moveRow(rows, 'lamp', 1)).toBe(rows);
 });
 
 it("takes a name's leading emoji apart", () => {

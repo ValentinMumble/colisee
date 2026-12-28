@@ -42,6 +42,8 @@ export const LEBONCOIN_CONVERSATIONS = 'colisee:leboncoin-conversations';
 export const ADS = 'colisee:ads';
 /** What you want to buy, by its id, each with the shops you linked (wishlist.ts, wishes.ts). */
 export const WISHLIST = 'colisee:wishlist';
+/** Your own order of the wishlist: its ids, first to last. */
+export const WISHLIST_ORDER = 'colisee:wishlist-order';
 /** The purchases' tracking numbers you follow on 17TRACK, each with when you chose to (track17.ts). */
 export const FOLLOWED = 'colisee:track17';
 /** Which orders have each followed number (a list of their keys), so the hourly read takes those and not all 900. */

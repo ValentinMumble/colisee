@@ -3,6 +3,7 @@ import {isOwner} from './_lib/owner.js';
 import {
   addOffer,
   addWish,
+  arrangeWishes,
   checkPrices,
   editWish,
   priceOffer,
@@ -11,7 +12,7 @@ import {
   removeWish,
 } from './_lib/wishes.js';
 
-/** GET /api/wishlist: `{wishes, version}`, the newest first; with `?since=<version>`, no `wishes` when it is still that. */
+/** GET /api/wishlist: `{wishes, version}`, in your order, the newest first; with `?since=<version>`, no `wishes` when it is still that. */
 export function GET(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
@@ -34,15 +35,19 @@ const isPrice = (value: unknown): value is number =>
  * - `{id, link}`: a shop's page for it;
  * - `{id, offer, price}`: the price you saw on one of its links; `{id, offer, remove: true}`: that link goes;
  * - `{id, check: true}`: reads its links again;
- * - `{id, remove: true}`: it leaves the list.
+ * - `{id, remove: true}`: it leaves the list;
+ * - `{order: [id, ...]}`: the list in your order; with `{id, giftFor}`, that one is now for someone else (null: you).
  */
 export function POST(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {add, id, title, want, giftFor, photo, link, offer, price, remove, check} = await readJson(request);
+    const {add, id, title, want, giftFor, photo, link, offer, price, remove, check, order} = await readJson(request);
     const person = isText(giftFor, 40) ? giftFor.trim() : null;
     if (isText(add, 2000)) {
       await addWish(add.trim(), person ?? undefined);
+    } else if (Array.isArray(order)) {
+      if (!order.every(each => isText(each, 60))) throw new HttpError(400, 'Expected the ids in order');
+      await arrangeWishes(order, isText(id, 60) ? {id, giftFor: person} : undefined);
     } else if (!isText(id, 60)) {
       throw new HttpError(400, 'Expected {add} or {id, ...}');
     } else if (isText(offer, 60) && true === remove) {

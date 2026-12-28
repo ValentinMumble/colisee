@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {HttpError} from './http.js';
 import {isObject} from './parse.js';
 import {euroRate} from './rates.js';
-import {redis, VERSIONS, WISHLIST} from './store.js';
+import {redis, VERSIONS, WISHLIST, WISHLIST_ORDER} from './store.js';
 import {adOf, linkIn, readShop, shopOf, type Offer, type PageRead, type Wish} from './wishlist.js';
 
 /** The wishlist and its version, which moves with each change. */
@@ -17,11 +17,19 @@ const listWishes = async (): Promise<Wish[]> =>
     other.addedAt.localeCompare(one.addedAt),
   );
 
+/** In the order you gave; what you added since comes first. */
+const orderedWishes = async (): Promise<Wish[]> => {
+  const [wishes, order] = await Promise.all([listWishes(), redis().get<string[]>(WISHLIST_ORDER)]);
+  const places = new Map(order?.map((id, place) => [id, place]));
+
+  return wishes.sort((one, other) => (places.get(one.id) ?? -1) - (places.get(other.id) ?? -1));
+};
+
 /** The list, left out when the page holds this version already: one small number is then all that is read. */
 export async function readWishes(since?: string | null): Promise<WishesAnswer> {
   const version = String((await redis().hget<number>(VERSIONS, 'wishes')) ?? 0);
 
-  return since === version ? {version} : {version, wishes: await listWishes()};
+  return since === version ? {version} : {version, wishes: await orderedWishes()};
 }
 
 const saved = async (wish: Wish): Promise<void> => {
@@ -93,6 +101,16 @@ export async function editWish(
     ...(giftFor ? {giftFor} : {}),
     ...(photo ? {photo} : {}),
   });
+}
+
+/** Your order, by id; `moved`: one of them put under someone else's name (null: it is for you). */
+export async function arrangeWishes(order: string[], moved?: {id: string; giftFor: string | null}): Promise<void> {
+  const change = redis().multi().set(WISHLIST_ORDER, order.slice(0, MOST_WISHES)).hincrby(VERSIONS, 'wishes', 1);
+  if (moved) {
+    const {giftFor: _, ...wish} = await wishAt(moved.id);
+    change.hset(WISHLIST, {[wish.id]: {...wish, ...(moved.giftFor ? {giftFor: moved.giftFor} : {})}});
+  }
+  await change.exec();
 }
 
 export async function removeWish(id: string): Promise<void> {

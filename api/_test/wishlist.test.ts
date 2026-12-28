@@ -1,16 +1,18 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {adOf, linkIn, readShopPage, shopOf, type Wish} from '../_lib/wishlist.js';
 
-/** A stand-in for the shared Redis: hashes only, as plain objects. */
+/** A stand-in for the shared Redis: hashes, as plain objects; a plain value is kept as `value`. */
 const hashes: Record<string, Record<string, unknown>> = {};
 vi.mock('@upstash/redis', () => ({
   Redis: class {
+    get = async (key: string) => hashes[key]?.value ?? null;
     hget = async (key: string, field: string) => hashes[key]?.[field] ?? null;
     hgetall = async (key: string) => hashes[key] ?? null;
     hlen = async (key: string) => Object.keys(hashes[key] ?? {}).length;
     multi = () => {
       const work: (() => void)[] = [];
       const chain = {
+        set: (key: string, value: unknown) => (work.push(() => (hashes[key] = {value})), chain),
         hset: (key: string, values: object) => (work.push(() => Object.assign((hashes[key] ??= {}), values)), chain),
         hdel: (key: string, field: string) => (work.push(() => delete hashes[key]?.[field]), chain),
         hincrby: (key: string, field: string, by: number) => (
@@ -28,6 +30,7 @@ vi.mock('@upstash/redis', () => ({
 const {
   addOffer,
   addWish,
+  arrangeWishes,
   checkPrices,
   editWish,
   priceOffer,
@@ -213,6 +216,22 @@ describe('the wishlist', () => {
     await removeWish((await only()).id);
 
     expect(await readWishes(version)).toEqual({version: String(Number(version) + 1), wishes: []});
+  });
+
+  it('keeps your order, what you add next first, and moves one to someone', async () => {
+    const list = async () => (await readWishes()).wishes ?? [];
+    for (const title of ['Lamp', 'Chair', 'Puzzle']) await addWish(title);
+    const idOf = async (title: string) => (await list()).find(wish => wish.title === title)?.id ?? '';
+    const [lamp, chair, puzzle] = [await idOf('Lamp'), await idOf('Chair'), await idOf('Puzzle')];
+    await arrangeWishes([chair, lamp, puzzle], {id: puzzle, giftFor: 'Sam'});
+    await addWish('Bike');
+
+    expect((await list()).map(({title, giftFor}) => [title, giftFor])).toEqual([
+      ['Bike', undefined],
+      ['Chair', undefined],
+      ['Lamp', undefined],
+      ['Puzzle', 'Sam'],
+    ]);
   });
 
   it('takes a link away', async () => {

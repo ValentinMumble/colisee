@@ -1,5 +1,6 @@
 import {useEffect, useState, type FormEvent} from 'react';
 import type {Offer, Wish} from '../api/_lib/wishlist.ts';
+import {Arrange} from './Arrange.tsx';
 import {centsTyped, day, typedOf} from './format.ts';
 import {Amount, Away} from './marks.tsx';
 import {ProblemNotice} from './Notices.tsx';
@@ -15,6 +16,7 @@ import {
   picturesOf,
   rankedOffers,
   reloadWishes,
+  rowsToArrange,
   searchesFor,
   stateOfWish,
   useWishes,
@@ -33,7 +35,7 @@ const ShopBadge = ({offer}: {offer: Offer}) => (
 );
 
 /** Its picture (yours, a shop's or one found by its name), else the name's emoji or first letter. */
-const Picture = ({wish}: {wish: Wish}) => {
+export const Picture = ({wish}: {wish: Wish}) => {
   const [broken, setBroken] = useState<string[]>([]);
   const photo = picturesOf(wish).find(each => !broken.includes(each));
   const {emoji, name} = namedOf(wish.title);
@@ -455,16 +457,30 @@ export const WishlistTotals = () => {
 export function Wishlist() {
   const {wishes, problem} = useWishes();
   const [opened, setOpened] = useState<string | null>(null);
+  const [arranging, setArranging] = useState(false);
   useEffect(() => {
     void loadWishes();
   }, []);
   useRefresh(reloadWishes);
   if (null === wishes) return null;
+  if (arranging) {
+    return (
+      <div className="wishlist">
+        <ProblemNotice problem={problem} what="wishlist" />
+        <Arrange rows={rowsToArrange(wishes)} onDone={() => setArranging(false)} />
+      </div>
+    );
+  }
 
   return (
     <div className="wishlist">
       <ProblemNotice problem={problem} what="wishlist" />
       <LineForm label="What you want, or its link" save="Add" onSave={typed => changeWishes({add: typed})} />
+      {1 < wishes.length && (
+        <button type="button" className="to-arrange" onClick={() => setArranging(true)}>
+          Arrange
+        </button>
+      )}
       {WISH_STATES.map(state => (
         <Section
           key={state}
