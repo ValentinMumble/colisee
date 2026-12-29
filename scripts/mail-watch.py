@@ -46,6 +46,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -76,6 +77,14 @@ SHOP_QUERY = (
     ' OR "out for delivery" OR delivered) newer_than:30d'
 )
 SHOP_DAYS = 60
+# Whose mails the tracking and recent searches are for: Gmail's "from:" also finds a name, which anyone can give themselves
+# ("Vinted" <someone@elsewhere.com>).
+SENDERS = re.compile(
+    r'(^|\.)(vinted\.(fr|com)|leboncoin\.fr|notif-colissimo-laposte\.info|laposte\.fr|colissimo\.fr|chronopost\.(fr|com)'
+    r'|pickup\.fr|pkup\.fr|mondialrelay\.(fr|com)|dpd\.(fr|com|de|co\.uk)|ups\.com|dhl\.(com|fr|de)|gls-france\.com'
+    r'|gls-group\.(com|eu)|colisprive\.(fr|com)|relaiscolis\.com|inpost\.(fr|com)'
+    r'|amazon\.(fr|com|de|co\.uk|es|it|nl|be)|fnac\.com)$'
+)
 # Senders that are no shop of their own: people's addresses.
 PEOPLE = re.compile(r'@(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|orange|free|sfr|laposte|wanadoo)\.')
 MAC = 'darwin' == sys.platform
@@ -178,6 +187,35 @@ def content(message, kind):
     except (LookupError, ValueError):
         payload = part.get_payload(decode=True) or b''
         return payload.decode('utf-8', 'replace')
+
+
+def company(domain):
+    """A domain without its mail-only parts: "service.example.fr" as "example.fr", "mail.example.co.uk" as "example.co.uk"."""
+    found = re.search(r'[\w-]+\.(?:(?:co|com|org)\.)?[\w-]+$', domain.lower())
+    return found.group(0) if found else ''
+
+
+def is_proven(raw):
+    """
+    Whether Gmail checked that a mail comes from the domain it shows: anyone can write any sender on a mail. Its verdict is
+    the first of these headers, the others came with the mail. A shop with no rule of its own for that (no DMARC) counts
+    when it signed the mail, or sent it from its own server.
+    """
+    message = email.message_from_bytes(raw, policy=email.policy.default)
+    sender = company(email.utils.parseaddr(str(message['from'] or ''))[1].rsplit('@', 1)[-1])
+    verdict = str((message.get_all('authentication-results') or [''])[0])
+    # What is in quotes or brackets may be the sender's own words.
+    server, *checks = [part.strip() for part in re.sub(r'"[^"]*"|\([^()]*\)', '', verdict).split(';')]
+    if 'mx.google.com' != server or not sender:
+        return False
+    signed = [
+        re.match(r'dkim=pass\s+header\.i=\S*@([\w.-]+)(?:\s|$)', check)
+        or re.match(r'spf=pass\s+smtp\.mailfrom=(?:\S*@)?([\w.-]+)$', check)
+        for check in checks
+    ]
+    return any(re.match(r'dmarc=pass\b', check) for check in checks) or any(
+        company(found.group(1)) == sender for found in signed if found
+    )
 
 
 def capture_of(msgid, raw, source):
@@ -291,6 +329,7 @@ def has_come():
 # Why a mail stays, for the log.
 NO_ORDER = 'Colisée has no order for it yet, tried again when its orders change'
 NOT_UNDERSTOOD = 'not understood, tried again after the next update of Colisée'
+NOT_PROVEN = 'its sender is not one Colisée expects, or Gmail could not confirm it: check it is not a fake'
 
 
 def is_waiting(sent, of, version):
@@ -512,14 +551,14 @@ def shops_of(imap, label):
             header = email.message_from_bytes(line[1], policy=email.policy.default)
             senders.add(email.utils.parseaddr(str(header['from'] or ''))[1].lower())
     shops = [one for one in senders if re.match(r'^[\w.+-]+@[\w.-]+$', one) and not PEOPLE.search(one)]
-    # Without its mail-only parts: "service.example.fr" as "example.fr", "mail.example.co.uk" as "example.co.uk".
-    return sorted({re.search(r'[\w-]+\.(?:(?:co|com|org)\.)?[\w-]+$', one).group(0) for one in shops})
+    return sorted({company(one.rsplit('@', 1)[-1]) for one in shops})
 
 
-def watch(imap, folder, search, source, sent, again, target, auth, trash, version, skip=()):
+def watch(imap, folder, search, source, sent, again, target, auth, trash, version, skip=(), senders=None):
     """
     Sends the folder's mails that match the search and were not sent before (but those in `skip`); returns the Gmail
-    ids of all the mails it found.
+    ids of all the mails it found. With `senders` (whose domains it expects), a mail from anyone else, or that only claims to
+    be from one of them, is left alone.
     """
     imap.select(quoted(folder), readonly=not trash)
     if search[-1].isascii():
@@ -558,6 +597,14 @@ def watch(imap, folder, search, source, sent, again, target, auth, trash, versio
                 continue
             uid = re.search(rb'UID (\d+)', line[0]).group(1)
             capture = capture_of(ids[uid], line[1], source)
+            sender = capture['body']['from'].rsplit('@', 1)[-1].lower()
+            if senders and not (senders.search(sender) and is_proven(line[1])):
+                say('  not sent %s: %s' % (capture['body']['from'], capture['body']['subject'][:70]))
+                stays(uid, NOT_PROVEN)
+                sent[ids[uid]] = 0
+                if version is not None:
+                    sent['unread:' + ids[uid]] = deployment(version)
+                continue
             try:
                 answer = send(target, auth, capture)
             except urllib.error.HTTPError as error:
@@ -705,7 +752,8 @@ def main():
 
     address, secret = credentials()
     socket.setdefaulttimeout(PATIENCE)
-    imap = imaplib.IMAP4_SSL('imap.gmail.com')
+    # Python checks who answers only when asked to: without this, anyone on the Wi-Fi could pose as Gmail and get the login.
+    imap = imaplib.IMAP4_SSL('imap.gmail.com', ssl_context=ssl.create_default_context())
     imap.login(address, secret)
     try:
         listed = folders(imap)
@@ -719,16 +767,17 @@ def main():
             say('No label %s in this Gmail.' % LABEL)
         recent = ['X-GM-RAW', quoted(RECENT_QUERY)]
         labelled |= watch(
-            imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, version, labelled
+            imap, every, recent, 'recent', sent, options.again, target, auth, options.trash, version, labelled, SENDERS
         )
         search = ['X-GM-RAW', quoted(TRACKING_QUERY)]
         labelled |= watch(
-            imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled
+            imap, every, search, 'tracking', sent, options.again, target, auth, options.trash, version, labelled, SENDERS
         )
         shops = shops_of(imap, label) if label else []
         if shops:
             search = ['X-GM-RAW', quoted(SHOP_QUERY % ' OR '.join(shops))]
-            watch(imap, every, search, 'shop', sent, options.again, target, auth, options.trash, version, labelled)
+            known = re.compile(r'(^|\.)(%s)$' % '|'.join(re.escape(shop) for shop in shops))
+            watch(imap, every, search, 'shop', sent, options.again, target, auth, options.trash, version, labelled, known)
         note_checked()
         if left_for_mac:
             ring_mac()

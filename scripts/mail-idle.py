@@ -19,6 +19,7 @@ import os
 import re
 import select
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -154,7 +155,8 @@ def listen(folder, last):
     next mail was to get when the connection was lost: the mails from there on came meanwhile.
     """
     address, secret = watch.credentials()
-    imap = watch.imaplib.IMAP4_SSL('imap.gmail.com')
+    # Python checks who answers only when asked to: without this, anyone on the Wi-Fi could pose as Gmail and get the login.
+    imap = watch.imaplib.IMAP4_SSL('imap.gmail.com', ssl_context=ssl.create_default_context())
     imap.login(address, secret)
     try:
         imap.watched = next(raw for flags, raw, name in watch.folders(imap) if FOLDERS[folder](flags, name))
