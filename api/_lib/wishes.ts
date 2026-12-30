@@ -3,7 +3,7 @@ import {HttpError} from './http.js';
 import {isObject} from './parse.js';
 import {euroRate} from './rates.js';
 import {redis, VERSIONS, WISHLIST, WISHLIST_ORDER} from './store.js';
-import {adOf, linkIn, readShop, shopOf, type Offer, type PageRead, type Wish} from './wishlist.js';
+import {adOf, linkIn, readShop, shopOf, type Bought, type Offer, type PageRead, type Wish} from './wishlist.js';
 
 /** The wishlist and its version, which moves with each change. */
 export type WishesAnswer = {wishes?: Wish[]; version: string};
@@ -114,6 +114,18 @@ export async function arrangeWishes(order: string[], moved?: {id: string; giftFo
   await change.exec();
 }
 
+/** You have it: it leaves what you want, kept with what you paid; or (null) you want it again. */
+export async function buyWish(id: string, bought: Bought | null): Promise<void> {
+  const {bought: _, ...wish} = await wishAt(id);
+  await saved({...wish, ...(bought ? {bought} : {})});
+}
+
+/** That order is not it, you said: not asked again. */
+export async function notThatOrder(id: string, order: string): Promise<void> {
+  const wish = await wishAt(id);
+  await saved({...wish, notBought: [...new Set([...(wish.notBought ?? []), order])].slice(-MOST_REFUSED)});
+}
+
 export async function removeWish(id: string): Promise<void> {
   await redis().multi().hdel(WISHLIST, id).hincrby(VERSIONS, 'wishes', 1).exec();
 }
@@ -186,7 +198,7 @@ const nearOf = ({want, offers}: Wish): number | undefined => {
  * what you want, for it to tell on your Mac whether another ad you open is one of these.
  */
 export const wantedAds = async (): Promise<{ids: string[]; wishes: Wanted[]}> => {
-  const wishes = await listWishes();
+  const wishes = (await listWishes()).filter(wish => !wish.bought);
 
   return {
     ids: [...new Set(wishes.flatMap(wish => wish.offers.flatMap(offer => adOf(offer.url) ?? [])))],
@@ -237,7 +249,7 @@ export async function saveAdRead(url: string, value: unknown): Promise<number> {
   const ad = adOf(url);
   const read = adRead(value);
   if (!ad || (undefined === read.price && !read.gone)) return 0;
-  const wishes = (await listWishes()).filter(wish => wish.offers.some(offer => adOf(offer.url) === ad));
+  const wishes = (await listWishes()).filter(wish => !wish.bought && wish.offers.some(offer => adOf(offer.url) === ad));
   for (const wish of wishes) {
     const offers = wish.offers.map(offer => (adOf(offer.url) === ad ? withRead(offer, read) : offer));
     await saved({...wish, offers: await Promise.all(offers)});

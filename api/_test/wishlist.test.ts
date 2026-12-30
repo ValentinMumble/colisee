@@ -32,8 +32,10 @@ const {
   addOffer,
   addWish,
   arrangeWishes,
+  buyWish,
   checkPrices,
   editWish,
+  notThatOrder,
   priceOffer,
   readWishes,
   refuseAd,
@@ -42,6 +44,8 @@ const {
   saveAdRead,
   wantedAds,
 } = await import('../_lib/wishes.js');
+
+const {POST: change} = await import('../wishlist.js');
 
 const page = (product: object, head = '') =>
   `<html><head>${head}<script type="application/ld+json">${JSON.stringify(product)}</script></head></html>`;
@@ -267,5 +271,48 @@ describe('the wishlist', () => {
     await removeOffer(id, offers[0].id);
 
     expect((await only()).offers).toEqual([]);
+  });
+});
+
+describe('what you bought', () => {
+  beforeEach(() => {
+    for (const key of Object.keys(hashes)) delete hashes[key];
+  });
+  const only = async () => (await readWishes()).wishes![0];
+
+  it('stays with what you paid, and the extension looks for it no more', async () => {
+    await addWish('Desk lamp');
+    const {id} = await only();
+    await notThatOrder(id, 'vinted:1');
+    await buyWish(id, {at: '2026-12-12', price: 4500, order: 'vinted:2'});
+
+    expect(await only()).toMatchObject({
+      bought: {at: '2026-12-12', price: 4500, order: 'vinted:2'},
+      notBought: ['vinted:1'],
+    });
+    expect((await wantedAds()).wishes).toEqual([]);
+
+    await buyWish(id, null);
+    expect(await only()).not.toHaveProperty('bought');
+    expect((await wantedAds()).wishes).toHaveLength(1);
+  });
+
+  it('is taken only with a day, and a price and an order that can be', async () => {
+    await addWish('Desk lamp');
+    const {id} = await only();
+    process.env.COLISEE_LOCAL = '1';
+    const send = async (body: object) =>
+      (
+        await change(
+          new Request('http://127.0.0.1/api/wishlist', {method: 'POST', body: JSON.stringify({id, ...body})}),
+        )
+      ).status;
+
+    expect(await send({bought: {at: '2026-12-12', price: -5}})).toBe(400);
+    expect(await send({bought: {price: 500}})).toBe(400);
+    expect(await send({bought: {at: '2026-12-12', order: 'two words'}})).toBe(400);
+    expect(await only()).not.toHaveProperty('bought');
+    expect(await send({bought: {at: '2026-12-12'}})).toBe(200);
+    expect((await only()).bought).toEqual({at: '2026-12-12'});
   });
 });

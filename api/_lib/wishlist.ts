@@ -1,5 +1,5 @@
-import type {Site} from './orders.js';
 import {cents, isObject, moneyOf, textOf, type Json} from './parse.js';
+import {siteAt, type Site} from './sites.js';
 
 /** A shop's page for something you want: its price as last seen, by Colisée on the page or by you. */
 export type Offer = {
@@ -36,39 +36,24 @@ export type Wish = {
   photo?: string;
   refused?: string[];
   addedAt: string;
+  /** You have it: when you bought it, what you paid in euros, and its order's key when Colisée has it. */
+  bought?: Bought;
+  /** The orders you said are not it, by key. */
+  notBought?: string[];
   offers: Offer[];
 };
+
+export type Bought = {at: string; price?: number; order?: string};
 
 /** What a shop's page says. */
 export type PageRead = Pick<Offer, 'price' | 'currency' | 'photo' | 'gone'> & {title?: string};
 
-/** The sites Colisée knows, by the word their address holds ("www.amazon.co.uk": amazon). */
-const SITE_WORDS: Record<string, Site> = {
-  vinted: 'vinted',
-  leboncoin: 'leboncoin',
-  ebay: 'ebay',
-  amazon: 'amazon',
-  cdiscount: 'cdiscount',
-  fnac: 'fnac',
-  aliexpress: 'aliexpress',
-  banggood: 'banggood',
-  decathlon: 'decathlon',
-  darty: 'darty',
-  ikea: 'ikea',
-  materiel: 'materielnet',
-  'materiel-velo': 'materielvelo',
-  helidigital: 'helidigital',
-  originhobbies: 'originhobbies',
-  alltricks: 'alltricks',
-  tradeinn: 'tradeinn',
-};
-
 /** The shop a link goes to: its address without "www.", and its site when Colisée knows it. */
 export const shopOf = (url: string): {shop: string; site?: Site} => {
   const shop = new URL(url).hostname.replace(/^(www|m)\./, '');
-  const word = shop.split('.').find(part => Object.hasOwn(SITE_WORDS, part));
+  const site = siteAt(shop);
 
-  return word ? {shop, site: SITE_WORDS[word]} : {shop};
+  return site ? {shop, site} : {shop};
 };
 
 /** A Vinted or Leboncoin ad by its number there, whatever the rest of its address: "vinted:123". */

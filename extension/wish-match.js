@@ -1,6 +1,6 @@
 // Whether an ad you opened on Vinted or Leboncoin (copy.js) is something on your wishlist, told on this Mac from the
 // ad's title and text, so no ad leaves the page unless it is. "sure": its price goes on the list by itself. "likely": you are
-// asked. Anything else: nothing.
+// asked. Anything else: nothing. The app tells your purchases the same way (src/bought.ts), so this file goes to Vercel.
 //
 // Tested in api/_test/wish-match.test.ts.
 globalThis.coliseeWishMatch = (() => {

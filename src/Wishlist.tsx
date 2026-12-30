@@ -1,11 +1,14 @@
-import {useEffect, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type FormEvent} from 'react';
 import type {Offer, Wish} from '../api/_lib/wishlist.ts';
+import type {Order} from '../api/_lib/orders.ts';
 import {Arrange} from './Arrange.tsx';
+import {guessesOf, type Guess} from './bought.ts';
+import {useData} from './data.ts';
 import {centsTyped, day, typedOf} from './format.ts';
 import {Amount, Away} from './marks.tsx';
 import {ProblemNotice} from './Notices.tsx';
 import {useRefresh} from './refresh.ts';
-import {outside, SITES} from './sites.ts';
+import {outside, siteName, SITES} from './sites.ts';
 import {
   bestOf,
   changeWishes,
@@ -247,7 +250,7 @@ type RowProps = {wish: Wish; open: boolean; onToggle: () => void};
 
 /** Something you want: its best price and where, against yours. It opens onto every shop's price, cheapest first. */
 const WishRow = ({wish, open, onToggle}: RowProps) => {
-  const [form, setForm] = useState<'link' | 'name' | 'price' | null>(null);
+  const [form, setForm] = useState<'link' | 'name' | 'price' | 'bought' | null>(null);
   const [checking, setChecking] = useState(false);
   const [sure, setSure] = useState(false);
   const best = bestOf(wish);
@@ -342,6 +345,17 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
           {('name' === form || 'price' === form) && (
             <EditForm key={form} wish={wish} first={form} onClose={() => setForm(null)} />
           )}
+          {'bought' === form && (
+            <LineForm
+              label="What you paid, €"
+              save="Bought it"
+              money
+              onSave={typed =>
+                changeWishes({id: wish.id, bought: {at: new Date().toISOString(), price: centsTyped(typed)}})
+              }
+              onClose={() => setForm(null)}
+            />
+          )}
           <p className="links">
             {linked && (
               <button type="button" onClick={() => setForm('link' === form ? null : 'link')}>
@@ -361,6 +375,9 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
             <button type="button" onClick={() => setForm('name' === form ? null : 'name')}>
               Edit
             </button>
+            <button type="button" onClick={() => setForm('bought' === form ? null : 'bought')}>
+              Bought it
+            </button>
             <button
               type="button"
               onBlur={() => setSure(false)}
@@ -370,6 +387,112 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
             </button>
           </p>
         </>
+      )}
+    </details>
+  );
+};
+
+/** A purchase that looks like something you want: you say whether it is. */
+const BoughtNotice = ({
+  guess: {wish, order, title, price},
+  onOpen,
+}: {
+  guess: Guess;
+  onOpen: (order: string) => void;
+}) => {
+  const [busy, setBusy] = useState(false);
+  const say = async (said: object) => {
+    setBusy(true);
+    await changeWishes({id: wish.id, ...said});
+    setBusy(false);
+  };
+
+  return (
+    <div className="notice bought">
+      <p>
+        Did you buy <b>{namedOf(wish.title).name}</b>?{' '}
+        <button type="button" className="to-order" onClick={() => onOpen(order.key)}>
+          {title}
+        </button>
+        , {siteName(order)}, {day(order.createdAt)}
+        {undefined !== price && (
+          <>
+            , <Amount cents={price} />
+          </>
+        )}
+      </p>
+      <p className="says">
+        <button
+          type="button"
+          className="save"
+          disabled={busy}
+          onClick={() => void say({bought: {at: order.createdAt, price: price || undefined, order: order.key}})}
+        >
+          Bought it
+        </button>
+        <button type="button" disabled={busy} onClick={() => void say({notBought: order.key})}>
+          Not this one
+        </button>
+      </p>
+    </div>
+  );
+};
+
+type BoughtRowProps = {wish: Wish; order?: Order; open: boolean; onToggle: () => void; onOpen: (order: string) => void};
+
+/** Something you wanted and have now: what you paid, against the price you had in mind. */
+const BoughtRow = ({wish, order, open, onToggle, onOpen}: BoughtRowProps) => {
+  const [sure, setSure] = useState(false);
+  const {at, price} = wish.bought ?? {};
+
+  return (
+    <details className="order wish" data-state="bought" open={open}>
+      <summary
+        onClick={event => {
+          event.preventDefault();
+          onToggle();
+        }}
+      >
+        <span className="thumb">
+          <Picture wish={wish} />
+        </span>
+        <span className="body">
+          <span className="head">
+            <span className="title">{namedOf(wish.title).name}</span>
+            <span className="price">
+              {undefined !== price && <Amount cents={price} />}
+              {undefined !== wish.want && (
+                <small>
+                  wanted <Amount cents={wish.want} />
+                </small>
+              )}
+            </span>
+          </span>
+          <span className="who">
+            {order && `${siteName(order)}, `}
+            {day(at)}
+            {wish.giftFor && ` · for ${wish.giftFor}`}
+          </span>
+        </span>
+      </summary>
+      {open && (
+        <p className="links">
+          {order && (
+            <button type="button" onClick={() => onOpen(order.key)}>
+              See the order
+            </button>
+          )}
+          <button type="button" onClick={() => void changeWishes({id: wish.id, bought: null})}>
+            Not bought
+          </button>
+          <button
+            type="button"
+            onBlur={() => setSure(false)}
+            onClick={() => (sure ? void changeWishes({id: wish.id, remove: true}) : setSure(true))}
+          >
+            {sure ? 'Remove it?' : 'Remove'}
+          </button>
+        </p>
       )}
     </details>
   );
@@ -431,7 +554,7 @@ const Section = ({title, wishes, compact, person, opened, onOpen}: SectionProps)
 
 /** In the title bar: how many things you want, and what those with a price cost at their best. */
 export const WishlistTotals = () => {
-  const {wishes} = useWishes();
+  const wishes = useWishes().wishes?.filter(wish => !wish.bought);
   if (!wishes?.length) return null;
   const prices = wishes.flatMap(wish => {
     const best = bestOf(wish);
@@ -455,16 +578,25 @@ export const WishlistTotals = () => {
   );
 };
 
-/** What you want to buy, by what to do about it, then the gifts, a section for each person. */
-export function Wishlist() {
-  const {wishes, problem} = useWishes();
+/**
+ * What you want to buy, by what to do about it, then the gifts, a section for each person, then what you bought.
+ * `onOpen` shows an order.
+ */
+export function Wishlist({onOpen}: {onOpen: (order: string) => void}) {
+  const {wishes: all, problem} = useWishes();
+  const {orders} = useData();
   const [opened, setOpened] = useState<string | null>(null);
   const [arranging, setArranging] = useState(false);
   useEffect(() => {
     void loadWishes();
   }, []);
   useRefresh(reloadWishes);
-  if (null === wishes) return null;
+  const guesses = useMemo(() => guessesOf(all ?? [], orders ?? []), [all, orders]);
+  if (null === all) return null;
+  const wishes = all.filter(wish => !wish.bought);
+  const bought = all
+    .filter(wish => wish.bought)
+    .sort((one, other) => String(other.bought?.at).localeCompare(String(one.bought?.at)));
   if (arranging) {
     return (
       <div className="wishlist">
@@ -483,6 +615,9 @@ export function Wishlist() {
           Arrange
         </button>
       )}
+      {guesses.map(guess => (
+        <BoughtNotice key={`${guess.wish.id} ${guess.order.key}`} guess={guess} onOpen={onOpen} />
+      ))}
       {WISH_STATES.map(state => (
         <Section
           key={state}
@@ -503,6 +638,25 @@ export function Wishlist() {
           onOpen={setOpened}
         />
       ))}
+      {0 < bought.length && (
+        <section className="section compact">
+          <h2>
+            Bought <span className="count">{bought.length}</span>
+          </h2>
+          <div className="orders">
+            {bought.map(wish => (
+              <BoughtRow
+                key={wish.id}
+                wish={wish}
+                order={orders?.find(order => order.key === wish.bought?.order)}
+                open={opened === wish.id}
+                onToggle={() => setOpened(opened === wish.id ? null : wish.id)}
+                onOpen={onOpen}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -39,6 +39,7 @@
    bold label, the menus with the same grey chevron. */
 .picker-button,
 .sort select,
+.add-in-person,
 .reload {
   height: 36px;
   font: inherit;
@@ -65,7 +66,7 @@
   background: var(--surface);
 }
 
-:is(.picker-button, .sort select, .reload):hover {
+:is(.picker-button, .sort select, .add-in-person, .reload):hover {
   border-color: var(--muted);
 }
 
@@ -132,6 +133,27 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+}
+
+/* On Sales and Purchases: opens the form for one made in person, under the toolbar. */
+.add-in-person {
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.add-in-person[aria-expanded='true'] {
+  border-color: var(--ink);
+}
+
+.number-form.in-person {
+  margin: -12px 0 28px;
+  padding: 0;
+  border: 0;
+}
+
+.in-person :is(.money, .day) {
+  flex: 0 1 150px;
+  min-width: 0;
 }
 
 /* A square with a turning arrow, after the menus: the lists again now. */

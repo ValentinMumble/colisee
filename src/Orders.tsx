@@ -7,6 +7,7 @@ import {Board, StageList, useWide} from './Board.tsx';
 import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
 import {matches} from './items.ts';
+import {InPersonForm, type InPerson} from './InPersonForm.tsx';
 import {ProblemNotice, SiteNotices, staleSites, StillOnSale} from './Notices.tsx';
 import type {GivenNumber, GivenReturn} from './NumberForm.tsx';
 import {isUnderWay, ORDER_SORTS, rowId, sorted, type Filter} from './order.ts';
@@ -49,6 +50,9 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
   useTuckedToolbar(toolbar, side, Boolean(linked.current));
   const [sort, setSort] = useSavedSort('colisee.sort', ORDER_SORTS);
   const [sites, setSites] = useState<Site[]>([]);
+  const [adding, setAdding] = useState(false);
+  // Each tab adds its own kind: a form left open on Sales does not stay for Purchases.
+  useEffect(() => setAdding(false), [side]);
 
   // An order sold in person (from Ads) taken back: it leaves the list, and the ads come as the server now has them.
   const unmark = async (keys: string[]) => {
@@ -62,19 +66,33 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
     setProblem(null);
   };
 
-  // What you say of an order shows at once, then is saved; put back if the server could not save it.
-  const say = async (key: string, shown: (order: Order) => Order, said: object) => {
-    const before = orders ?? [];
-    setOrders(before.map(order => (order.key === key ? shown(order) : order)));
-    const saved = await postJson<Order[] | Answer>('/api/orders', {key, ...said});
+  // What you send of your orders; the server answers with the list anew. Says whether it was saved.
+  const send = async (body: object): Promise<boolean> => {
+    const saved = await postJson<Order[] | Answer>('/api/orders', body);
     if ('problem' in saved) {
-      setOrders(before);
-      return setProblem(saved.problem);
+      setProblem(saved.problem);
+
+      return false;
     }
     const fresh = answerOf(saved.value);
     await keep(KEPT, fresh);
     takeOrders(fresh);
     setProblem(null);
+
+    return true;
+  };
+
+  // What you say of an order shows at once, then is saved; put back if the server could not save it.
+  const say = async (key: string, shown: (order: Order) => Order, said: object) => {
+    const before = orders ?? [];
+    setOrders(before.map(order => (order.key === key ? shown(order) : order)));
+    if (!(await send({key, ...said}))) setOrders(before);
+  };
+
+  // Made in person: added by you, so yours to remove (the others would come back with their site's next read).
+  const add = (entry: InPerson) => send({add: entry});
+  const remove = async (key: string) => {
+    if (await send({key, remove: true})) onSelect(null);
   };
 
   const ignore = (key: string, ignored: boolean) => say(key, order => ({...order, ignored}), {ignore: ignored});
@@ -135,9 +153,9 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
 
   // The rows' actions: one object for every draw (so opening a row redraws only that row and the one it closes), which
   // calls what this draw made.
-  const latest = useRef({onSelect, unmark, ignore, markDone, giveNumber, sendBack});
+  const latest = useRef({onSelect, unmark, ignore, markDone, giveNumber, sendBack, remove});
   useLayoutEffect(() => {
-    latest.current = {onSelect, unmark, ignore, markDone, giveNumber, sendBack};
+    latest.current = {onSelect, unmark, ignore, markDone, giveNumber, sendBack, remove};
   });
   const actions = useMemo<Actions>(
     () => ({
@@ -148,6 +166,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
       onDone: (key, done) => void latest.current.markDone(key, done),
       onNumber: (key, given) => void latest.current.giveNumber(key, given),
       onReturn: (key, sent) => void latest.current.sendBack(key, sent),
+      onRemove: key => void latest.current.remove(key),
     }),
     [],
   );
@@ -225,6 +244,17 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
           value={query}
           onChange={event => setQuery(event.target.value)}
         />
+        {'all' !== side && (
+          <button
+            type="button"
+            className="add-in-person"
+            aria-expanded={adding}
+            onClick={() => setAdding(!adding)}
+            title={'sale' === side ? 'Add a sale made in person' : 'Add a purchase made in person'}
+          >
+            + In person
+          </button>
+        )}
         {/* The lists come again by themselves (opening, coming back, a pull); this asks for them now. */}
         <button
           type="button"
@@ -241,6 +271,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
         {tracking.said && 'signed-out' !== problem && <span className="refreshed">{tracking.said}</span>}
         <ReadTimes readAt={status.readAt} old={staleSites(counted, status.readAt)} />
       </div>
+      {adding && 'all' !== side && <InPersonForm side={side} onSave={add} onClose={() => setAdding(false)} />}
       {notice}
       <SiteNotices status={status} />
       {'purchase' !== side && <StillOnSale ads={ads ?? []} />}

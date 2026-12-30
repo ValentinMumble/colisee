@@ -24,7 +24,8 @@ price; apps, downloads and bills are left out. Nothing is sent anywhere else.
 The Wishlist tab holds what you want to buy: a name, the price you would pay, and links to shops. Colisée reads each
 page's price when you add the link or tap "Check prices" (most shops give it; on Vinted and Leboncoin the extension
 sends it when you open the ad on the Mac, and adds an ad that is clearly on your list, or asks when it is only likely; elsewhere you type it), and sorts the list into Buy now, Set your price, Too
-dear and No price yet; gifts have a section per person, and Arrange puts it all in your order by dragging. Each item
+dear and No price yet; gifts have a section per person, and Arrange puts it all in your order by dragging. When a purchase looks like something
+on the list, it asks whether you bought it: a yes moves it to Bought, with what you paid. Each item
 has a picture (its shop's, or the first Bing finds for its name) and searches ready for Leboncoin, Vinted and Google
 Shopping.
 
@@ -151,9 +152,8 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
   `captures/shop/` for a reader. Their order pages show no pictures, so it also looks up the first item's picture (its
   product page on WooCommerce, the shop's search on PrestaShop; for Shopify, Colisée asks the shop's search when it
   saves the order).
-- A sale or purchase made in person, with no page to read, is added by hand: POST `/api/orders`
-  `{add: {side, title, price, day}}` (price in cents), `{key, remove: true}` to take it back. It shows under "In person"
-  and pairs with its purchase like any resale.
+- A sale or purchase made in person, with no page to read, is added with "+ In person" on Sales or Purchases (Remove, on
+  the opened order, takes it back). It pairs with its purchase like any resale.
 - On your own ad on Vinted or Leboncoin, a "Copy to ..." button opens the other site's new ad form in a new tab and
   fills in the title, description, price and photos (`extension/copy.js`). You pick the category and publish it.
 - It sends each copy to `npm run dev` when it runs, which also keeps it in `captures/<site>/` (gitignored and
@@ -164,7 +164,8 @@ allow it on the sites and paste the key in its popup; it stays across restarts. 
 
 ## Orders
 
-`api/_lib/orders.ts` reads each copy into orders (each site's readers in `api/_lib/orders/`), in English, kept in Redis (`colisee:orders`) and in the browser
+The sites are listed in `api/_lib/sites.ts` (the extension keeps its own list, which a test holds to it) and the store is
+in `api/_lib/store/`, one file per subject. `api/_lib/orders.ts` reads each copy into orders (each site's readers in `api/_lib/orders/`), in English, kept in Redis (`colisee:orders`) and in the browser
 (IndexedDB) for offline use: totals sold and bought in euros, counting what Stats counts (in the title bar, beside the name, on a bar split between them), then open and not opened yet orders by stage (on a phone one list, under a heading per stage with a rule in its colour), and finished ones in a clean list (on a wide screen the open ones are a board, a lane per stage
 growing with its orders, shown as cards side by side, a parcel on its way showing its latest steps, an open one staying in its place with its steps and links in a panel under its row, the two joined into one shape like a tab, a click on either closing it; sorted by newest or
 status, parcels on their way come soonest expected first) (from 1000px wide, the open and not opened yet ones are a board across the whole window, one column per stage: to send, on its way, at a pick-up point, delivered, its sales above its purchases (on a phone too, where the stages are one list), an empty one folded into a narrow strip; the board is as tall as its cards, with Finished, a list, right under it), with All, Sales, Purchases and Ads in the dock (on a wide screen, in the top bar with Stats; the last one you picked opens next time; Setup is at `/setup`, linked when a browser is not signed in), a sites menu (tick one or more) and a sort (newest, under a heading per month with what it sold and bought; price; status). Each row shows its photo (a squircle) with its site's disc, where it

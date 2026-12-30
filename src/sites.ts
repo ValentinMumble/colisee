@@ -1,30 +1,11 @@
-import type {Order, Site} from '../api/_lib/orders.ts';
+import type {Order} from '../api/_lib/orders.ts';
+import {SITE_INFO, type Site} from '../api/_lib/sites.ts';
 
 /** Each site's name, and the initial on its disc. */
-export const SITES: Record<Site, {name: string; initial: string}> = {
-  vinted: {name: 'Vinted', initial: 'V'},
-  leboncoin: {name: 'Leboncoin', initial: 'L'},
-  ebay: {name: 'eBay', initial: 'e'},
-  amazon: {name: 'Amazon', initial: 'a'},
-  cdiscount: {name: 'Cdiscount', initial: 'C'},
-  fnac: {name: 'Fnac', initial: 'F'},
-  aliexpress: {name: 'AliExpress', initial: 'AE'},
-  banggood: {name: 'Banggood', initial: 'B'},
-  decathlon: {name: 'Decathlon', initial: 'D'},
-  darty: {name: 'Darty', initial: 'd'},
-  ikea: {name: 'IKEA', initial: 'I'},
-  materielnet: {name: 'Materiel.net', initial: 'M'},
-  materielvelo: {name: 'Matériel Vélo', initial: 'MV'},
-  helidigital: {name: 'Helidigital', initial: 'H'},
-  originhobbies: {name: 'Origin Hobbies', initial: 'OH'},
-  alltricks: {name: 'Alltricks', initial: 'A'},
-  tradeinn: {name: 'Tradeinn', initial: 'T'},
-  person: {name: 'In person', initial: 'P'},
-  shop: {name: 'Other shops', initial: 'S'},
-};
+export {SITE_INFO as SITES};
 
 /** The name an order's site goes by: its own shop's, for one from another shop. */
-export const siteName = (order: Order) => order.shop ?? SITES[order.site].name;
+export const siteName = (order: Order) => order.shop ?? SITE_INFO[order.site].name;
 
 /** The order list of a shop whose mails link to no order of their own (sign in there, it opens on your orders). */
 const SHOP_ORDERS: Record<string, string> = {

@@ -1,6 +1,8 @@
 # Pages the extension saved: orders, messages and buyers' names. They never leave this Mac.
 captures
-extension
+# All but the name matching, which the wishlist shares with it (src/bought.ts).
+extension/*
+!extension/wish-match.js
 scripts
 .env*
 safari

@@ -20,6 +20,55 @@
   color: var(--money-in);
 }
 
+.order.wish[data-state='bought'] {
+  --tone: var(--done);
+}
+
+/* A purchase that may be something you want: the question, then your answer. */
+.notice.bought {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  box-shadow: inset var(--bar) 0 0 var(--money-in);
+}
+
+.notice.bought p {
+  margin: 0;
+}
+
+.notice.bought button {
+  height: 36px;
+  padding: 0 6px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.notice.bought .to-order {
+  height: auto;
+  padding: 0;
+  text-align: left;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.notice.bought .says {
+  display: flex;
+  gap: 8px;
+}
+
+.notice.bought .save {
+  padding: 0 16px;
+  color: var(--page);
+  background: var(--ink);
+}
+
 /* Until a shop gives a photo: the name's emoji, or its first letter. */
 .order .no-photo.letter {
   display: grid;

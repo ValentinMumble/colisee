@@ -5,6 +5,7 @@
 
 import type {Wallet} from './wallets.js';
 import type {Json} from './parse.js';
+import type {Site} from './sites.js';
 
 export {readEbayPurchases} from './orders/ebay.js';
 export {readLeboncoinConversations, readLeboncoinTransaction, readLeboncoinTransactions} from './orders/leboncoin.js';
@@ -17,56 +18,10 @@ export {
   readVintedShipment,
 } from './orders/vinted.js';
 
-export type Site =
-  | 'vinted'
-  | 'leboncoin'
-  | 'ebay'
-  | 'amazon'
-  | 'cdiscount'
-  | 'fnac'
-  | 'aliexpress'
-  | 'banggood'
-  | 'decathlon'
-  | 'darty'
-  | 'ikea'
-  | 'materielnet'
-  | 'materielvelo'
-  | 'helidigital'
-  | 'originhobbies'
-  | 'alltricks'
-  | 'tradeinn'
-  // Sold or bought off the sites (in person), added by hand.
-  | 'person'
-  | 'shop';
+export {SITES, type Site} from './sites.js';
 
-/** Every site Colisée reads: the two where you sell, eBay, then the shops you buy from. */
-export const SITES: Site[] = [
-  'vinted',
-  'leboncoin',
-  'ebay',
-  'amazon',
-  'cdiscount',
-  'fnac',
-  'aliexpress',
-  'banggood',
-  'decathlon',
-  'darty',
-  'ikea',
-  'materielnet',
-  'materielvelo',
-  'helidigital',
-  'originhobbies',
-  'alltricks',
-  'tradeinn',
-  'person',
-  // Any other shop: an order page you saved with the extension's "Save this order" (shops.ts, readAnyShop).
-  'shop',
-];
 export type Side = 'sale' | 'purchase';
-/**
- * Where an order is: under way with no more said (Leboncoin's list only says "ongoing"), paid, on its way, waiting at a
- * pick-up point, delivered, finished, or cancelled.
- */
+
 /** One item of an order that holds several: its name, and its line's price in cents when the shop gives one. */
 export type Item = {name: string; price?: number};
 
@@ -107,6 +62,10 @@ export type Expected = {day: string; until?: string; from?: string; to?: string;
 /** The carrier and number a parcel is handed to for its last stretch, with that number's Track page when known. */
 export type LastMile = {carrier: string; number: string; url?: string};
 
+/**
+ * Where an order is: under way with no more said (Leboncoin's list only says "ongoing"), paid, on its way, waiting at a
+ * pick-up point, delivered, finished, or cancelled.
+ */
 export type Stage = 'ongoing' | 'paid' | 'shipped' | 'pickup' | 'delivered' | 'done' | 'cancelled';
 
 /** The stages in the order a parcel goes through them. An order never moves back, except to be cancelled. */

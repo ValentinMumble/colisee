@@ -3,6 +3,7 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import type {IncomingMessage} from 'node:http';
 import {join} from 'node:path';
 import {loadEnv, type Plugin, type ViteDevServer} from 'vite';
+import {SITES} from './api/_lib/sites.ts';
 
 /**
  * `npm run dev` serves the routes of api/ itself, with the variables of .env.local (the shared Redis), so Colisée runs
@@ -39,14 +40,13 @@ const fileNameOf = (kind: string, url: string): string => {
   return `${new Date().toISOString().replace(/[:.]/g, '-')}_${kind}_${slug || 'home'}.json`;
 };
 
-/** The sites Colisée reads (Site in api/_lib/orders.ts). */
-const SITE_IDS =
-  /^(vinted|leboncoin|ebay|amazon|cdiscount|fnac|aliexpress|banggood|decathlon|darty|ikea|materielnet|materielvelo|helidigital|originhobbies|alltricks|tradeinn|shop|carrier|mail)$/;
+/** What it keeps pages of: every site with pages, the carriers and the mails. */
+const KEPT = new Set<string>([...SITES.filter(site => 'person' !== site), 'carrier', 'mail']);
 
 /** Keeps the page the extension sent in captures/<site>/, its body parsed when it is JSON. */
 const keepCapture = async (server: ViteDevServer, raw: Buffer) => {
   const capture = JSON.parse(raw.toString('utf8'));
-  if (!SITE_IDS.test(capture?.site) || 'string' !== typeof capture.url) return;
+  if (!KEPT.has(capture?.site) || 'string' !== typeof capture.url) return;
   const folder = join(server.config.root, 'captures', capture.site);
   await mkdir(folder, {recursive: true});
   const fileName = fileNameOf(String(capture.kind), capture.url);

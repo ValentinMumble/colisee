@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {SITES} from '../_lib/orders.js';
+import {SITE_INFO, siteAt, SITES, type Site} from '../_lib/sites.js';
 
 // The extension is plain JavaScript with no imports, so it keeps its own lists of the sites and their addresses. These
 // checks read them out of its files and hold them to the server's list, so a site added on one side is not forgotten on
@@ -42,11 +42,25 @@ describe("the extension's sites", () => {
     expect(pageHosts.filter(host => !siteOfHost(host))).toEqual([]);
   });
 
-  it("each have a page in the popup's checklist", () => {
+  it("have the address the server's list gives them", () => {
+    const shops = pageHosts.filter(host => 'carrier' !== siteOfHost(host));
+
+    expect(shops.filter(host => siteAt(host) !== siteOfHost(host))).toEqual([]);
+  });
+
+  it("each have a page in the popup's checklist, under the same name", () => {
     // A site of its own (Vinted), or one step of the group of shops, which names its site.
-    const listed = listIn<{id: string; steps: {site?: string}[]}>('popup.js', 'SITES').flatMap(entry =>
-      'shops' === entry.id ? entry.steps.flatMap(step => (step.site ? [step.site] : [])) : [entry.id],
+    const lines = listIn<{id: string; name: string; steps: {site?: string; label: string}[]}>(
+      'popup.js',
+      'SITES',
+    ).flatMap(entry =>
+      'shops' === entry.id
+        ? entry.steps.flatMap(step => (step.site ? [{site: step.site, name: step.label}] : []))
+        : [{site: entry.id, name: entry.name}],
     );
+    const listed = lines.map(line => line.site);
+    const named = lines.filter(line => 'carrier' !== line.site && 'shop' !== line.site);
+    expect(named.filter(line => SITE_INFO[line.site as Site]?.name !== line.name)).toEqual([]);
 
     expect(listed.filter(site => !SITES.includes(site as never) && 'carrier' !== site)).toEqual([]);
     expect(SITES.filter(site => 'person' !== site && !listed.includes(site))).toEqual([]);
@@ -58,17 +72,5 @@ describe("the extension's sites", () => {
     );
 
     expect(shopHosts.filter(pattern => !pageHosts.some(host => pattern.test(host))).map(String)).toEqual([]);
-  });
-});
-
-describe("the dev server's sites", () => {
-  it('keep a page from every site with pages, from carriers and mails', () => {
-    const literal = readFileSync(join(import.meta.dirname, '..', '..', 'local-api.ts'), 'utf8').match(
-      /const SITE_IDS =\s*(\/.+\/);/,
-    )?.[1];
-    const kept = new Function(`return ${literal};`)() as RegExp;
-    const named = kept.source.match(/\^\((.+)\)\$/)?.[1].split('|') ?? [];
-
-    expect(named.sort()).toEqual([...SITES.filter(site => 'person' !== site), 'carrier', 'mail'].sort());
   });
 });

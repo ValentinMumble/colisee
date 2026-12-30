@@ -184,6 +184,8 @@ export type Actions = {
   onNumber?: (key: string, given: GivenNumber | null) => void;
   /** Marks a purchase sent back (with the return parcel's number, if given), or takes the mark away. */
   onReturn?: (key: string, sent: GivenReturn | null) => void;
+  /** Takes back an order you added by hand (made in person). */
+  onRemove?: (key: string) => void;
 };
 
 type RowProps = {
@@ -266,9 +268,10 @@ const Carrier = ({carrier, url}: {carrier?: string; url?: string}) => {
  * point, the parcel, the links and what you can do (side by side in the board's panel). Drawn only while open.
  */
 export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'peek' | 'apart'> & {note: string}) => {
-  const {onFollow, onUnmark, onIgnore, onDone, onNumber, onReturn} = actions;
+  const {onFollow, onUnmark, onIgnore, onDone, onNumber, onReturn, onRemove} = actions;
   const [typing, setTyping] = useState(false);
   const [sendingBack, setSendingBack] = useState(false);
+  const [sure, setSure] = useState(false);
   const refunded = refundedOf(order);
   const label = labelOf(order);
   const scanned = 0 < (order.scans?.length ?? 0) + (order.returned?.scans?.length ?? 0);
@@ -368,6 +371,15 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
           {order.adKeys && onUnmark && (
             <button type="button" onClick={() => onUnmark(order.adKeys ?? [])}>
               Not sold
+            </button>
+          )}
+          {onRemove && order.key.startsWith('person:') && (
+            <button
+              type="button"
+              onBlur={() => setSure(false)}
+              onClick={() => (sure ? onRemove(order.key) : setSure(true))}
+            >
+              {sure ? 'Remove it?' : 'Remove'}
             </button>
           )}
           {onIgnore && !order.adKeys && (

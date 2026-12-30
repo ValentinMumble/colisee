@@ -280,7 +280,7 @@ export function App() {
       <PullToRefresh />
       <main className="page">
         {'ads' === tab && <Ads />}
-        {'wishlist' === tab && <Wishlist />}
+        {'wishlist' === tab && <Wishlist onOpen={order => go({tab: 'all', order})} />}
         {('all' === tab || 'sales' === tab || 'purchases' === tab) && (
           <Orders
             side={'sales' === tab ? 'sale' : 'purchases' === tab ? 'purchase' : 'all'}
