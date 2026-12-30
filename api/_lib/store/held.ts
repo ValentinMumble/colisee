@@ -180,10 +180,21 @@ export async function ordersAt(keys: string[]): Promise<Order[]> {
   return Object.values(stored).filter((order): order is Order => Boolean(order));
 }
 
+/** An order without the codes it no longer needs: a purchase collected, a sale sent. */
+const withoutUsedCodes = (order: Order): Order => {
+  if (!order.pickupCode && !order.codePicture) return order;
+  const isUsed =
+    ['delivered', 'done', 'cancelled'].includes(order.stage ?? '') ||
+    ('sale' === order.side && ['shipped', 'pickup'].includes(order.stage ?? ''));
+  const {pickupCode: _code, codePicture: _picture, ...rest} = order;
+
+  return isUsed ? rest : order;
+};
+
 /** Saves and removes orders, counts the change and names its orders. The orders this server holds follow. */
 export async function writeOrders(changed: Order[], removed: string[] = []): Promise<void> {
   if (0 === changed.length && 0 === removed.length) return;
-  const written = Object.fromEntries(changed.map(order => [order.key, order]));
+  const written = Object.fromEntries(changed.map(order => [order.key, withoutUsedCodes(order)]));
   const transaction = redis().multi();
   if (0 < changed.length) transaction.hset(ORDERS, written);
   if (0 < removed.length) transaction.hdel(ORDERS, ...removed);

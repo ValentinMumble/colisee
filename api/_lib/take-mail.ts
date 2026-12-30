@@ -11,6 +11,7 @@ import {
   queueReminder,
   remindersMade,
   saleToDo,
+  saveDropOffCode,
   saveFacts,
   savePickupCode,
   saveScans,
@@ -83,7 +84,7 @@ export async function takeMail(url: URL, body: unknown, read: Pick<Read, 'facts'
         place: parcel.point?.name ?? parcelOrder?.point?.name,
         address: parcel.point?.address ?? parcelOrder?.point?.address,
       };
-  if (collect?.code) await savePickupCode(parcel.trackingNumber, collect.code);
+  if (collect) await savePickupCode(parcel.trackingNumber, {code: collect.code, barcode: collect.barcode});
   // The code for the driver, while the parcel is not delivered: a reminder for the day it comes.
   const driver = parcel && readMailDriver(url, body);
   const {order: driverOrder, over: delivered} = driver ? await orderOfParcel(parcel.trackingNumber) : {over: true};
@@ -99,6 +100,7 @@ export async function takeMail(url: URL, body: unknown, read: Pick<Read, 'facts'
       : undefined;
   // What you sold, while you have not confirmed or sent it: it makes a reminder of that too.
   const send = await toSendOf(url, body, facts[0], tied[0]);
+  if (send?.qrCode && tied[0]) await saveDropOffCode(`${tied[0].site}:${tied[0].id}`, send.qrCode);
   // Waiting: it speaks of an order Colisée does not have yet, or of something you have to collect, confirm or send, so the
   // watcher leaves it in your inbox and sends it again later.
   const waiting =

@@ -1,6 +1,8 @@
 // Parcels: a carrier's scans laid over the orders they are of, and which order or sale a parcel belongs to.
 
+import {codePictureOf} from '../code-picture.js';
 import {sameNumber, type Scans} from '../carriers.js';
+import type {Pickup} from '../mail/common.js';
 import {pageOfNumber} from '../numbers.js';
 import {CODE_READY, type Order, type Returned, type ScanSource, STAGES, type Step} from '../orders.js';
 import {saveFacts} from './facts.js';
@@ -148,8 +150,6 @@ async function mergeScansIntoOrders(read: Scans[], from: ScanSource, keys?: stri
     ) {
       next.stage = scan.stage;
     }
-    // Collected: its code is no use any more.
-    if (next.pickupCode && ['delivered', 'done', 'cancelled'].includes(next.stage ?? '')) delete next.pickupCode;
     const latest = next.scans?.at(-1)?.at;
     if (latest && Date.parse(latest) > Date.parse(next.updatedAt ?? '0')) next.updatedAt = latest;
     // Each write has every open page, and Tillroll, read all the orders again.
@@ -186,11 +186,36 @@ export async function orderOfParcel(trackingNumber: string): Promise<{order?: Or
   return {order, over};
 }
 
-/** Keeps the code to collect a parcel with on its order, while you have not collected it: the order shows it. */
-export async function savePickupCode(trackingNumber: string, code: string): Promise<void> {
+/** Puts codes on an order as it is now: getting a picture takes a moment, in which another read may have changed it. */
+const keepCodes = async (key: string, codes: Pick<Order, 'pickupCode' | 'codePicture'>): Promise<void> => {
+  await alone(async () => {
+    const order = (await allOrders())[key];
+    if (order) await writeOrders([{...order, ...codes}]);
+  });
+};
+
+/**
+ * Keeps what a parcel is collected with on its order, while you have not collected it: the code to give and the picture
+ * to have scanned (`barcode`, its address), so the order shows them.
+ */
+export async function savePickupCode(trackingNumber: string, {code, barcode}: Pickup): Promise<void> {
   const {order, over} = await orderOfParcel(trackingNumber);
-  if (!order || over || order.pickupCode === code) return;
-  await writeOrders([{...order, pickupCode: code}]);
+  if (!order || over) return;
+  const isNewCode = Boolean(code) && order.pickupCode !== code;
+  // The mail comes again until you have the parcel: its picture is asked for once.
+  const isNewPicture = Boolean(barcode) && (!order.codePicture || isNewCode);
+  if (!isNewCode && !isNewPicture) return;
+  await keepCodes(order.key, {
+    ...(code ? {pickupCode: code} : {}),
+    ...(barcode && isNewPicture ? {codePicture: await codePictureOf(barcode)} : {}),
+  });
+}
+
+/** Keeps the QR code a sale is dropped off with on its order, until you sent it. */
+export async function saveDropOffCode(key: string, qrCode: string): Promise<void> {
+  const order = await saleToDo(key, 'send');
+  if (!order || order.codePicture) return;
+  await keepCodes(key, {codePicture: await codePictureOf(qrCode)});
 }
 
 const plain = (title: string): string => title.replace(/\s+/g, ' ').trim().toLowerCase();

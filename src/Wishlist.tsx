@@ -3,6 +3,7 @@ import type {Offer, Wish} from '../api/_lib/wishlist.ts';
 import type {Order} from '../api/_lib/orders.ts';
 import {Arrange} from './Arrange.tsx';
 import {guessesOf, type Guess} from './bought.ts';
+import {Codes} from './Codes.tsx';
 import {useData} from './data.ts';
 import {centsTyped, day, typedOf} from './format.ts';
 import {Amount, Away} from './marks.tsx';
@@ -608,6 +609,7 @@ export function Wishlist({onOpen}: {onOpen: (order: string) => void}) {
 
   return (
     <div className="wishlist">
+      <Codes onOpen={onOpen} />
       <ProblemNotice problem={problem} what="wishlist" />
       <LineForm label="What you want, or its link" save="Add" onSave={typed => changeWishes({add: typed})} />
       {1 < wishes.length && (

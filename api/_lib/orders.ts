@@ -149,6 +149,11 @@ export type Order = {
   earlierParcels?: string[];
   /** The code to collect it with, from the carrier's mail or text, while it waits at a pick-up point. */
   pickupCode?: string;
+  /**
+   * The picture to have scanned at the counter: a purchase's pick-up pass while it waits there, a sale's drop-off QR code
+   * until you send it. Kept as a `data:` address, or where its server has it.
+   */
+  codePicture?: string;
   /** What the shop paid back (a refund mail): taken off the totals; all of it ends the order as cancelled. */
   refunds?: Refund[];
   /** You sent it back (POST /api/orders {key, returned}): it stays among the open orders until it is refunded. */

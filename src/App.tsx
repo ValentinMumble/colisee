@@ -279,13 +279,14 @@ export function App() {
       </header>
       <PullToRefresh />
       <main className="page">
-        {'ads' === tab && <Ads />}
+        {'ads' === tab && <Ads onOpen={order => go({tab: 'all', order})} />}
         {'wishlist' === tab && <Wishlist onOpen={order => go({tab: 'all', order})} />}
         {('all' === tab || 'sales' === tab || 'purchases' === tab) && (
           <Orders
             side={'sales' === tab ? 'sale' : 'purchases' === tab ? 'purchase' : 'all'}
             selected={route.order}
             onSelect={order => go({tab, order: order ?? undefined}, true)}
+            onOpen={order => go({tab: 'all', order})}
           />
         )}
         {'stats' === tab && <Stats onOpen={order => go({tab: 'all', order})} />}

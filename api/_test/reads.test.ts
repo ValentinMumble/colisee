@@ -861,7 +861,7 @@ describe('the code to collect a parcel with', () => {
     };
     const kept = () => hashes['colisee:orders'][key] as Order;
 
-    await savePickupCode('10203040', '123456');
+    await savePickupCode('10203040', {code: '123456'});
     expect(kept().pickupCode).toBe('123456');
 
     await saveScans(
@@ -871,8 +871,66 @@ describe('the code to collect a parcel with', () => {
     expect(kept().stage).toBe('delivered');
     expect(kept().pickupCode).toBeUndefined();
     // A late mail with the code does not bring it back.
-    await savePickupCode('10203040', '123456');
+    await savePickupCode('10203040', {code: '123456'});
     expect(kept().pickupCode).toBeUndefined();
+  });
+
+  it('keeps the picture to have scanned too, asked for once, or its address when its server does not give it', async () => {
+    const {savePickupCode} = await import('../_lib/store.js');
+    const key = 'vinted:CODE';
+    const parcel = {
+      key,
+      site: 'vinted',
+      side: 'purchase',
+      title: 'A lamp',
+      stage: 'pickup',
+      trackingNumber: '10203040',
+    };
+    const kept = () => hashes['colisee:orders'][key] as Order;
+    const barcode = 'https://example.pickup-services.com/api/barcode/AztecCode?d=0000';
+    const picture = vi.fn(async () => new Response('png', {headers: {'content-type': 'image/png'}}));
+    vi.stubGlobal('fetch', picture);
+
+    const other = {...parcel, key: 'vinted:OTHER', trackingNumber: '50607080'};
+    hashes['colisee:orders'] = {[key]: parcel, [other.key]: other};
+    await savePickupCode('10203040', {barcode});
+    await savePickupCode('10203040', {barcode});
+    expect(kept().codePicture).toBe('data:image/png;base64,cG5n');
+    expect(picture).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal('fetch', async () => new Response('gone', {status: 404}));
+    await savePickupCode('50607080', {barcode});
+    expect((hashes['colisee:orders'][other.key] as Order).codePicture).toBe(barcode);
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps a sale's drop-off QR code until the parcel is sent", async () => {
+    const {saveDropOffCode, saveScans} = await import('../_lib/store.js');
+    const key = 'leboncoin:1';
+    const kept = () => hashes['colisee:orders'][key] as Order;
+    hashes['colisee:orders'] = {
+      [key]: {
+        key,
+        site: 'leboncoin',
+        side: 'sale',
+        title: 'A bell',
+        stage: 'paid',
+        timeline: [],
+        trackingNumber: '1020',
+      },
+    };
+    vi.stubGlobal('fetch', async () => new Response('png', {headers: {'content-type': 'image/png'}}));
+
+    await saveDropOffCode(key, 'https://api.leboncoin.fr/api/shippingproxy/v1/parcels/0/qrcode.png');
+    expect(kept().codePicture).toMatch(/^data:image/);
+
+    await saveScans(
+      [{trackingNumber: '1020', stage: 'shipped', steps: [{at: '2026-03-06T10:00:00.000Z', label: 'Dropped off'}]}],
+      'mail',
+    );
+    expect(kept().stage).toBe('shipped');
+    expect(kept().codePicture).toBeUndefined();
+    vi.unstubAllGlobals();
   });
 });
 

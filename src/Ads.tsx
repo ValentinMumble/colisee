@@ -3,6 +3,7 @@ import type {Ad} from '../api/_lib/ads.ts';
 import type {Site} from '../api/_lib/orders.ts';
 import {KEPT_ADS, postJson} from './api.ts';
 import {keep} from './cache.ts';
+import {Codes} from './Codes.tsx';
 import {reloadOrders, setAds, setAdsProblem, useData} from './data.ts';
 import {day} from './format.ts';
 import {isOpen, isSoldStillUp, itemsOf, type Item} from './items.ts';
@@ -231,7 +232,7 @@ export const AdsTotals = ({ads}: {ads: Ad[]}) => {
 };
 
 /** Your own ads (Leboncoin's "Mes annonces", your Vinted profile), as the extension last read them: on sale first. */
-export function Ads() {
+export function Ads({onOpen}: {onOpen: (order: string) => void}) {
   // From the store every tab shares (data.ts): kept from the last visit, then the server's.
   const {ads, adsProblem: problem} = useData();
   const [sort, setSort] = useSavedSort('colisee.adsSort', SORTS);
@@ -255,6 +256,7 @@ export function Ads() {
   if (0 === ads.length) {
     return (
       <>
+        <Codes onOpen={onOpen} />
         {notice}
         <div className="empty">
           <h2>No ads yet</h2>
@@ -287,6 +289,7 @@ export function Ads() {
           <SortMenu sorts={SORTS} sort={sort} onChange={setSort} />
         </div>
       </div>
+      <Codes onOpen={onOpen} />
       {notice}
       <Section title="Sold, still on sale elsewhere" items={shown.filter(isSoldStillUp)} onMark={mark} />
       <Section title="On sale" items={shown.filter(isOnSale)} onMark={mark} />

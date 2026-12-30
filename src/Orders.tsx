@@ -6,6 +6,7 @@ import {answerOf, KEPT, KEPT_ADS, postJson, type Answer} from './api.ts';
 import {Board, StageList, useWide} from './Board.tsx';
 import {keep} from './cache.ts';
 import {refreshTracking, setAds, setOrders, setProblem, statsOf, takeOrders, useData} from './data.ts';
+import {Codes} from './Codes.tsx';
 import {matches} from './items.ts';
 import {InPersonForm, type InPerson} from './InPersonForm.tsx';
 import {ProblemNotice, SiteNotices, staleSites, StillOnSale} from './Notices.tsx';
@@ -29,14 +30,16 @@ type OrdersProps = {
   /** The open order, from the address. */
   selected?: string;
   onSelect: (order: string | null) => void;
+  /** Goes to an order from its code, whichever tab lists it. */
+  onOpen: (order: string) => void;
 };
 
 /** Your orders, from the store every tab shares (kept from the last visit, then the server's, filled by the extension). */
-export function Orders({side, selected, onSelect}: OrdersProps) {
+export function Orders({side, selected, onSelect, onOpen}: OrdersProps) {
   const {orders, status, problem, tracking, ads} = useData();
   const wide = useWide();
   const [query, setQuery] = useState('');
-  // An order opened from its address is scrolled to once the list is there.
+  // An order opened from its address, or from its code, is scrolled to once the list is there.
   const linked = useRef(selected);
   useEffect(() => {
     if (!orders || !linked.current) return;
@@ -44,7 +47,11 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
     if (!row) return;
     linked.current = undefined;
     row.scrollIntoView({block: 'center', inline: 'center'});
-  }, [orders]);
+  }, [orders, selected, side]);
+  const openFromCode = (order: string) => {
+    linked.current = order;
+    onOpen(order);
+  };
   // On a phone the list opens just past the sites, sort and search: a little scroll up shows them.
   const toolbar = useRef<HTMLDivElement>(null);
   useTuckedToolbar(toolbar, side, Boolean(linked.current));
@@ -271,6 +278,7 @@ export function Orders({side, selected, onSelect}: OrdersProps) {
         {tracking.said && 'signed-out' !== problem && <span className="refreshed">{tracking.said}</span>}
         <ReadTimes readAt={status.readAt} old={staleSites(counted, status.readAt)} />
       </div>
+      <Codes onOpen={openFromCode} />
       {adding && 'all' !== side && <InPersonForm side={side} onSave={add} onClose={() => setAdding(false)} />}
       {notice}
       <SiteNotices status={status} />
