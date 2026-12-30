@@ -31,17 +31,8 @@
   color: var(--muted);
 }
 
-.codes-head svg {
-  width: 14px;
-  height: 14px;
+.codes-head .chevron {
   margin-left: auto;
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.6;
-}
-
-.codes-head[aria-expanded='true'] svg {
-  transform: rotate(180deg);
 }
 
 @media (min-width: 1000px) {

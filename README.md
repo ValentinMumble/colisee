@@ -24,7 +24,7 @@ price; apps, downloads and bills are left out. Nothing is sent anywhere else.
 The Wishlist tab holds what you want to buy: a name, the price you would pay, and links to shops. Colisée reads each
 page's price when you add the link or tap "Check prices" (most shops give it; on Vinted and Leboncoin the extension
 sends it when you open the ad on the Mac, and adds an ad that is clearly on your list, or asks when it is only likely; elsewhere you type it), and sorts the list into Buy now, Set your price, Too
-dear and No price yet; books have their own section, with title, author and cover, gifts one per person, and Arrange puts it all in your order by dragging. When a purchase looks like something
+dear and No price yet, each folded with a tap; books have their own section, with title, author and cover, gifts one per person, and Arrange puts it all in your order by dragging. When a purchase looks like something
 on the list, it asks whether you bought it: a yes moves it to Bought, with what you paid. Each item
 has a picture (its shop's, or the first Bing finds for its name) and searches ready for Leboncoin, Vinted and Google
 Shopping.

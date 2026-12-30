@@ -1,10 +1,11 @@
-import {useEffect, useMemo, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type FormEvent, type ReactNode} from 'react';
 import type {Offer, Wish} from '../api/_lib/wishlist.ts';
 import type {Order} from '../api/_lib/orders.ts';
 import {Arrange} from './Arrange.tsx';
 import {guessesOf, type Guess} from './bought.ts';
 import {Codes} from './Codes.tsx';
 import {useData} from './data.ts';
+import {Chevron, useFold} from './fold.tsx';
 import {centsTyped, day, typedOf} from './format.ts';
 import {Amount, Away} from './marks.tsx';
 import {ProblemNotice} from './Notices.tsx';
@@ -60,16 +61,18 @@ type LineFormProps = {
   label: string;
   save: string;
   money?: boolean;
+  /** Can be saved empty. */
+  optional?: boolean;
   /** Saves what was typed: the field empties, or closes, once it did. */
   onSave: (typed: string) => Promise<boolean>;
   onClose?: () => void;
 };
 
 /** One field and its button: a name or link to add, a shop's link, a price seen. */
-const LineForm = ({label, save, money = false, onSave, onClose}: LineFormProps) => {
+const LineForm = ({label, save, money = false, optional = false, onSave, onClose}: LineFormProps) => {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const ready = money ? undefined !== centsTyped(text) : Boolean(text.trim());
+  const ready = text.trim() ? !money || undefined !== centsTyped(text) : optional;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || busy) return;
@@ -99,7 +102,7 @@ const LineForm = ({label, save, money = false, onSave, onClose}: LineFormProps) 
         aria-label={label}
         autoComplete="off"
         spellCheck={false}
-        autoFocus={Boolean(onClose)}
+        autoFocus={Boolean(onClose) && !optional}
       />
       <button type="submit" className="save" disabled={!ready || busy}>
         {busy ? 'Saving…' : save}
@@ -428,9 +431,10 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
           )}
           {'bought' === form && (
             <LineForm
-              label="What you paid, €"
+              label="Paid, € (optional)"
               save="Bought it"
               money
+              optional
               onSave={typed =>
                 changeWishes({id: wish.id, bought: {at: new Date().toISOString(), price: centsTyped(typed)}})
               }
@@ -588,6 +592,36 @@ const TITLES: Record<WishState, string> = {
   none: 'No price yet',
 };
 
+type FoldingProps = {
+  title: string;
+  count: number;
+  compact?: boolean;
+  /** At the end of the heading. */
+  action?: ReactNode;
+  /** Under the heading, there even when folded. */
+  form?: ReactNode;
+  children: ReactNode;
+};
+
+/** A section whose heading folds its rows away, until you tap it again. */
+const FoldingSection = ({title, count, compact, action, form, children}: FoldingProps) => {
+  const [isFolded, toggle] = useFold(title);
+
+  return (
+    <section className={compact ? 'section compact' : 'section'}>
+      <h2>
+        <button type="button" className="fold" aria-expanded={!isFolded} onClick={toggle}>
+          {title} {0 < count && <span className="count">{count}</span>}
+          <Chevron />
+        </button>
+        {action}
+      </h2>
+      {form}
+      <div className="orders">{!isFolded && children}</div>
+    </section>
+  );
+};
+
 type SectionProps = {
   title: string;
   wishes: Wish[];
@@ -605,35 +639,40 @@ const Section = ({title, wishes, compact, person, books, opened, onOpen}: Sectio
   if (0 === wishes.length && !books) return null;
 
   return (
-    <section className={compact ? 'section compact' : 'section'}>
-      <h2>
-        {title} {0 < wishes.length && <span className="count">{wishes.length}</span>}
-        {(person || books) && (
+    <FoldingSection
+      title={title}
+      count={wishes.length}
+      compact={compact}
+      action={
+        (person || books) && (
           <button type="button" className="add-gift" onClick={() => setAdding(!adding)}>
             {books ? '+ Add book' : '+ Add'}
           </button>
-        )}
-      </h2>
-      {adding && books && <BookForm onClose={() => setAdding(false)} />}
-      {adding && person && (
-        <LineForm
-          label={`A gift for ${person}, or its link`}
-          save="Add"
-          onSave={typed => changeWishes({add: typed, giftFor: person})}
-          onClose={() => setAdding(false)}
-        />
-      )}
-      <div className="orders">
-        {wishes.map(wish => (
-          <WishRow
-            key={wish.id}
-            wish={wish}
-            open={opened === wish.id}
-            onToggle={() => onOpen(opened === wish.id ? null : wish.id)}
+        )
+      }
+      form={
+        adding &&
+        (person ? (
+          <LineForm
+            label={`A gift for ${person}, or its link`}
+            save="Add"
+            onSave={typed => changeWishes({add: typed, giftFor: person})}
+            onClose={() => setAdding(false)}
           />
-        ))}
-      </div>
-    </section>
+        ) : (
+          <BookForm onClose={() => setAdding(false)} />
+        ))
+      }
+    >
+      {wishes.map(wish => (
+        <WishRow
+          key={wish.id}
+          wish={wish}
+          open={opened === wish.id}
+          onToggle={() => onOpen(opened === wish.id ? null : wish.id)}
+        />
+      ))}
+    </FoldingSection>
   );
 };
 
@@ -726,23 +765,18 @@ export function Wishlist({onOpen}: {onOpen: (order: string) => void}) {
         />
       ))}
       {0 < bought.length && (
-        <section className="section compact">
-          <h2>
-            Bought <span className="count">{bought.length}</span>
-          </h2>
-          <div className="orders">
-            {bought.map(wish => (
-              <BoughtRow
-                key={wish.id}
-                wish={wish}
-                order={orders?.find(order => order.key === wish.bought?.order)}
-                open={opened === wish.id}
-                onToggle={() => setOpened(opened === wish.id ? null : wish.id)}
-                onOpen={onOpen}
-              />
-            ))}
-          </div>
-        </section>
+        <FoldingSection title="Bought" count={bought.length} compact>
+          {bought.map(wish => (
+            <BoughtRow
+              key={wish.id}
+              wish={wish}
+              order={orders?.find(order => order.key === wish.bought?.order)}
+              open={opened === wish.id}
+              onToggle={() => setOpened(opened === wish.id ? null : wish.id)}
+              onOpen={onOpen}
+            />
+          ))}
+        </FoldingSection>
       )}
     </div>
   );

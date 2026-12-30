@@ -91,6 +91,20 @@
   color: var(--muted);
 }
 
+/* On a heading that folds what is under it: down when folded, up when open. */
+.chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+}
+
+[aria-expanded='true'] > .chevron {
+  transform: rotate(180deg);
+}
+
 .section .hint {
   margin: 0 0 10px;
   font-size: 13px;
