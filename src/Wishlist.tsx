@@ -12,6 +12,7 @@ import {useRefresh} from './refresh.ts';
 import {outside, siteName, SITES} from './sites.ts';
 import {
   bestOf,
+  booksOf,
   changeWishes,
   eurosOfOffer,
   giftsOf,
@@ -23,6 +24,7 @@ import {
   rowsToArrange,
   searchesFor,
   stateOfWish,
+  thingsOf,
   useWishes,
   WISH_STATES,
   type WishState,
@@ -111,9 +113,66 @@ const LineForm = ({label, save, money = false, onSave, onClose}: LineFormProps) 
   );
 };
 
-/** Its name, your price (left empty: none), who it is a gift for (left empty: you), a picture (left empty: found). */
+/** A book to add: its title (or a shop's link), and who wrote it, if you know. */
+const BookForm = ({onClose}: {onClose: () => void}) => {
+  const [title, setTitle] = useState('');
+  const [author, setAuthor] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = Boolean(title.trim());
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready || busy) return;
+    setBusy(true);
+    const saved = await changeWishes({add: title.trim(), book: true, author: author.trim() || null});
+    setBusy(false);
+    if (saved) onClose();
+  };
+
+  return (
+    <form
+      className="number-form wish-form book"
+      onSubmit={submit}
+      onKeyDown={event => {
+        if ('Escape' === event.key) onClose();
+      }}
+    >
+      <input
+        className="typed"
+        type="text"
+        value={title}
+        onChange={event => setTitle(event.target.value)}
+        placeholder="Title, or a shop's link"
+        aria-label="The book's title, or a shop's link"
+        maxLength={2000}
+        autoComplete="off"
+        spellCheck={false}
+        autoFocus
+      />
+      <input
+        className="typed"
+        type="text"
+        value={author}
+        onChange={event => setAuthor(event.target.value)}
+        placeholder="Author"
+        aria-label="Author"
+        maxLength={200}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <button type="submit" className="save" disabled={!ready || busy}>
+        {busy ? 'Saving…' : 'Add'}
+      </button>
+      <button type="button" onClick={onClose}>
+        Cancel
+      </button>
+    </form>
+  );
+};
+
+/** Its name, a book's author, your price (left empty: none), who it is a gift for (left empty: you), a picture (left empty: found). */
 const EditForm = ({wish, first, onClose}: {wish: Wish; first: 'name' | 'price'; onClose: () => void}) => {
   const [title, setTitle] = useState(wish.title);
+  const [author, setAuthor] = useState(wish.author ?? '');
   const [want, setWant] = useState(undefined === wish.want ? '' : typedOf(wish.want));
   const [giftFor, setGiftFor] = useState(wish.giftFor ?? '');
   const [photo, setPhoto] = useState(wish.photo ?? '');
@@ -128,6 +187,7 @@ const EditForm = ({wish, first, onClose}: {wish: Wish; first: 'name' | 'price'; 
       want: price ?? null,
       giftFor: giftFor.trim() || null,
       photo: photo.trim() || null,
+      ...(wish.book ? {author: author.trim() || null} : {}),
     };
     if (await changeWishes(change)) onClose();
   };
@@ -150,6 +210,19 @@ const EditForm = ({wish, first, onClose}: {wish: Wish; first: 'name' | 'price'; 
         autoComplete="off"
         autoFocus={'name' === first}
       />
+      {wish.book && (
+        <input
+          className="typed"
+          type="text"
+          value={author}
+          onChange={event => setAuthor(event.target.value)}
+          placeholder="Author"
+          aria-label="Author"
+          maxLength={200}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      )}
       <input
         className="money"
         type="text"
@@ -258,6 +331,7 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
   const euros = best && eurosOfOffer(best);
   const {name} = namedOf(wish.title);
   const linked = 0 < wish.offers.length;
+  const byline = wish.book && wish.author;
   const check = async () => {
     setChecking(true);
     await changeWishes({id: wish.id, check: true});
@@ -265,7 +339,7 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
   };
 
   return (
-    <details className="order wish" data-state={stateOfWish(wish)} open={open}>
+    <details className="order wish" data-state={stateOfWish(wish)} data-book={wish.book} open={open}>
       <summary
         onClick={event => {
           event.preventDefault();
@@ -308,11 +382,17 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
               )}
             </span>
           </span>
-          {best && (
+          {(byline || best) && (
             <span className="who">
-              {shopName(best)}
-              {best.seenAt && `, seen ${day(best.seenAt)}`}
-              {1 < wish.offers.length && ` · ${wish.offers.length} links`}
+              {byline}
+              {byline && best && ' · '}
+              {best && (
+                <>
+                  {shopName(best)}
+                  {best.seenAt && `, seen ${day(best.seenAt)}`}
+                  {1 < wish.offers.length && ` · ${wish.offers.length} links`}
+                </>
+              )}
             </span>
           )}
         </span>
@@ -447,7 +527,7 @@ const BoughtRow = ({wish, order, open, onToggle, onOpen}: BoughtRowProps) => {
   const {at, price} = wish.bought ?? {};
 
   return (
-    <details className="order wish" data-state="bought" open={open}>
+    <details className="order wish" data-state="bought" data-book={wish.book} open={open}>
       <summary
         onClick={event => {
           event.preventDefault();
@@ -470,6 +550,7 @@ const BoughtRow = ({wish, order, open, onToggle, onOpen}: BoughtRowProps) => {
             </span>
           </span>
           <span className="who">
+            {wish.book && wish.author && `${wish.author} · `}
             {order && `${siteName(order)}, `}
             {day(at)}
             {wish.giftFor && ` · for ${wish.giftFor}`}
@@ -513,25 +594,28 @@ type SectionProps = {
   compact?: boolean;
   /** Who the section's gifts are for: one can be added to it. */
   person?: string;
+  /** Your books: there even when empty, with a form to add one. */
+  books?: boolean;
   opened: string | null;
   onOpen: (id: string | null) => void;
 };
 
-const Section = ({title, wishes, compact, person, opened, onOpen}: SectionProps) => {
+const Section = ({title, wishes, compact, person, books, opened, onOpen}: SectionProps) => {
   const [adding, setAdding] = useState(false);
-  if (0 === wishes.length) return null;
+  if (0 === wishes.length && !books) return null;
 
   return (
     <section className={compact ? 'section compact' : 'section'}>
       <h2>
-        {title} <span className="count">{wishes.length}</span>
-        {person && (
+        {title} {0 < wishes.length && <span className="count">{wishes.length}</span>}
+        {(person || books) && (
           <button type="button" className="add-gift" onClick={() => setAdding(!adding)}>
-            + Add
+            {books ? '+ Add book' : '+ Add'}
           </button>
         )}
       </h2>
-      {adding && (
+      {adding && books && <BookForm onClose={() => setAdding(false)} />}
+      {adding && person && (
         <LineForm
           label={`A gift for ${person}, or its link`}
           save="Add"
@@ -580,7 +664,7 @@ export const WishlistTotals = () => {
 };
 
 /**
- * What you want to buy, by what to do about it, then the gifts, a section for each person, then what you bought.
+ * What you want to buy, by what to do about it, then your books, then the gifts, a section for each person, then what you bought.
  * `onOpen` shows an order.
  */
 export function Wishlist({onOpen}: {onOpen: (order: string) => void}) {
@@ -624,12 +708,13 @@ export function Wishlist({onOpen}: {onOpen: (order: string) => void}) {
         <Section
           key={state}
           title={TITLES[state]}
-          wishes={wishes.filter(wish => !wish.giftFor && stateOfWish(wish) === state)}
+          wishes={thingsOf(wishes).filter(wish => stateOfWish(wish) === state)}
           compact={'none' === state}
           opened={opened}
           onOpen={setOpened}
         />
       ))}
+      <Section title="Books" wishes={booksOf(wishes)} compact books opened={opened} onOpen={setOpened} />
       {giftsOf(wishes).map(({person, gifts}) => (
         <Section
           key={`for ${person}`}

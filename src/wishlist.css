@@ -79,6 +79,13 @@
   color: var(--muted);
 }
 
+/* A book's cover is upright, its corners almost square. */
+.wishlist .order[data-book] .thumb :is(img, .no-photo) {
+  height: calc(var(--photo) * 1.5);
+  border-radius: 2px;
+  corner-shape: round;
+}
+
 .wishlist .compact .order :is(img, .no-photo) {
   filter: none;
   opacity: 1;
@@ -116,7 +123,7 @@
   margin: 14px 0;
 }
 
-/* A gift added to a person's section, at the end of its heading. */
+/* A gift added to a person's section, or a book to yours, at the end of its heading. */
 .wishlist .add-gift {
   margin: -14px 0 -14px auto;
   padding: 14px 0 14px 16px;
@@ -132,6 +139,11 @@
 
 .wish-form .typed {
   flex: 1 1 200px;
+}
+
+/* A book: its title, then the author; on a phone each has its line, Add and Cancel under them. */
+.wishlist > .section > .wish-form.book {
+  flex-wrap: wrap;
 }
 
 .wish-form.edit .typed {

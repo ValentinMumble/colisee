@@ -4,9 +4,9 @@ import {centsTyped, typedOf} from './format.ts';
 import {
   bestOf,
   giftsOf,
+  headingAbove,
   moveRow,
   namedOf,
-  personAbove,
   picturesOf,
   rankedOffers,
   rowsToArrange,
@@ -88,10 +88,29 @@ it('moves a line, under a name to make it a gift, never over the first heading',
 
   const given = moveRow(rows, 'lamp', 3);
   expect(keys(given)).toEqual(['for ', 'chair', 'for Sam', 'lamp', 'puzzle']);
-  expect(personAbove(given, 'lamp')).toBe('Sam');
-  expect(personAbove(given, 'chair')).toBeUndefined();
+  expect(headingAbove(given, 'lamp')?.person).toBe('Sam');
+  expect(headingAbove(given, 'chair')?.key).toBe('for ');
   expect(keys(moveRow(rows, 'chair', 0))).toEqual(['for ', 'chair', 'lamp', 'for Sam', 'puzzle']);
   expect(moveRow(rows, 'lamp', 1)).toBe(rows);
+});
+
+it('arranges your books under their own heading, and a book for someone under their name', () => {
+  const book = {title: 'The Glass Harbour', book: true as const, author: 'Ada Marlow'};
+  const rows = rowsToArrange([
+    wish({id: 'lamp'}),
+    wish({...book, id: 'mine'}),
+    wish({...book, id: 'gift', giftFor: 'Sam'}),
+  ]);
+
+  expect(rows.map(row => row.key)).toEqual(['for ', 'lamp', 'books', 'mine', 'for Sam', 'gift']);
+  expect(headingAbove(moveRow(rows, 'lamp', 2), 'lamp')?.books).toBe(true);
+});
+
+it("looks for a book's cover with its author, and for its ads with their last name", () => {
+  const book = wish({title: 'The Glass Harbour', book: true, author: 'Ada Marlow'});
+
+  expect(new URL(picturesOf(book)[0]).searchParams.get('q')).toBe('The Glass Harbour Ada Marlow book cover');
+  expect(searchesFor(book)[0].url).toContain('text=The+Glass+Harbour+Marlow');
 });
 
 it("takes a name's leading emoji apart", () => {

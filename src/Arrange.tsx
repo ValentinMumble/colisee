@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
 import {Picture} from './Wishlist.tsx';
-import {changeWishes, moveRow, namedOf, personAbove, type ArrangeRow} from './wishes.ts';
+import {changeWishes, headingAbove, moveRow, namedOf, type ArrangeRow} from './wishes.ts';
 
 /** This close to the top or bottom bar, a drag scrolls the page, by this much each frame. */
 const EDGE = 60;
@@ -16,7 +16,7 @@ type ArrangeProps = {rows: ArrangeRow[]; onDone: () => void};
 
 /**
  * The whole list in your order, to drag into another by each row's handle: under someone's name, it becomes a gift for
- * them. Each move is saved as it is made.
+ * them, and under Books, a book. Each move is saved as it is made.
  */
 export const Arrange = ({rows: first, onDone}: ArrangeProps) => {
   /** `rows` is the page's order; while one is dragged, `moved` (CSS order) keeps the row's own element in place. */
@@ -42,10 +42,12 @@ export const Arrange = ({rows: first, onDone}: ArrangeProps) => {
   const place = (next: ArrangeRow[], id: string) => {
     if (next.every((row, index) => row.key === rows[index].key)) return;
     setRows(next);
-    const person = personAbove(next, id);
+    const heading = headingAbove(next, id);
+    // Under someone's name, a book is still a book.
+    const under = heading?.person ? {giftFor: heading.person} : {giftFor: null, book: true === heading?.books};
     const change = {
       order: next.flatMap(row => (row.wish ? [row.wish.id] : [])),
-      ...(person === personAbove(rows, id) ? {} : {id, giftFor: person ?? null}),
+      ...(heading?.key === headingAbove(rows, id)?.key ? {} : {id, ...under}),
     };
     saving.current = saving.current.then(() => changeWishes(change));
   };
@@ -134,7 +136,7 @@ export const Arrange = ({rows: first, onDone}: ArrangeProps) => {
           if (!row.wish) {
             return (
               <li key={row.key} className="arrange-heading" style={style}>
-                {row.person ? `For ${row.person}` : 'For you'}
+                {row.person ? `For ${row.person}` : row.books ? 'Books' : 'For you'}
               </li>
             );
           }

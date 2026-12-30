@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {adOf, linkIn, readShopPage, shopOf, type Wish} from '../_lib/wishlist.js';
+import {adOf, linkIn, readShopPage, shopOf, wordsToFind, type Wish} from '../_lib/wishlist.js';
 
 /** A stand-in for the shared Redis: hashes, as plain objects; a plain value is kept as `value`. */
 const hashes: Record<string, Record<string, unknown>> = {};
@@ -152,18 +152,18 @@ describe('the wishlist', () => {
     await addWish('💡 Lamp');
     const {id} = await only();
     await addOffer(id, 'https://www.example.com/lamp');
-    await editWish(id, '💡 Lamp', 4000, null);
+    await editWish(id, {title: '💡 Lamp', want: 4000, giftFor: null, photo: null});
 
     expect(await only()).toMatchObject({title: '💡 Lamp', want: 4000, offers: [{shop: 'example.com', price: 4990}]});
   });
 
   it('keeps who a gift is for, until you say it is yours', async () => {
-    await addWish('Puzzle', 'Sam');
+    await addWish('Puzzle', {giftFor: 'Sam'});
     const {id} = await only();
     expect(await only()).toMatchObject({title: 'Puzzle', giftFor: 'Sam'});
-    await editWish(id, 'Puzzle', null, null, 'https://example.com/puzzle.jpg');
+    await editWish(id, {title: 'Puzzle', want: null, giftFor: null, photo: 'https://example.com/puzzle.jpg'});
     expect((await only()).photo).toBe('https://example.com/puzzle.jpg');
-    await editWish(id, 'Puzzle', null, null);
+    await editWish(id, {title: 'Puzzle', want: null, giftFor: null, photo: null});
 
     expect((await only()).giftFor).toBeUndefined();
   });
@@ -263,6 +263,36 @@ describe('the wishlist', () => {
       ['Lamp', undefined],
       ['Puzzle', 'Sam'],
     ]);
+  });
+
+  it('keeps a book with its author, also when an older page saves it without', async () => {
+    await addWish('The Glass Harbour', {book: true, author: 'Ada Marlow and Sam Reed'});
+    const {id} = await only();
+    expect(await only()).toMatchObject({title: 'The Glass Harbour', book: true, author: 'Ada Marlow and Sam Reed'});
+    expect((await wantedAds()).wishes[0].title).toBe('The Glass Harbour Marlow');
+    await editWish(id, {title: 'The Glass Harbor', want: 800, giftFor: null, photo: null});
+    expect(await only()).toMatchObject({book: true, author: 'Ada Marlow and Sam Reed', want: 800});
+    await editWish(id, {title: 'The Glass Harbor', want: 800, giftFor: null, photo: null, author: null});
+
+    expect(await only()).not.toHaveProperty('author');
+  });
+
+  it('moves a book among your things and back, and to someone as a book', async () => {
+    await addWish('The Glass Harbour', {book: true, author: 'Ada Marlow'});
+    const {id} = await only();
+    await arrangeWishes([id], {id, giftFor: 'Sam'});
+    expect(await only()).toMatchObject({giftFor: 'Sam', book: true});
+    await arrangeWishes([id], {id, giftFor: null, book: false});
+    expect(await only()).not.toHaveProperty('book');
+    await arrangeWishes([id], {id, giftFor: null, book: true});
+
+    expect(await only()).toMatchObject({book: true, author: 'Ada Marlow'});
+  });
+
+  it('looks for a book by its title and one last name', () => {
+    expect(wordsToFind({title: 'Tide', book: true, author: 'A. Marlow, S. Reed'})).toBe('Tide Marlow');
+    expect(wordsToFind({title: 'Tide', book: true})).toBe('Tide');
+    expect(wordsToFind({title: 'Lamp', author: 'Ada Marlow'})).toBe('Lamp');
   });
 
   it('takes a link away', async () => {

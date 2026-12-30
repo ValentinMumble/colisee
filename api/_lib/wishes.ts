@@ -3,7 +3,17 @@ import {HttpError} from './http.js';
 import {isObject} from './parse.js';
 import {euroRate} from './rates.js';
 import {redis, VERSIONS, WISHLIST, WISHLIST_ORDER} from './store.js';
-import {adOf, linkIn, readShop, shopOf, type Bought, type Offer, type PageRead, type Wish} from './wishlist.js';
+import {
+  adOf,
+  linkIn,
+  readShop,
+  shopOf,
+  wordsToFind,
+  type Bought,
+  type Offer,
+  type PageRead,
+  type Wish,
+} from './wishlist.js';
 
 /** The wishlist and its version, which moves with each change. */
 export type WishesAnswer = {wishes?: Wish[]; version: string};
@@ -74,8 +84,11 @@ const readOffer = async (url: string): Promise<{offer: Offer; title?: string}> =
   return {offer: await withRead({id: randomUUID().slice(0, 8), url, ...shopOf(url)}, read), title: read.title};
 };
 
-/** Adds something to want, by its name or by a shop's link (its page then gives the name); for someone, if named. */
-export async function addWish(text: string, giftFor?: string): Promise<void> {
+/** What goes with a name when it is added: who it is a gift for, or that it is a book, and by whom. */
+export type Added = Pick<Wish, 'giftFor' | 'book' | 'author'>;
+
+/** Adds something to want, by its name or by a shop's link (its page then gives the name). */
+export async function addWish(text: string, {giftFor, book, author}: Added = {}): Promise<void> {
   if (MOST_WISHES <= (await redis().hlen(WISHLIST))) throw new HttpError(400, 'Your wishlist is full');
   const url = linkIn(text);
   const read = url ? await readOffer(url) : undefined;
@@ -83,33 +96,56 @@ export async function addWish(text: string, giftFor?: string): Promise<void> {
   const title = (words || read?.title || read?.offer.shop || '').slice(0, 200);
   if (!title) throw new HttpError(400, 'Expected a name or a link');
   const addedAt = new Date().toISOString();
-  await saved({id: randomUUID(), title, ...(giftFor ? {giftFor} : {}), addedAt, offers: read ? [read.offer] : []});
+  await saved({
+    id: randomUUID(),
+    title,
+    ...(book ? {book} : {}),
+    ...(author ? {author} : {}),
+    ...(giftFor ? {giftFor} : {}),
+    addedAt,
+    offers: read ? [read.offer] : [],
+  });
 }
 
-/** Its name, the price you would buy it at (null: none), who it is for (null: you) and its picture (null: found). */
-export async function editWish(
-  id: string,
-  title: string,
-  want: number | null,
-  giftFor: string | null,
-  photo: string | null = null,
-): Promise<void> {
-  const {want: _, giftFor: __, photo: ___, ...wish} = await wishAt(id);
+/**
+ * Its name, the price you would buy it at (null: none), who it is for (null: you), its picture (null: found) and a book's
+ * author (null: none; left out, it stays).
+ */
+export type Edited = {
+  title: string;
+  want: number | null;
+  giftFor: string | null;
+  photo: string | null;
+  author?: string | null;
+};
+
+export async function editWish(id: string, {title, want, giftFor, photo, author}: Edited): Promise<void> {
+  const {want: _, giftFor: __, photo: ___, author: before, ...wish} = await wishAt(id);
+  const writer = undefined === author ? before : author;
   await saved({
     ...wish,
     title,
+    ...(writer ? {author: writer} : {}),
     ...(null === want ? {} : {want}),
     ...(giftFor ? {giftFor} : {}),
     ...(photo ? {photo} : {}),
   });
 }
 
-/** Your order, by id; `moved`: one of them put under someone else's name (null: it is for you). */
-export async function arrangeWishes(order: string[], moved?: {id: string; giftFor: string | null}): Promise<void> {
+/** One put under another heading: someone's name (null: it is for you), or your things or books (left out: as it was). */
+export type Moved = {id: string; giftFor: string | null; book?: boolean};
+
+/** Your order, by id, and the one that changed heading, if any. */
+export async function arrangeWishes(order: string[], moved?: Moved): Promise<void> {
   const change = redis().multi().set(WISHLIST_ORDER, order.slice(0, MOST_WISHES)).hincrby(VERSIONS, 'wishes', 1);
   if (moved) {
-    const {giftFor: _, ...wish} = await wishAt(moved.id);
-    change.hset(WISHLIST, {[wish.id]: {...wish, ...(moved.giftFor ? {giftFor: moved.giftFor} : {})}});
+    const {giftFor: _, book: before, ...wish} = await wishAt(moved.id);
+    const next: Wish = {
+      ...wish,
+      ...((moved.book ?? before) ? {book: true} : {}),
+      ...(moved.giftFor ? {giftFor: moved.giftFor} : {}),
+    };
+    change.hset(WISHLIST, {[wish.id]: next});
   }
   await change.exec();
 }
@@ -202,7 +238,7 @@ export const wantedAds = async (): Promise<{ids: string[]; wishes: Wanted[]}> =>
 
   return {
     ids: [...new Set(wishes.flatMap(wish => wish.offers.flatMap(offer => adOf(offer.url) ?? [])))],
-    wishes: wishes.map(wish => ({id: wish.id, title: wish.title, near: nearOf(wish), refused: wish.refused})),
+    wishes: wishes.map(wish => ({id: wish.id, title: wordsToFind(wish), near: nearOf(wish), refused: wish.refused})),
   };
 };
 

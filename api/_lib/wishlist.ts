@@ -26,11 +26,13 @@ export type Offer = {
 /**
  * Something you want to buy. `want`: the price you would buy it at, in cents. `giftFor`: who it is for, if not you.
  * `photo`: a picture you gave, over the shops' and the one found by its name. `refused`: the ads you took off it
- * (`adOf`), which the extension does not put back.
+ * (`adOf`), which the extension does not put back. `book`: a book, in a section of its own, with its `author`.
  */
 export type Wish = {
   id: string;
   title: string;
+  book?: true;
+  author?: string;
   want?: number;
   giftFor?: string;
   photo?: string;
@@ -44,6 +46,14 @@ export type Wish = {
 };
 
 export type Bought = {at: string; price?: number; order?: string};
+
+/** A book by its title and the first author's last name, as an ad writes it at least; anything else by its name. */
+export const wordsToFind = ({title, book, author}: Pick<Wish, 'title' | 'book' | 'author'>): string => {
+  const [first = ''] = (book && author ? author : '').split(/\s*(?:,|&|;|\/)\s*|\s+(?:and|et)\s+/i);
+  const name = first.trim().split(/\s+/).at(-1);
+
+  return name ? `${title} ${name}` : title;
+};
 
 /** What a shop's page says. */
 export type PageRead = Pick<Offer, 'price' | 'currency' | 'photo' | 'gone'> & {title?: string};

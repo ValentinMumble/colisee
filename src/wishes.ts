@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react';
-import type {Offer, Wish} from '../api/_lib/wishlist.ts';
+import {wordsToFind, type Offer, type Wish} from '../api/_lib/wishlist.ts';
 import {fetchWishes, KEPT_WISHES, postJson, type Problem, type WishesAnswer} from './api.ts';
 import {cached, keep} from './cache.ts';
 
@@ -58,15 +58,19 @@ export const changeWishes = async (body: Record<string, unknown>): Promise<boole
 export const clearWishes = () => update({wishes: null, version: undefined, problem: null});
 
 /**
- * The first picture Bing finds for a name, as a small square: its thumbnail address needs no key, and answers "not
- * found" when it has none. Nothing is stored, so a new name gives a new picture.
+ * The first picture Bing finds for a name, as a small square (a book's cover, upright): its thumbnail address needs no
+ * key, and answers "not found" when it has none. Nothing is stored, so a new name gives a new picture.
  */
-const foundPicture = (title: string): string =>
-  `https://tse1.mm.bing.net/th?${new URLSearchParams({q: namedOf(title).name, w: '200', h: '200', c: '7'})}`;
+const foundPicture = ({title, book, author}: Wish): string => {
+  const {name} = namedOf(title);
+  const words = book ? [name, author, 'book cover'].filter(Boolean).join(' ') : name;
+
+  return `https://tse1.mm.bing.net/th?${new URLSearchParams({q: words, w: '200', h: book ? '300' : '200', c: '7'})}`;
+};
 
 /** Its pictures, the best first: yours, the best offer's, another shop's, then the one found by its name. */
 export const picturesOf = (wish: Wish): string[] =>
-  [wish.photo, bestOf(wish)?.photo, ...wish.offers.map(offer => offer.photo), foundPicture(wish.title)].filter(
+  [wish.photo, bestOf(wish)?.photo, ...wish.offers.map(offer => offer.photo), foundPicture(wish)].filter(
     photo => undefined !== photo,
   );
 
@@ -119,15 +123,29 @@ export const giftsOf = (wishes: Wish[]): {person: string; gifts: Wish[]}[] => {
   }));
 };
 
-/** A line of the list being arranged: something you want, or the heading over yours (no `person`) or someone's. */
-export type ArrangeRow = {key: string; person?: string; wish?: Wish};
+/** The books you want for yourself, in your order. */
+export const booksOf = (wishes: Wish[]): Wish[] => wishes.filter(wish => wish.book && !wish.giftFor);
 
-/** The whole list as lines to arrange: yours under their heading, then each person's gifts under theirs. */
-export const rowsToArrange = (wishes: Wish[]): ArrangeRow[] =>
-  [{person: undefined, gifts: wishes.filter(wish => !wish.giftFor)}, ...giftsOf(wishes)].flatMap(({person, gifts}) => [
-    {key: `for ${person ?? ''}`, person},
-    ...gifts.map(wish => ({key: wish.id, wish})),
-  ]);
+/** Everything else you want for yourself. */
+export const thingsOf = (wishes: Wish[]): Wish[] => wishes.filter(wish => !wish.book && !wish.giftFor);
+
+/** A line of the list being arranged: something you want, or the heading over your things, your books or a `person`'s. */
+export type ArrangeRow = {key: string; person?: string; books?: boolean; wish?: Wish};
+
+/** The whole list as lines to arrange, under their headings: your things, your books if any, then each person's gifts. */
+export const rowsToArrange = (wishes: Wish[]): ArrangeRow[] => {
+  const under = (heading: ArrangeRow, held: Wish[]): ArrangeRow[] => [
+    heading,
+    ...held.map(wish => ({key: wish.id, wish})),
+  ];
+  const books = booksOf(wishes);
+
+  return [
+    ...under({key: 'for '}, thingsOf(wishes)),
+    ...(0 < books.length ? under({key: 'books', books: true}, books) : []),
+    ...giftsOf(wishes).flatMap(({person, gifts}) => under({key: `for ${person}`, person}, gifts)),
+  ];
+};
 
 /** The lines with one moved to a place, never over the first heading; the same lines when it is there already. */
 export const moveRow = (rows: ArrangeRow[], key: string, place: number): ArrangeRow[] => {
@@ -139,15 +157,15 @@ export const moveRow = (rows: ArrangeRow[], key: string, place: number): Arrange
   return [...others.slice(0, to), rows[from], ...others.slice(to)];
 };
 
-/** Who a line is a gift for: the name in the heading over it, or none when it is yours. */
-export const personAbove = (rows: ArrangeRow[], key: string): string | undefined =>
+/** The heading a line is under. */
+export const headingAbove = (rows: ArrangeRow[], key: string): ArrangeRow | undefined =>
   rows
     .slice(
       0,
       rows.findIndex(row => row.key === key),
     )
     .filter(row => !row.wish)
-    .at(-1)?.person;
+    .at(-1);
 
 const EMOJI = /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*/u;
 
@@ -161,7 +179,7 @@ export const namedOf = (title: string): {emoji?: string; name: string} => {
 
 /** Where to look for it: used on Leboncoin and Vinted (up to your price), then the shops through Google. */
 export const searchesFor = (wish: Wish): {name: string; url: string}[] => {
-  const words = namedOf(wish.title)
+  const words = namedOf(wordsToFind(wish))
     .name.replace(/[|+/]+/g, ' ')
     .replace(/\s+/g, ' ');
   const most = undefined === wish.want ? undefined : String(Math.ceil(wish.want / 100));

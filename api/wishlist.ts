@@ -48,28 +48,53 @@ const isBought = (value: unknown): value is Bought => {
 
 /**
  * POST /api/wishlist, one of (prices in cents); it answers the list anew:
- * - `{add, giftFor}`: something to want, by its name or a shop's link, and who it is a gift for, if anyone;
- * - `{id, title, want, giftFor, photo}`: its name, the price you would buy it at (null: none), who it is for (null:
- *   you), a picture's address (null: a shop's, or one found by its name);
+ * - `{add, giftFor, book, author}`: something to want, by its name or a shop's link, and who it is a gift for, if
+ *   anyone; `book: true` for a book, with its author if known;
+ * - `{id, title, want, giftFor, photo, author}`: its name, the price you would buy it at (null: none), who it is for
+ *   (null: you), a picture's address (null: a shop's, or one found by its name), a book's author (left out: as it was);
  * - `{id, link}`: a shop's page for it;
  * - `{id, offer, price}`: the price you saw on one of its links; `{id, offer, remove: true}`: that link goes;
  * - `{id, check: true}`: reads its links again;
  * - `{id, bought: {at, price, order}}`: you have it, bought that day (`price` and `order`, its key, if known), or you
  *   want it again (`bought: null`); `{id, notBought: <order key>}`: that order is not it;
  * - `{id, remove: true}`: it leaves the list;
- * - `{order: [id, ...]}`: the list in your order; with `{id, giftFor}`, that one is now for someone else (null: you).
+ * - `{order: [id, ...]}`: the list in your order; with `{id, giftFor, book}`, that one is now for someone else (null:
+ *   you), and a book or not (left out: as it was).
  */
 export function POST(request: Request) {
   return handle(async () => {
     if (!isOwner(request)) throw new HttpError(401, 'Sign in with your Colisée key');
-    const {add, id, title, want, giftFor, photo, link, offer, price, remove, check, order, bought, notBought} =
-      await readJson(request);
+    const {
+      add,
+      id,
+      title,
+      want,
+      giftFor,
+      photo,
+      link,
+      offer,
+      price,
+      remove,
+      check,
+      order,
+      bought,
+      notBought,
+      book,
+      author,
+    } = await readJson(request);
     const person = isText(giftFor, 40) ? giftFor.trim() : null;
+    const writer = isText(author, 200) ? author.trim() : null;
     if (isText(add, 2000)) {
-      await addWish(add.trim(), person ?? undefined);
+      await addWish(add.trim(), {
+        ...(person ? {giftFor: person} : {}),
+        ...(true === book ? {book, ...(writer ? {author: writer} : {})} : {}),
+      });
     } else if (Array.isArray(order)) {
       if (!order.every(each => isText(each, 60))) throw new HttpError(400, 'Expected the ids in order');
-      await arrangeWishes(order, isText(id, 60) ? {id, giftFor: person} : undefined);
+      await arrangeWishes(
+        order,
+        isText(id, 60) ? {id, giftFor: person, ...('boolean' === typeof book ? {book} : {})} : undefined,
+      );
     } else if (!isText(id, 60)) {
       throw new HttpError(400, 'Expected {add} or {id, ...}');
     } else if (isText(offer, 60) && true === remove) {
@@ -92,7 +117,13 @@ export function POST(request: Request) {
     } else if (isText(title, 200) && (null === want || isPrice(want))) {
       const picture = isText(photo, 2000) ? photo.trim() : null;
       if (picture && !/^https:\/\/\S+$/.test(picture)) throw new HttpError(400, 'Expected the address of a picture');
-      await editWish(id, title.trim(), want, person, picture);
+      await editWish(id, {
+        title: title.trim(),
+        want,
+        giftFor: person,
+        photo: picture,
+        ...(undefined === author ? {} : {author: writer}),
+      });
     } else {
       throw new HttpError(400, 'Nothing to change in that');
     }
