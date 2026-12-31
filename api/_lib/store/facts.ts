@@ -48,8 +48,35 @@ const isToldTwice = (order: Order, key: string, fact: Fact): boolean =>
   order.key.split('/').at(-1)?.length !== key.split('/').at(-1)?.length &&
   sharesItem(order, fact);
 
-/** What `tieToStored` does, over the orders given. */
-export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
+/**
+ * The Vinted sale a mail speaks of by its order number (its label), when no page tied that number to a conversation yet:
+ * the sale under way with that title, placed in the two months before, whose parcel has no other number. Two such sales
+ * alike: neither, a page of Vinted will tell.
+ */
+const saleTitled = (fact: Fact, stored: Order[]): Order | undefined => {
+  const told = Date.parse(fact.timeline?.[0]?.at ?? '');
+  const alike = stored.filter(order => {
+    const before = told - Date.parse(order.createdAt ?? '');
+
+    return (
+      'vinted' === order.site &&
+      'sale' === order.side &&
+      !order.key.startsWith('vinted:order-') &&
+      'done' !== order.stage &&
+      'cancelled' !== order.stage &&
+      Boolean(fact.title) &&
+      sameTitle(order.title, fact.title ?? '') &&
+      (!order.trackingNumber || !fact.trackingNumber || order.trackingNumber === fact.trackingNumber) &&
+      -86_400_000 < before &&
+      before < 60 * 86_400_000
+    );
+  });
+
+  return 1 === alike.length ? alike[0] : undefined;
+};
+
+/** What `tieToStored` does, over the orders given; `known` are the Vinted order numbers tied to their conversation. */
+export function tieFacts(facts: Fact[], stored: Order[], known: Set<string> = new Set()): Fact[] {
   const kept = new Set(stored.map(order => order.key));
   const idOf = (order: Order, site: string) => order.key.slice(`${site}:`.length);
 
@@ -71,6 +98,11 @@ export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
       if (order) return [{...fact, id: idOf(order, fact.site)}];
 
       return orNew && undefined !== fact.price ? [{...fact, id: orNew, createdAt: fact.timeline?.[0]?.at}] : [];
+    }
+    if (!fact.id && 'vinted' === fact.site && 'sale' === fact.side && !known.has(fact.orderId ?? '')) {
+      const sale = saleTitled(fact, stored);
+
+      return [sale ? {...fact, id: idOf(sale, 'vinted')} : fact];
     }
     const key = `${fact.site}:${fact.id}`;
     if (!fact.id || kept.has(key)) return [fact];
@@ -94,6 +126,8 @@ export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
  * Facts from a mail, tied to the orders Colisée already keeps:
  * - one that names only its ad or its title (a Leboncoin mail) goes to the latest order on its side with that ad, else
  *   with that title, placed in the two months before the mail;
+ * - one of a Vinted sale that names only its order number (its label), not tied to a conversation yet, goes to the sale
+ *   under way with that title;
  * - a shop order already kept under another number (saved from the shop's account page: Shopify numbers an order two
  *   ways), the same shop and week, with the same price or nearly (a discount only one of them tells) and an item in
  *   common, goes to that order;
@@ -104,8 +138,13 @@ export function tieFacts(facts: Fact[], stored: Order[]): Fact[] {
  */
 export async function tieToStored(facts: Fact[]): Promise<Fact[]> {
   if (0 === facts.length) return facts;
+  const numbers = facts.flatMap(fact =>
+    'vinted' === fact.site && 'sale' === fact.side && !fact.id && fact.orderId ? [fact.orderId] : [],
+  );
+  const tied = 0 < numbers.length ? await redis().hmget<Record<string, string | null>>(VINTED_ORDERS, ...numbers) : {};
+  const known = new Set(numbers.filter(number => tied?.[number]));
 
-  return tieFacts(facts, Object.values(await allOrders()));
+  return tieFacts(facts, Object.values(await allOrders()), known);
 }
 
 /** Lays what one page said over the stored orders. Gives how many orders it changed. */

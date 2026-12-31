@@ -342,10 +342,23 @@
   color: var(--ink);
 }
 
-/* The code to collect it with, in the same type as tracking numbers. */
-.order .where .where-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+/* The code to collect it with, on its own line over the place, big enough to type on a locker; a tap copies it. */
+.order .where .number {
+  display: block;
+  padding: 0;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 18px;
   font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: copy;
+}
+
+/* The days left to collect it, in white: the one thing here that runs out. */
+.order.purchase[data-stage='pickup'] .note {
   color: var(--ink);
 }
 

@@ -8,6 +8,8 @@ const values: Record<string, unknown> = {};
 vi.mock('@upstash/redis', () => ({
   Redis: class {
     hgetall = async (key: string) => hashes[key] ?? null;
+    hmget = async (key: string, ...fields: string[]) =>
+      Object.fromEntries(fields.map(field => [field, hashes[key]?.[field] ?? null]));
     get = async (key: string) => values[key] ?? null;
   },
 }));
@@ -121,6 +123,33 @@ describe('A mail', () => {
     expect(await idsOf('2026-03-04T09:00:00.000Z')).toEqual(['2']);
     expect(await idsOf('2026-07-04T09:00:00.000Z')).toEqual([]);
     expect(await idsOf('2026-03-04T09:00:00.000Z', 'Lot de 3 articles')).toEqual([]);
+  });
+
+  it("ties a Vinted label's order number to the sale of that title, unless two sales share it or a page tied it", async () => {
+    const sale = {site: 'vinted' as const, side: 'sale' as const, title: 'Brass bell', timeline: []};
+    const createdAt = '2026-03-02T09:00:00.000Z';
+    const label: Fact = {
+      site: 'vinted',
+      side: 'sale',
+      orderId: '555',
+      title: 'Brass bell',
+      trackingNumber: '12345678',
+      stage: 'paid',
+      timeline: [{at: '2026-03-02T10:00:00.000Z', label: 'Shipping label ready'}],
+    };
+    hashes[ORDERS] = {
+      'vinted:sold': {...sale, key: 'vinted:sold', stage: 'paid', createdAt},
+      'vinted:over': {...sale, key: 'vinted:over', stage: 'done', createdAt},
+      'vinted:order-555': {...sale, key: 'vinted:order-555', stage: 'paid', createdAt},
+    };
+    expect(await tieToStored([label])).toEqual([{...label, id: 'sold'}]);
+
+    hashes['colisee:vinted-orders'] = {'555': 'other'};
+    expect(await tieToStored([label])).toEqual([label]);
+
+    delete hashes['colisee:vinted-orders'];
+    hashes[ORDERS]['vinted:sold-too'] = {...sale, key: 'vinted:sold-too', stage: 'paid', createdAt};
+    expect(await tieToStored([label])).toEqual([label]);
   });
 
   it('goes to the shop order kept under another number (same shop, price and week), and only updates a kept order when it has no title or price', async () => {

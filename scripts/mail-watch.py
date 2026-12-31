@@ -37,6 +37,7 @@
 #
 # Python 3.7 or later, standard library only (the Pi runs Volumio's Debian).
 import argparse
+import atexit
 import base64
 import email
 import email.policy
@@ -381,11 +382,36 @@ end run
 '''
 
 
+# Closes Reminders, unless you are in it.
+CLOSE = '''
+if application "Reminders" is running then
+    if not (frontmost of application "Reminders") then tell application "Reminders" to quit
+end if
+'''
+
+
+def close_reminders():
+    """Closes Reminders once the run is over."""
+    try:
+        subprocess.run(['osascript', '-e', CLOSE], capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        say('  Reminders left open: no answer')
+
+
+def ask_reminders(command, script=None):
+    """Runs a script on Reminders, which opens it; one that was not open before is closed at the end of the run."""
+    if subprocess.run(['pgrep', '-x', 'Reminders'], capture_output=True).returncode:
+        # Registered again when it was closed since: once is enough.
+        atexit.unregister(close_reminders)
+        atexit.register(close_reminders)
+    return subprocess.run(command, input=script, capture_output=True, text=True, timeout=120)
+
+
 def tick(reminder):
     """Marks a reminder this script made as done. One you ticked or deleted since is left as it is."""
     command = ['osascript', '-e', 'tell application "Reminders" to set completed of reminder id "%s" to true' % reminder]
     try:
-        done = 0 == subprocess.run(command, capture_output=True, text=True, timeout=120).returncode
+        done = 0 == ask_reminders(command).returncode
     except subprocess.TimeoutExpired:
         done = False
     say('  reminder %s' % ('ticked' if done else 'not ticked, gone or no answer'))
@@ -514,7 +540,7 @@ def make(wanted):
     if until:
         command += until.split('-')
     try:
-        ran = subprocess.run(command, input=REMINDER, capture_output=True, text=True, timeout=120)
+        ran = ask_reminders(command, REMINDER)
         problem = ran.stderr.strip() if ran.returncode else None
     except subprocess.TimeoutExpired:
         problem = 'Reminders did not answer (macOS may be asking to allow it)'

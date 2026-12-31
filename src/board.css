@@ -230,3 +230,8 @@
   align-items: flex-start;
   font-size: 19px;
 }
+
+.board .order .where .number {
+  margin-bottom: 2px;
+  font-size: 26px;
+}

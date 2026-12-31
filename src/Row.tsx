@@ -392,18 +392,21 @@ export const Row = memo(function Row({order, open, flip, actions, peek, apart}: 
   const stage = shownStage(order);
   // The parcel the status is about: the one going back once it has a number.
   const carrier = order.returned?.trackingNumber ? order.returned.carrier : order.carrier;
-  const peeked = peek && (!open || apart) ? shownSteps(order, note).slice(0, peek) : [];
+  // Yours to collect: the code, the place and the days left say it all, its steps wait in its details.
+  const toCollect = 'purchase' === order.side && 'pickup' === order.stage;
+  const peeked = peek && !toCollect && (!open || apart) ? shownSteps(order, note).slice(0, peek) : [];
   // Its pick-up point on the closed row too; open, its details say it, with the hours and a map.
   const point = !open || apart ? waitsAt(order) : undefined;
   const pointName = point?.name ?? point?.address;
-  const pointLine = pointName && (
+  const code = toCollect && (!open || apart) ? order.pickupCode : undefined;
+  const pointLine = (pointName || code) && (
     <span className="where" title={point?.address && unshouted(point.address)}>
-      {'pickup' === order.stage ? 'Collect at' : 'To'} <b>{unshouted(pointName)}</b>
-      {'pickup' === order.stage && order.pickupCode && (
-        <>
-          {' · '}
-          <code className="where-code">{order.pickupCode}</code>
-        </>
+      {code && <CopyNumber number={code} what="code" />}
+      {pointName && (
+        <span>
+          {!toCollect && 'To '}
+          <b>{unshouted(pointName)}</b>
+        </span>
       )}
     </span>
   );
