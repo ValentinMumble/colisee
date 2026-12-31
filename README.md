@@ -29,6 +29,9 @@ on the list, it asks whether you bought it: a yes moves it to Bought, with what 
 has a picture (its shop's, or the first Bing finds for its name) and searches ready for Leboncoin, Vinted and Google
 Shopping.
 
+[How it works](docs/how-it-works.md): the parts, what happens when a page or a mail is read, what happens when something is
+down, and how each part is updated.
+
 ![Colisée on a computer: the balance in the title bar, open orders under a heading per month](docs/desktop.png)
 
 <p>
