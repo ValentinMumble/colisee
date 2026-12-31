@@ -1,5 +1,14 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {adOf, linkIn, readShopPage, shopOf, wordsToFind, type Wish} from '../_lib/wishlist.js';
+import {
+  adOf,
+  goodreadsIn,
+  goodreadsOf,
+  linkIn,
+  readShopPage,
+  shopOf,
+  wordsToFind,
+  type Wish,
+} from '../_lib/wishlist.js';
 
 /** A stand-in for the shared Redis: hashes, as plain objects; a plain value is kept as `value`. */
 const hashes: Record<string, Record<string, unknown>> = {};
@@ -293,6 +302,25 @@ describe('the wishlist', () => {
     expect(wordsToFind({title: 'Tide', book: true, author: 'A. Marlow, S. Reed'})).toBe('Tide Marlow');
     expect(wordsToFind({title: 'Tide', book: true})).toBe('Tide');
     expect(wordsToFind({title: 'Lamp', author: 'Ada Marlow'})).toBe('Lamp');
+  });
+
+  it("takes a Goodreads link as the book's page there, never as a shop", async () => {
+    const page = 'https://www.goodreads.com/book/show/42';
+    await addWish(`${page}.The_Glass_Harbour?from_search=true`, {author: 'Ada Marlow'});
+    const {id} = await only();
+    expect(await only()).toMatchObject({book: true, author: 'Ada Marlow', goodreads: page, offers: []});
+    await addOffer(id, 'https://www.goodreads.com/en/book/show/43-the-glass-harbour');
+
+    expect(await only()).toMatchObject({goodreads: 'https://www.goodreads.com/book/show/43', offers: []});
+    expect(goodreadsIn('https://www.goodreads.com/list/show/42')).toBeUndefined();
+    expect(goodreadsIn('https://notgoodreads.com/book/show/42')).toBeUndefined();
+  });
+
+  it('goes to a book on Goodreads by its title and one last name, until you give its page', () => {
+    const book = {title: 'Tide & Salt', book: true as const, author: 'Ada Marlow and Sam Reed'};
+
+    expect(goodreadsOf(book)).toBe('https://www.goodreads.com/book/title?id=Tide+%26+Salt&author=Marlow');
+    expect(goodreadsOf({...book, goodreads: 'https://www.goodreads.com/book/show/42'})).toContain('/show/42');
   });
 
   it('takes a link away', async () => {

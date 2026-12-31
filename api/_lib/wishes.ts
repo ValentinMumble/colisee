@@ -5,6 +5,7 @@ import {euroRate} from './rates.js';
 import {redis, VERSIONS, WISHLIST, WISHLIST_ORDER} from './store.js';
 import {
   adOf,
+  goodreadsIn,
   linkIn,
   readShop,
   shopOf,
@@ -87,7 +88,7 @@ const readOffer = async (url: string): Promise<{offer: Offer; title?: string}> =
 /** What goes with a name when it is added: who it is a gift for, or that it is a book, and by whom. */
 export type Added = Pick<Wish, 'giftFor' | 'book' | 'author'>;
 
-/** Adds something to want, by its name or by a shop's link (its page then gives the name). */
+/** Adds something to want, by its name or by a shop's link (its page then gives the name); a Goodreads link is a book. */
 export async function addWish(text: string, {giftFor, book, author}: Added = {}): Promise<void> {
   if (MOST_WISHES <= (await redis().hlen(WISHLIST))) throw new HttpError(400, 'Your wishlist is full');
   const url = linkIn(text);
@@ -95,15 +96,17 @@ export async function addWish(text: string, {giftFor, book, author}: Added = {})
   const words = text.replace(/https?:\/\/\S+/gi, '').trim();
   const title = (words || read?.title || read?.offer.shop || '').slice(0, 200);
   if (!title) throw new HttpError(400, 'Expected a name or a link');
+  const goodreads = url && goodreadsIn(url);
   const addedAt = new Date().toISOString();
   await saved({
     id: randomUUID(),
     title,
-    ...(book ? {book} : {}),
+    ...(book || goodreads ? {book: true} : {}),
     ...(author ? {author} : {}),
+    ...(goodreads ? {goodreads} : {}),
     ...(giftFor ? {giftFor} : {}),
     addedAt,
-    offers: read ? [read.offer] : [],
+    offers: read && !goodreads ? [read.offer] : [],
   });
 }
 
@@ -166,11 +169,13 @@ export async function removeWish(id: string): Promise<void> {
   await redis().multi().hdel(WISHLIST, id).hincrby(VERSIONS, 'wishes', 1).exec();
 }
 
-/** Adds a shop's page to something you want. The page is read first: the wish may change meanwhile. */
+/** Adds a shop's page to something you want, or sets a book's page on Goodreads. A shop's is read first: the wish may change meanwhile. */
 export async function addOffer(id: string, link: string): Promise<void> {
   const url = linkIn(link);
   if (!url) throw new HttpError(400, 'Expected a link to a web page');
   const before = await wishAt(id);
+  const goodreads = goodreadsIn(url);
+  if (goodreads) return saved({...before, book: true, goodreads});
   if (before.offers.some(offer => offer.url === url)) return;
   if (MOST_OFFERS <= before.offers.length) throw new HttpError(400, 'Too many links on this one');
   const {offer} = await readOffer(url);

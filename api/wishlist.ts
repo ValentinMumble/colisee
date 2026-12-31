@@ -52,7 +52,7 @@ const isBought = (value: unknown): value is Bought => {
  *   anyone; `book: true` for a book, with its author if known;
  * - `{id, title, want, giftFor, photo, author}`: its name, the price you would buy it at (null: none), who it is for
  *   (null: you), a picture's address (null: a shop's, or one found by its name), a book's author (left out: as it was);
- * - `{id, link}`: a shop's page for it;
+ * - `{id, link}`: a shop's page for it, or a book's on Goodreads;
  * - `{id, offer, price}`: the price you saw on one of its links; `{id, offer, remove: true}`: that link goes;
  * - `{id, check: true}`: reads its links again;
  * - `{id, bought: {at, price, order}}`: you have it, bought that day (`price` and `order`, its key, if known), or you

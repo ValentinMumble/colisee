@@ -26,13 +26,15 @@ export type Offer = {
 /**
  * Something you want to buy. `want`: the price you would buy it at, in cents. `giftFor`: who it is for, if not you.
  * `photo`: a picture you gave, over the shops' and the one found by its name. `refused`: the ads you took off it
- * (`adOf`), which the extension does not put back. `book`: a book, in a section of its own, with its `author`.
+ * (`adOf`), which the extension does not put back. `book`: a book, in a section of its own, with its `author`
+ * and its page on Goodreads when you gave it (else `goodreadsOf` finds it).
  */
 export type Wish = {
   id: string;
   title: string;
   book?: true;
   author?: string;
+  goodreads?: string;
   want?: number;
   giftFor?: string;
   photo?: string;
@@ -47,12 +49,34 @@ export type Wish = {
 
 export type Bought = {at: string; price?: number; order?: string};
 
-/** A book by its title and the first author's last name, as an ad writes it at least; anything else by its name. */
-export const wordsToFind = ({title, book, author}: Pick<Wish, 'title' | 'book' | 'author'>): string => {
-  const [first = ''] = (book && author ? author : '').split(/\s*(?:,|&|;|\/)\s*|\s+(?:and|et)\s+/i);
-  const name = first.trim().split(/\s+/).at(-1);
+type Named = Pick<Wish, 'title' | 'book' | 'author'>;
 
-  return name ? `${title} ${name}` : title;
+/** The last name of a book's first author. */
+const lastNameOf = ({book, author}: Named): string | undefined => {
+  const [first = ''] = (book && author ? author : '').split(/\s*(?:,|&|;|\/)\s*|\s+(?:and|et)\s+/i);
+
+  return first.trim().split(/\s+/).at(-1) || undefined;
+};
+
+/** A book by its title and the first author's last name, as an ad writes it at least; anything else by its name. */
+export const wordsToFind = (wish: Named): string => [wish.title, lastNameOf(wish)].filter(Boolean).join(' ');
+
+/** A book's page on Goodreads: the one you gave, or an address of theirs that goes to the book by title and author. */
+export const goodreadsOf = (wish: Named & Pick<Wish, 'goodreads'>): string => {
+  const author = lastNameOf(wish);
+
+  return (
+    wish.goodreads ??
+    `https://www.goodreads.com/book/title?${new URLSearchParams({id: wish.title, ...(author ? {author} : {})})}`
+  );
+};
+
+/** A link to a book on Goodreads, without what follows its number; nothing for any other link. */
+export const goodreadsIn = (url: string): string | undefined => {
+  const {hostname, pathname} = new URL(url);
+  const id = /(^|\.)goodreads\.com$/.test(hostname) && pathname.match(/^\/(?:[a-z]{2}\/)?book\/show\/(\d+)/)?.[1];
+
+  return id ? `https://www.goodreads.com/book/show/${id}` : undefined;
 };
 
 /** What a shop's page says. */

@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState, type FormEvent, type ReactNode} from 'react';
-import type {Offer, Wish} from '../api/_lib/wishlist.ts';
+import {goodreadsOf, type Offer, type Wish} from '../api/_lib/wishlist.ts';
 import type {Order} from '../api/_lib/orders.ts';
 import {Arrange} from './Arrange.tsx';
 import {guessesOf, type Guess} from './bought.ts';
@@ -55,6 +55,15 @@ export const Picture = ({wish}: {wish: Wish}) => {
     </span>
   );
 };
+
+/** To a book's page on Goodreads. */
+const Goodreads = ({wish}: {wish: Wish}) =>
+  wish.book && (
+    <a href={goodreadsOf({...wish, title: namedOf(wish.title).name})} {...outside}>
+      Goodreads
+      <Away />
+    </a>
+  );
 
 type LineFormProps = {
   /** What the field asks for, also its name for a screen reader. */
@@ -144,8 +153,8 @@ const BookForm = ({onClose}: {onClose: () => void}) => {
         type="text"
         value={title}
         onChange={event => setTitle(event.target.value)}
-        placeholder="Title, or a shop's link"
-        aria-label="The book's title, or a shop's link"
+        placeholder="Title, or a link"
+        aria-label="The book's title, or its link in a shop or on Goodreads"
         maxLength={2000}
         autoComplete="off"
         spellCheck={false}
@@ -417,10 +426,11 @@ const WishRow = ({wish, open, onToggle}: RowProps) => {
                 <Away />
               </a>
             ))}
+            <Goodreads wish={wish} />
           </p>
           {('link' === form || (!linked && null === form)) && (
             <LineForm
-              label="Paste a shop's link"
+              label={wish.book ? "A shop's or Goodreads link" : "Paste a shop's link"}
               save="Add"
               onSave={typed => changeWishes({id: wish.id, link: typed})}
               onClose={linked ? () => setForm(null) : undefined}
@@ -563,6 +573,7 @@ const BoughtRow = ({wish, order, open, onToggle, onOpen}: BoughtRowProps) => {
       </summary>
       {open && (
         <p className="links">
+          <Goodreads wish={wish} />
           {order && (
             <button type="button" onClick={() => onOpen(order.key)}>
               See the order
