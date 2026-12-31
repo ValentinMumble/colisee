@@ -10,6 +10,7 @@ import {
 import {day, rounded, weekday} from './format.ts';
 import {dayAfter} from './items.ts';
 import {SITES} from './sites.ts';
+import {today} from './today.ts';
 
 /** What a tab lists: everything, or one side. */
 export type Filter = 'all' | Side;
@@ -129,13 +130,6 @@ export const stepsOf = (order: Order): readonly (Step & {scan?: boolean})[] => {
 };
 
 /**
- * What to say next to the stage: while the parcel travels, the site's latest note (send by, expected; a carrier's depot
- * stays in the timeline); after, the day.
- */
-/** Today's date as the carriers write it ("2026-12-11"), on this device's clock. */
-const today = () => new Date().toLocaleDateString('sv-SE');
-
-/**
  * The planned delivery while the parcel is on its way, or a purchase not sent yet, and its day has not passed: "Expected
  * Sat 12 Dec, 10:00 to 14:00", "Expected 22 Dec to 31 Dec".
  */
@@ -149,12 +143,34 @@ export const expectedOf = (order: Order, on = today()): string | undefined => {
   return `Expected ${weekday(`${plan.day}T12:00:00`)}${window}`;
 };
 
-export const noteOf = (order: Order): string => {
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a parcel still waits for you at its pick-up point, from the last "Collect by 3 Jan" its carrier wrote: "3 days
+ * left, until Sun 3 Jan". Nothing when no last day is known.
+ */
+export const daysLeftOf = (order: Order, on = today()): string | undefined => {
+  if ('purchase' !== order.side || 'pickup' !== order.stage) return undefined;
+  const step = [...stepsOf(order)].reverse().find(entry => entry.detail?.startsWith('Collect by '));
+  const last = step?.detail && dayAfter(step.detail, step.at)?.slice(0, 10);
+  if (!last) return undefined;
+  const left = Math.round((Date.parse(last) - Date.parse(on)) / DAY);
+  if (left < 0) return `Last day was ${weekday(`${last}T12:00:00`)}`;
+  if (0 === left) return 'Last day today';
+
+  return `${left} ${1 === left ? 'day' : 'days'} left, until ${weekday(`${last}T12:00:00`)}`;
+};
+
+/**
+ * What to say next to the stage: while the parcel travels, the site's latest note (send by, expected; a carrier's depot
+ * stays in the timeline); at a pick-up point, the days left to collect it; after, the day.
+ */
+export const noteOf = (order: Order, on = today()): string => {
   const latest = stepsOf(order).at(-1);
   // The way there is over: its notes say nothing of the way back.
   if (isSentBack(order)) return day(order.returned?.scans?.at(-1)?.at ?? order.returned?.at);
-  const expected = expectedOf(order);
-  if (expected) return expected;
+  const planned = expectedOf(order, on) ?? daysLeftOf(order, on);
+  if (planned) return planned;
   if (order.stage && OPEN.includes(order.stage)) {
     const note = [...order.timeline].reverse().find(step => step.detail)?.detail;
     // "Send by" is over once the parcel is sent, "Expected" (or a shop's "Due") once it has come.

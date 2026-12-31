@@ -112,6 +112,10 @@
   color: var(--ink);
 }
 
+.code-order .days-left {
+  color: var(--pickup);
+}
+
 /* A scanner needs a white edge around the code, and its squares sharp. */
 .code-picture {
   flex: none;

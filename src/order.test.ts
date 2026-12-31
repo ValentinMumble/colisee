@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import type {Order} from '../api/_lib/orders.ts';
 import {
+  daysLeftOf,
   expectedDayOf,
   expectedOf,
   labelOf,
@@ -84,6 +85,35 @@ describe('noteOf', () => {
       expect(noteOf(parcel('shipped', plan))).toBe(plan);
       expect(noteOf(parcel('delivered', plan))).toBe('15 Dec');
     }
+  });
+});
+
+describe('daysLeftOf', () => {
+  const waiting: Order = {
+    key: 'shop:1',
+    site: 'shop',
+    side: 'purchase',
+    title: 'Made-up item',
+    stage: 'pickup',
+    timeline: [],
+    scans: [
+      {at: '2026-12-29T14:38:00Z', label: 'Ready to collect'},
+      {at: '2026-12-29T14:41:00Z', label: 'Ready to collect', detail: 'Collect by 3 Jan'},
+    ],
+  };
+
+  it('counts the days to the last one to collect it, over the new year', () => {
+    expect(daysLeftOf(waiting, '2026-12-31')).toBe('3 days left, until Sun 3 Jan');
+    expect(daysLeftOf(waiting, '2027-01-02')).toBe('1 day left, until Sun 3 Jan');
+    expect(daysLeftOf(waiting, '2027-01-03')).toBe('Last day today');
+    expect(daysLeftOf(waiting, '2027-01-04')).toBe('Last day was Sun 3 Jan');
+    expect(noteOf(waiting, '2026-12-31')).toMatch(/^3 days left/);
+  });
+
+  it('says nothing with no last day, once collected, or for a sale', () => {
+    expect(daysLeftOf({...waiting, scans: waiting.scans?.slice(0, 1)}, '2026-12-31')).toBeUndefined();
+    expect(daysLeftOf({...waiting, stage: 'done'}, '2026-12-31')).toBeUndefined();
+    expect(daysLeftOf({...waiting, side: 'sale'}, '2026-12-31')).toBeUndefined();
   });
 });
 

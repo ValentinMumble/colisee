@@ -3,6 +3,7 @@ import type {Order, Stage} from '../api/_lib/orders.ts';
 import {noteOf, shownStage, type Filter} from './order.ts';
 import type {Flip} from './items.ts';
 import {Details, Row, type Actions} from './Row.tsx';
+import {useToday} from './today.ts';
 
 /** From this width the open orders are a board (as the tabs move to the top bar); narrower, a list. */
 const WIDE = '(min-width: 1000px)';
@@ -99,6 +100,7 @@ type LaneProps = {
  */
 const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
   const [grid, perRow] = useCardsPerRow();
+  const on = useToday();
   const cardsOf = (orders: Order[]) => {
     const at = orders.findIndex(order => order.key === selected);
     const open = 0 <= at ? orders[at] : undefined;
@@ -123,7 +125,7 @@ const Lane = ({column, side, selected, flips, actions}: LaneProps) => {
               if (onPanel(event)) actions.onSelect(null);
             }}
           >
-            <Details order={open} flip={flips?.get(open.key)} actions={actions} note={noteOf(open)} />
+            <Details order={open} flip={flips?.get(open.key)} actions={actions} note={noteOf(open, on)} />
           </div>
         )}
       </Fragment>

@@ -26,6 +26,7 @@ import {
   withWhom,
 } from './order.ts';
 import {outside, pageOf, siteName, SITES} from './sites.ts';
+import {useToday} from './today.ts';
 
 /** The site, in small capitals: colour is kept for the stage. */
 
@@ -386,7 +387,7 @@ export const Details = ({order, flip, actions, note}: Omit<RowProps, 'open' | 'p
  * only when its order, its flip or whether it is open changes: opening a row redraws that row and the one it closes.
  */
 export const Row = memo(function Row({order, open, flip, actions, peek, apart}: RowProps) {
-  const note = noteOf(order);
+  const note = noteOf(order, useToday());
   const refunded = refundedOf(order);
   const stage = shownStage(order);
   // The parcel the status is about: the one going back once it has a number.

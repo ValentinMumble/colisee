@@ -4,7 +4,8 @@ import {CopyNumber} from './CopyNumber.tsx';
 import {useData} from './data.ts';
 import {Chevron, keepFolded, readFolded} from './fold.tsx';
 import {unshouted} from './format.ts';
-import {noteOf} from './order.ts';
+import {daysLeftOf, noteOf} from './order.ts';
+import {useToday} from './today.ts';
 import './codes.css';
 
 /** The picture to have scanned, on white; a tap makes it as wide as the page, and small again. */
@@ -25,7 +26,9 @@ export const CodePicture = ({url}: {url: string}) => {
 
 const Code = ({order, what, onOpen}: ToShow & {onOpen: (order: string) => void}) => {
   const place = order.point?.name ?? order.point?.address;
-  const note = noteOf(order);
+  const on = useToday();
+  const note = noteOf(order, on);
+  const left = 'collect' === what && daysLeftOf(order, on);
 
   return (
     <li data-what={what}>
@@ -35,6 +38,7 @@ const Code = ({order, what, onOpen}: ToShow & {onOpen: (order: string) => void})
         <button type="button" className="code-order" onClick={() => onOpen(order.key)}>
           <b>{'collect' === what ? (place ? unshouted(place) : 'Ready to collect') : 'To drop off'}</b>
           <span>{order.title}</span>
+          {left && <span className="days-left">{left}</span>}
           {'drop-off' === what && /^Send by /.test(note) && <span>{note}</span>}
         </button>
       </div>
